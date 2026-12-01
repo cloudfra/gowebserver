@@ -42,10 +42,15 @@ import (
 	"github.com/ulikunitz/xz"
 )
 
-// Without Options.SourceURL, downloads come from BtbN's static builds of
-// ffmpeg, https://github.com/BtbN/FFmpeg-Builds, which are rebuilt daily
-// and published with SHA-256 checksums. They're full-featured GPL builds;
-// see Options.AcceptLicense.
+// Without Options.SourceURL, downloads come from FFmpeg-Builds' static
+// builds of ffmpeg, https://github.com/FFmpeg-Builds/FFmpeg-Builds, which
+// are rebuilt daily and published with SHA-256 checksums. They're
+// full-featured GPL builds; see Options.AcceptLicense.
+//
+// The build of the master branch is published under a name that carries no
+// version, so it's preferred over the release-branch builds: those are
+// named after a version, and an asset named after a version stops existing
+// when that release branch is no longer published.
 
 var (
 	// ErrUnsupportedPlatform means there's no ffmpeg release built for
@@ -59,14 +64,14 @@ var (
 var (
 	// Where releases are fetched from; variables so tests can use a local
 	// server.
-	releaseBaseURL = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
-	releaseAPIURL  = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest"
+	releaseBaseURL = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/"
+	releaseAPIURL  = "https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases/latest"
 	// The platform to download for; variables so tests can pick another.
 	goos, goarch = runtime.GOOS, runtime.GOARCH
 )
 
-// releasePlatform returns the platform name BtbN's files use and the
-// archive extension.
+// releasePlatform returns the platform name FFmpeg-Builds' files use and
+// the archive extension.
 func releasePlatform() (string, string, error) {
 	switch goos + "/" + goarch {
 	case "linux/amd64":
@@ -88,7 +93,15 @@ func CanDownload() bool {
 	return err == nil
 }
 
+// masterBuild labels the build of the master branch, the newest one
+// published. Its archives carry no version in their name, so this label
+// stands in for a version everywhere, including the download directory.
+const masterBuild = "master"
+
 func releaseAsset(version, platform, ext string) string {
+	if version == masterBuild {
+		return "ffmpeg-master-latest-" + platform + "-gpl" + ext
+	}
 	return "ffmpeg-n" + version + "-latest-" + platform + "-gpl-" + version + ext
 }
 
@@ -201,7 +214,9 @@ func (d *downloader) install(ctx context.Context) (string, error) {
 	return d.fetch(ctx, u, version)
 }
 
-// latestVersion returns the newest release with a build for platform.
+// latestVersion returns the newest release with a build for platform. The
+// master build is preferred when the release publishes one: it's replaced
+// in place, so it's always the newest and its name never changes.
 func (d *downloader) latestVersion(ctx context.Context, platform, ext string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releaseAPIURL, nil)
 	if err != nil {
@@ -228,6 +243,12 @@ func (d *downloader) latestVersion(ctx context.Context, platform, ext string) (s
 	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
 		return "", err
 	}
+	master := releaseAsset(masterBuild, platform, ext)
+	for _, a := range release.Assets {
+		if a.Name == master {
+			return masterBuild, nil
+		}
+	}
 	re := regexp.MustCompile(`^ffmpeg-n([0-9]+(?:\.[0-9]+)*)-latest-` + regexp.QuoteMeta(platform) + `-gpl-([0-9.]+)` + regexp.QuoteMeta(ext) + `$`)
 	var versions []string
 	for _, a := range release.Assets {
@@ -251,7 +272,7 @@ func (d *downloader) newestInstalled() string {
 	newest := ""
 	for _, e := range entries {
 		v := e.Name()
-		if _, err := strconv.Atoi(strings.Split(v, ".")[0]); err != nil {
+		if !releaseLabel(v) {
 			continue // not a release version, e.g. a SourceURL download
 		}
 		if _, ok := d.installed(v); !ok {
@@ -264,8 +285,23 @@ func (d *downloader) newestInstalled() string {
 	return newest
 }
 
+// releaseLabel reports whether name is a version a release download is
+// kept under: a release branch number or the master build.
+func releaseLabel(name string) bool {
+	if name == masterBuild {
+		return true
+	}
+	_, err := strconv.Atoi(strings.Split(name, ".")[0])
+	return err == nil
+}
+
 // versionLess compares dotted version numbers numerically: 9.0 < 10.0.
+// The master build is newer than any release branch, whatever their
+// numbers.
 func versionLess(a, b string) bool {
+	if a == masterBuild || b == masterBuild {
+		return a != b && b == masterBuild
+	}
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")
 	for i := 0; i < len(as) || i < len(bs); i++ {
 		x, y := versionPart(as, i), versionPart(bs, i)
@@ -358,7 +394,7 @@ func withoutFragment(u *url.URL) string {
 // checksum returns the SHA-256 the archive at u should have, or "" when
 // none is published, which is allowed only for a SourceURL. It comes from
 // a "#sha256=<hex>" fragment on the URL, else from a checksums.sha256 file
-// beside the archive, the layout BtbN's releases use.
+// beside the archive, the layout FFmpeg-Builds' release uses.
 func (d *downloader) checksum(ctx context.Context, u *url.URL) (string, error) {
 	if v, ok := strings.CutPrefix(u.Fragment, "sha256="); ok {
 		if _, err := hex.DecodeString(v); err != nil || len(v) != 64 {
@@ -427,7 +463,7 @@ var licenseFile = regexp.MustCompile(`(?i)^(license|copying|gpl)`)
 
 // wanted returns the name an archive member is installed as, if it's
 // wanted: the ffmpeg binary, and the license files kept beside it. Builds
-// lay these out differently (BtbN's are in bin/ under a top-level
+// lay these out differently (FFmpeg-Builds' are in bin/ under a top-level
 // directory, others at the top), so members are matched by base name.
 func wanted(member string) (string, bool) {
 	base := path.Base(strings.ReplaceAll(member, `\`, "/"))

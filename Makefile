@@ -33,21 +33,31 @@ include Makefile_javascript.mk
 include Makefile_build.mk
 
 # ffmpeg, for the tests that run the real one (thumbnails of photos and
-# videos), which find it on PATH and are skipped without it: BtbN's GPL build
-# of the FFMPEG_VERSION release branch, fetched by pkg/ffmpeg, which checks its
-# checksum. It's installed into the toolchain cache like the template's tools
-# (see TOOLCHAIN_CACHE in Makefile_core.mk), and pkg/ffmpeg keeps the download
-# in the user cache directory. BtbN has no build for macOS or 32-bit arm, where
-# the tests that need it are skipped. It's set here rather than in the
-# template-managed Makefile_toolchain.mk, which a template sync replaces, and
-# below the include so the ffmpeg rule isn't the default goal.
-FFMPEG_VERSION = 9.0
-FFMPEG_BUILD_linux-x86_64 = linux64-gpl-$(FFMPEG_VERSION).tar.xz
-FFMPEG_BUILD_linux-aarch64 = linuxarm64-gpl-$(FFMPEG_VERSION).tar.xz
+# videos), which find it on PATH and are skipped without it: FFmpeg-Builds'
+# GPL build of the FFMPEG_CHANNEL release, fetched by pkg/ffmpeg, which checks
+# its checksum. It's installed into the toolchain cache like the template's
+# tools (see TOOLCHAIN_CACHE in Makefile_core.mk), and pkg/ffmpeg keeps the
+# download in the user cache directory. FFmpeg-Builds has no build for macOS
+# or 32-bit arm, where the tests that need it are skipped. It's set here
+# rather than in the template-managed Makefile_toolchain.mk, which a template
+# sync replaces, and below the include so the ffmpeg rule isn't the default
+# goal.
+#
+# The master build is replaced in place and its name carries no version, so
+# nothing here needs updating as ffmpeg is released. A pinned name does: the
+# dated autobuild tags this used to point at are deleted upstream after about
+# two weeks, and a build named after a release branch is gone once that branch
+# stops being published.
+FFMPEG_CHANNEL = master
+FFMPEG_BUILD_linux-x86_64 = $(FFMPEG_CHANNEL)-latest-linux64-gpl.tar.xz
+FFMPEG_BUILD_linux-aarch64 = $(FFMPEG_CHANNEL)-latest-linuxarm64-gpl.tar.xz
 FFMPEG_BUILD_linux-arm64 = $(FFMPEG_BUILD_linux-aarch64)
-FFMPEG_BUILD_windows-x86_64 = win64-gpl-$(FFMPEG_VERSION).zip
-FFMPEG_PACKAGE = $(if $(FFMPEG_BUILD_$(TOOLCHAIN_HOST)),https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n$(FFMPEG_VERSION)-latest-$(FFMPEG_BUILD_$(TOOLCHAIN_HOST)))
-FFMPEG := $(call tool_path,ffmpeg,$(FFMPEG_VERSION),$(FFMPEG_PACKAGE))
+FFMPEG_BUILD_windows-x86_64 = $(FFMPEG_CHANNEL)-latest-win64-gpl.zip
+FFMPEG_PACKAGE = $(if $(FFMPEG_BUILD_$(TOOLCHAIN_HOST)),https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-$(FFMPEG_BUILD_$(TOOLCHAIN_HOST)))
+# The toolchain cache directory is named after the channel. `latest` would be
+# date-stamped by Makefile_toolchain.mk and fetched again on the first build
+# of each day, which a build that's already rolling buys nothing.
+FFMPEG := $(call tool_path,ffmpeg,$(FFMPEG_CHANNEL),$(FFMPEG_PACKAGE))
 # Only ffmpeg's directory is put on PATH; every other tool is run by its path.
 export PATH := $(patsubst %/,%,$(dir $(FFMPEG))):$(PATH)
 

@@ -13,10 +13,10 @@
 // limitations under the License.
 
 // Command installffmpeg puts a copy of ffmpeg at -o for the build: the
-// latest release of BtbN's GPL build for this platform, which the tests
-// that run ffmpeg find on PATH. The download is kept in -cache (by default
-// the user cache directory, outside the repository, so `make clean` keeps
-// it) and reused until a newer ffmpeg version is released.
+// FFmpeg-Builds GPL build named by -url, or the latest release when it's
+// empty, which the tests that run ffmpeg find on PATH. The download is kept
+// in -cache (by default the user cache directory, outside the repository, so
+// `make clean` keeps it) and reused.
 package main
 
 import (
