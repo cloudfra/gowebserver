@@ -371,7 +371,7 @@ func New(conf *Config) (WebServer, error) {
 		metricsServePath:    conf.Monitoring.Metrics.Path,
 		certificateFilePath: conf.HTTPS.Certificate.CertificateFilePath,
 		privateKeyFilePath:  conf.HTTPS.Certificate.PrivateKeyFilePath,
-		enhancedListMode:    conf.EnhancedList,
+		enhancedListMode:    true,
 		enableDebugMethods:  conf.Debug.Shutdown,
 		diagnosticsPath:     conf.Debug.Diagnostics,
 		thumbnails:          conf.Thumbnails,

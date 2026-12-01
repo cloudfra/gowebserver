@@ -64,8 +64,6 @@ var (
 	debugShutdownFlag    = flag.Bool("debug.shutdown", false, "Expose the /diediedie endpoint, which shuts the server down; for testing.")
 	debugDiagnosticsFlag = flag.String("debug.diagnostics", "", "Write anonymized diagnostics of browsing (thumbnails, ffmpeg, what the file browser loads and shows) to this file, one event a line. Names are replaced by tokens. Empty turns them off.")
 
-	enhancedListFlag = flag.Bool("enhancedindex", false, "Enable the enhanced directory listing UI with file previews and sorting.")
-
 	// FFmpeg Flags
 	ffmpegAcceptLicenseFlag   = flag.Bool("ffmpeg.acceptlicense", false, "Accept ffmpeg's license (downloadable builds are GPL). Required before ffmpeg is downloaded.")
 	ffmpegPathFlag            = flag.String("ffmpeg.path", "", "ffmpeg program to use, or the folder it's in (also searched: its bin folder). Empty uses the installed ffmpeg, if any. When set, the server won't start unless ffmpeg is there and runs.")
@@ -135,7 +133,6 @@ type Config struct {
 	Verbose           bool    `yaml:"verbose"`
 	Serve             []Serve `yaml:"serve"`
 	ConfigurationFile string  `yaml:"-"`
-	EnhancedList      bool    `yaml:"enhancedList"`
 
 	HTTP       HTTP       `yaml:"http"`
 	HTTPS      HTTPS      `yaml:"https"`
@@ -295,7 +292,6 @@ func loadFromFlags() (*Config, error) {
 		Verbose:           *verboseFlag,
 		Serve:             sl,
 		ConfigurationFile: *configFileFlag,
-		EnhancedList:      *enhancedListFlag,
 		HTTP: HTTP{
 			Port: *httpPortFlag,
 		},

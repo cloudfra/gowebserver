@@ -230,8 +230,7 @@ func TestWebServer_ServePathPrefix_RelativeLinks(t *testing.T) {
 	}
 
 	baseURL, closer := serveAsync(t, &Config{
-		EnhancedList: true,
-		Serve:        []Serve{{Source: dir, Endpoint: "/e/"}},
+		Serve: []Serve{{Source: dir, Endpoint: "/e/"}},
 	})
 	defer closer()
 

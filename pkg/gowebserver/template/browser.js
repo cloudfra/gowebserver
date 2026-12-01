@@ -104,7 +104,7 @@ async function serve(opts) {
   const port = await freePort(), tlsPort = await freePort();
   // It writes its certificate where it runs, so that's a folder of its own.
   const proc = spawn(bin, [
-    '-path', dir, '-http.port', String(port), '-https.port', String(tlsPort), '-enhancedindex=true',
+    '-path', dir, '-http.port', String(port), '-https.port', String(tlsPort),
     '-thumbnails.cachepath', 'memory:', '-upload.path', uploads,
   ].concat(opts.args || []), { cwd: work, stdio: ['ignore', 'ignore', 'pipe'] });
   let log = '';

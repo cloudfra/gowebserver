@@ -261,6 +261,41 @@ func TestCustomIndexFolderWithAMediaName(t *testing.T) {
 	}
 }
 
+// TestCustomIndexNullRootNoRedirectLoop covers the null:// filesystem the
+// server serves when no root is configured: a request for a name that isn't
+// a directory must not be redirected to add a trailing slash. The null
+// driver's StatFS reports every path as a directory while its open handles
+// report a name without a trailing slash as one, so a redirect decided by
+// fs.Stat and http.FileServer's own, made from an open handle, send the
+// client between /name and /name/ until it gives up.
+func TestCustomIndexNullRootNoRedirectLoop(t *testing.T) {
+	nFS, err := ufs.New(t.Context(), "null://")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gowsTesting.DeferClose(t, nFS)()
+
+	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, &monitoringContext{}, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ts := httptest.NewServer(ci)
+	defer ts.Close()
+
+	// The client follows redirects, so a loop ends in this error rather
+	// than a status code.
+	resp, err := ts.Client().Get(ts.URL + "/missing.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gowsTesting.DeferClose(t, resp.Body)()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("GET /missing.txt: %s, want 200", resp.Status)
+	}
+}
+
 func TestDirEntryIsMedia(t *testing.T) {
 	for _, tc := range []struct {
 		entry               DirEntry
