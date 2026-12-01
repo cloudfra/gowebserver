@@ -198,7 +198,7 @@ The core server implementation lives in `pkg/gowebserver/`:
 * `config.go` — CLI flags and YAML config loading.
 * `httpserver.go` — `WebServer` interface, HTTP/HTTPS listener setup, handler registration.
 * `filesystem.go` and `filesystem_*.go` — `FileSystem` interface and its implementations for local directories, archives, git repositories, and nested archives.
-* `index.go` / `customindex.go` — directory listing templates (basic and custom CSS UI).
+* `index.go` / `customindex.go` — the file browser's directory listing.
 * `monitoring.go` — Prometheus metrics, OpenTelemetry tracing, and pprof endpoints.
 * `upload.go` — multi-file upload with MD5 token validation.
 

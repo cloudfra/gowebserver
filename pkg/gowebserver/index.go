@@ -22,8 +22,6 @@ import (
 	"time"
 )
 
-var templateIndexHTML = mustLoadTemplate("template-index")
-
 type indexHTTPHandler struct {
 	page []byte
 	// folders is the answer to "/?folders": the serve paths, in the
@@ -32,11 +30,7 @@ type indexHTTPHandler struct {
 	folders []subfolder
 }
 
-func newIndexHTTPHandler(servePaths []string, modern bool) (*indexHTTPHandler, error) {
-	templateHTML := templateIndexHTML
-	if modern {
-		templateHTML = customIndexHTML
-	}
+func newIndexHTTPHandler(servePaths []string) (*indexHTTPHandler, error) {
 	w := &bytes.Buffer{}
 
 	entries := make([]*DirEntry, len(servePaths))
@@ -61,7 +55,7 @@ func newIndexHTTPHandler(servePaths []string, modern bool) (*indexHTTPHandler, e
 	}
 
 	slog.Debug("newIndexHTTPHandler", "params", params)
-	if err := executeTemplate(templateHTML, params, w); err != nil {
+	if err := executeTemplate(customIndexHTML, params, w); err != nil {
 		return nil, err
 	}
 
