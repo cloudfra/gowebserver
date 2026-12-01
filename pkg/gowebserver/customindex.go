@@ -54,7 +54,7 @@ func isSupportedGit(filePath string) bool {
 // text viewer, thumbnails (when thumbs is set), videos' metadata and every
 // photo's, video's and song's details (with ff, which may be nil, for
 // what needs ffmpeg).
-func newHandlerFromFS(fsSpec string, mc *monitoringContext, enhancedList bool, thumbs *thumbnailer, ff *ffmpeg.FFmpeg) (http.Handler, func() error, error) {
+func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer, ff *ffmpeg.FFmpeg) (http.Handler, func() error, error) {
 	ctx := context.Background()
 	// fsSpec is probably breaking this.
 	if !isSupportedGit(fsSpec) && isSupportedHTTP(fsSpec) {
@@ -67,7 +67,7 @@ func newHandlerFromFS(fsSpec string, mc *monitoringContext, enhancedList bool, t
 		return nil, nilFuncWithError, err
 	}
 
-	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, mc, enhancedList, thumbs)
+	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, mc, thumbs)
 	if err != nil {
 		return nil, nilFuncWithError, err
 	}
@@ -248,13 +248,12 @@ type customIndexReport struct {
 }
 
 type customIndexHandler struct {
-	baseHandler  http.Handler
-	baseFS       fs.FS
-	enhancedList bool
-	thumbs       *thumbnailer
-	metrics      *listingMetrics
-	tmpl         *template.Template
-	previews     folderPreviews
+	baseHandler http.Handler
+	baseFS      fs.FS
+	thumbs      *thumbnailer
+	metrics     *listingMetrics
+	tmpl        *template.Template
+	previews    folderPreviews
 }
 
 func canonicalizeSortBy(v string) string {
@@ -355,7 +354,7 @@ func newListingMetrics(mc *monitoringContext) (*listingMetrics, error) {
 }
 
 func (c *customIndexHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if c.enhancedList && c.serveListing(w, r) {
+	if c.serveListing(w, r) {
 		return
 	}
 	c.baseHandler.ServeHTTP(w, r)
@@ -603,7 +602,7 @@ func statEntries(ctx context.Context, entries []fs.DirEntry) ([]fs.FileInfo, err
 	return infos, ctx.Err()
 }
 
-func newCustomIndex(baseHandler http.Handler, baseFS fs.FS, mc *monitoringContext, enhancedList bool, thumbs *thumbnailer) (http.Handler, error) {
+func newCustomIndex(baseHandler http.Handler, baseFS fs.FS, mc *monitoringContext, thumbs *thumbnailer) (http.Handler, error) {
 	tmpl, err := createTemplate(customIndexHTML)
 	if err != nil {
 		return nil, err
@@ -613,11 +612,10 @@ func newCustomIndex(baseHandler http.Handler, baseFS fs.FS, mc *monitoringContex
 		return nil, err
 	}
 	return &customIndexHandler{
-		baseHandler:  baseHandler,
-		baseFS:       baseFS,
-		enhancedList: enhancedList,
-		thumbs:       thumbs,
-		metrics:      metrics,
-		tmpl:         tmpl,
+		baseHandler: baseHandler,
+		baseFS:      baseFS,
+		thumbs:      thumbs,
+		metrics:     metrics,
+		tmpl:        tmpl,
 	}, nil
 }

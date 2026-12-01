@@ -122,7 +122,7 @@ func TestSubfoldersEndpoint(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "Trips", "notes.txt"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h, closeFS, err := newHandlerFromFS(root, &monitoringContext{}, true, nil, nil)
+	h, closeFS, err := newHandlerFromFS(root, &monitoringContext{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,33 +156,10 @@ func TestSubfoldersEndpoint(t *testing.T) {
 	}
 }
 
-// Without the enhanced listing there's no breadcrumb to ask, and the
-// folder's own page answers as before.
-func TestSubfoldersEndpointNeedsEnhancedListing(t *testing.T) {
-	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, "a"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	h, closeFS, err := newHandlerFromFS(root, &monitoringContext{}, false, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := closeFS(); err != nil {
-			t.Error(err)
-		}
-	})
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/?folders", nil))
-	if ct := rec.Header().Get("Content-Type"); ct == "application/json" {
-		t.Errorf("type %q", ct)
-	}
-}
-
 // The top of a server with several serve paths lists them, in the order
 // its page does: as they were configured.
 func TestIndexSubfolders(t *testing.T) {
-	h, err := newIndexHTTPHandler([]string{"/photos", "/Archive/", "/a/b", "/docs"}, true)
+	h, err := newIndexHTTPHandler([]string{"/photos", "/Archive/", "/a/b", "/docs"})
 	if err != nil {
 		t.Fatal(err)
 	}

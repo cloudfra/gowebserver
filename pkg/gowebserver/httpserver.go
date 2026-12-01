@@ -49,7 +49,6 @@ type webServerImpl struct {
 	verbose             bool
 	uploadPath          string
 	uploadHTTPPath      string
-	enhancedListMode    bool
 	enableDebugMethods  bool
 	diagnosticsPath     string
 	thumbnails          Thumbnails
@@ -170,14 +169,14 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		for _, paths := range ws.fileSystemServePath {
 			servePaths = append(servePaths, paths.httpPath)
 		}
-		indexHandler, err := newIndexHTTPHandler(servePaths, ws.enhancedListMode)
+		indexHandler, err := newIndexHTTPHandler(servePaths)
 		if err != nil {
 			return err
 		}
 		ws.addHandler(serverMux, "/", indexHandler, handlerIndex)
 
 		for _, paths := range ws.fileSystemServePath {
-			fsHandler, cleanup, err := newHandlerFromFS(paths.localPath, ws.monitoringCtx, ws.enhancedListMode, thumbs, ws.ffmpeg)
+			fsHandler, cleanup, err := newHandlerFromFS(paths.localPath, ws.monitoringCtx, thumbs, ws.ffmpeg)
 			if err != nil {
 				return err
 			}
@@ -194,7 +193,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		if err != nil {
 			return err
 		}
-		fsHandler, cleanup, err := newHandlerFromFS(fsSpec, ws.monitoringCtx, ws.enhancedListMode, thumbs, ws.ffmpeg)
+		fsHandler, cleanup, err := newHandlerFromFS(fsSpec, ws.monitoringCtx, thumbs, ws.ffmpeg)
 		if err != nil {
 			return err
 		}
@@ -371,7 +370,6 @@ func New(conf *Config) (WebServer, error) {
 		metricsServePath:    conf.Monitoring.Metrics.Path,
 		certificateFilePath: conf.HTTPS.Certificate.CertificateFilePath,
 		privateKeyFilePath:  conf.HTTPS.Certificate.PrivateKeyFilePath,
-		enhancedListMode:    true,
 		enableDebugMethods:  conf.Debug.Shutdown,
 		diagnosticsPath:     conf.Debug.Diagnostics,
 		thumbnails:          conf.Thumbnails,

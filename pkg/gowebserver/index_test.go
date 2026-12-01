@@ -16,7 +16,6 @@ package gowebserver
 
 import (
 	_ "embed"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -28,69 +27,48 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-var (
-	//go:embed testdata/test-index.html
-	testIndexHTML []byte
-	//go:embed testdata/test-modernindex.html
-	testModernIndexHTML []byte
-)
-
-func TestTemplateIndexHTML(t *testing.T) {
-	if len(templateIndexHTML) < 50 {
-		t.Errorf("data/index.html was not stored")
-	}
-}
+//go:embed testdata/test-modernindex.html
+var testModernIndexHTML []byte
 
 func TestIndexHTTPHandlerServeHTTP(t *testing.T) {
-	testCases := []struct {
-		modern     bool
-		want       []byte
-		sourceFile string
-	}{
-		{modern: false, want: testIndexHTML, sourceFile: "pkg/gowebserver/testdata/test-index.html"},
-		{modern: true, want: testModernIndexHTML, sourceFile: "pkg/gowebserver/testdata/test-modernindex.html"},
+	t.Parallel()
+	ctx := t.Context()
+	const sourceFile = "pkg/gowebserver/testdata/test-modernindex.html"
+
+	h, err := newIndexHTTPHandler([]string{"/ok", "/abc"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range testCases {
-		tc := tc
-		t.Run(fmt.Sprintf("modern= %t", tc.modern), func(t *testing.T) {
-			t.Parallel()
-			ctx := t.Context()
-			h, err := newIndexHTTPHandler([]string{"/ok", "/abc"}, tc.modern)
-			if err != nil {
-				t.Fatal(err)
-			}
-			hs := httptest.NewServer(h)
-			defer hs.Close()
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, hs.URL+"/", nil)
-			if err != nil {
-				t.Fatalf("cannot create request for %s, %s", hs.URL+"/", err)
-			}
-			resp, err := hs.Client().Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer gowsTesting.DeferClose(t, resp.Body)()
+	hs := httptest.NewServer(h)
+	defer hs.Close()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, hs.URL+"/", nil)
+	if err != nil {
+		t.Fatalf("cannot create request for %s, %s", hs.URL+"/", err)
+	}
+	resp, err := hs.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gowsTesting.DeferClose(t, resp.Body)()
 
-			data, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Error(err)
-			}
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Error(err)
+	}
 
-			if diff := cmp.Diff(string(tc.want), string(data)); diff != "" {
-				t.Errorf("index mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff(string(testModernIndexHTML), string(data)); diff != "" {
+		t.Errorf("index mismatch (-want +got):\n%s", diff)
 
-				t.Errorf("Wanted:\n%s", string(tc.want))
-				t.Errorf("Got:\n%s", string(data))
-				baseFile := filepath.Base(tc.sourceFile)
-				dir, err := os.MkdirTemp("", baseFile)
-				if err != nil {
-					t.Errorf("cannot create directory %q, %s", dir, err)
-				} else {
-					outputFile := filepath.Join(os.TempDir(), baseFile)
-					gowsTesting.MustFile(t, outputFile, data)
-					t.Errorf("Fix the HTML mismatch\ncp %s %s", outputFile, tc.sourceFile)
-				}
-			}
-		})
+		t.Errorf("Wanted:\n%s", string(testModernIndexHTML))
+		t.Errorf("Got:\n%s", string(data))
+		baseFile := filepath.Base(sourceFile)
+		dir, err := os.MkdirTemp("", baseFile)
+		if err != nil {
+			t.Errorf("cannot create directory %q, %s", dir, err)
+		} else {
+			outputFile := filepath.Join(os.TempDir(), baseFile)
+			gowsTesting.MustFile(t, outputFile, data)
+			t.Errorf("Fix the HTML mismatch\ncp %s %s", outputFile, sourceFile)
+		}
 	}
 }

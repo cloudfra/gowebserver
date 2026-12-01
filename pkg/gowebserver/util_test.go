@@ -142,11 +142,6 @@ func TestExecuteTemplate(t *testing.T) {
 			want:  hiTemplateWantHTML,
 		},
 		{
-			name:    "template-index.html",
-			input:   templateIndexHTML,
-			wantErr: true,
-		},
-		{
 			name:    "testdata/broken-template.html",
 			input:   brokenTemplateHTML,
 			wantErr: true,
