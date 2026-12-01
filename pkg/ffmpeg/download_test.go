@@ -37,8 +37,8 @@ import (
 	"github.com/ulikunitz/xz"
 )
 
-// fakeRelease serves a BtbN-style release: archives, checksums.sha256 and
-// the GitHub release listing.
+// fakeRelease serves an FFmpeg-Builds-style release: archives, the
+// checksums.sha256 file and the GitHub release listing.
 type fakeRelease struct {
 	mu       sync.Mutex
 	files    map[string][]byte
@@ -184,6 +184,14 @@ func linuxRelease(t *testing.T, r *fakeRelease, versions ...string) {
 		top := "ffmpeg-n" + v + "-latest-linux64-gpl-" + v
 		r.files[top+".tar.xz"] = tarXZ(t, top, "ffmpeg", strings.Replace(fakeFFmpegScript, "downloaded", "downloaded-"+v, 1))
 	}
+}
+
+// linuxMaster adds the rolling build of the master branch, the only one
+// whose name carries no version.
+func linuxMaster(t *testing.T, r *fakeRelease) {
+	t.Helper()
+	top := "ffmpeg-master-latest-linux64-gpl"
+	r.files[top+".tar.xz"] = tarXZ(t, top, "ffmpeg", strings.Replace(fakeFFmpegScript, "downloaded", "downloaded-master", 1))
 }
 
 // noInstalled hides any ffmpeg on the test machine's PATH.
@@ -375,6 +383,37 @@ func TestDownloadLatest(t *testing.T) {
 	}
 }
 
+func TestDownloadMasterBuild(t *testing.T) {
+	// The master build is preferred over the release branches whatever
+	// their numbers are, and offline it's the newest download kept.
+	skipScripts(t)
+	r := serveRelease(t, "linux", "amd64")
+	linuxRelease(t, r, "8.1", "9.0", "10.0")
+	linuxMaster(t, r)
+	noInstalled(t)
+	dir := t.TempDir()
+	f, err := New(onDemand(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := f.Version(t.Context()); err != nil || !strings.HasPrefix(v, "downloaded-master") {
+		t.Errorf("master build ran %q, %v; want it, not a release branch", v, err)
+	}
+	if p, err := f.Path(t.Context()); err != nil || p != filepath.Join(dir, "master", "ffmpeg") {
+		t.Errorf("Path = %q, %v; want the master build in %s/master", p, err, dir)
+	}
+
+	// Offline, that download is the newest one.
+	r.notFound = true
+	g, err := New(onDemand(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := g.Version(t.Context()); err != nil || !strings.HasPrefix(v, "downloaded-master") {
+		t.Errorf("offline ran %q, %v; want the downloaded master build", v, err)
+	}
+}
+
 func TestDownloadWindowsZip(t *testing.T) {
 	// Windows builds are zips with bin/ffmpeg.exe; only the extraction is
 	// checked here, since the "binary" can't run on the test machine.
@@ -532,8 +571,8 @@ func TestSourceURLChecksumFragment(t *testing.T) {
 
 func TestSourceURLPublishedChecksum(t *testing.T) {
 	skipScripts(t)
-	// A source URL beside a checksums.sha256 (e.g. a pinned BtbN build)
-	// is checked against it.
+	// A source URL beside a checksums.sha256 (e.g. a pinned release-branch
+	// build) is checked against it.
 	r := serveRelease(t, "linux", "amd64")
 	linuxRelease(t, r, "9.0")
 	r.badSums = true
@@ -580,6 +619,9 @@ func TestVersionLess(t *testing.T) {
 		{"8.1", "8.10", true},
 		{"9", "9.0.1", true},
 		{"9.0", "9.0", false},
+		{"9.0", masterBuild, true},
+		{masterBuild, "9.0", false},
+		{masterBuild, masterBuild, false},
 	} {
 		if got := versionLess(tc.a, tc.b); got != tc.want {
 			t.Errorf("versionLess(%q, %q) = %v", tc.a, tc.b, got)

@@ -56,7 +56,7 @@ Some features use [ffmpeg](https://ffmpeg.org). gowebserver doesn't ship it. It 
 2. The `ffmpeg` installed on `PATH`.
 3. A copy downloaded the first time it's needed, only when both `ffmpeg.installOnDemand` and `ffmpeg.acceptLicense` are set.
 
-The downloadable builds are GPL, so gowebserver won't download one until you accept [ffmpeg's license](https://ffmpeg.org/legal.html). By default the download is the latest release from [BtbN's FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) for Linux or Windows on amd64 or arm64, checked against its published SHA-256. `ffmpeg.sourceUrl` names another build instead: a `.tar.xz`, `.tar.gz` or `.zip` holding an `ffmpeg` binary. Append `#sha256=<hex>` to the URL to have it verified. Downloads, with their license files, are kept in the user cache directory (`~/.cache/gowebserver/ffmpeg` on Linux) and reused.
+The downloadable builds are GPL, so gowebserver won't download one until you accept [ffmpeg's license](https://ffmpeg.org/legal.html). By default the download is the current build of ffmpeg's master branch from [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds) for Linux or Windows on amd64 or arm64, checked against the SHA-256 that release publishes. `ffmpeg.sourceUrl` names another build instead: a `.tar.xz`, `.tar.gz` or `.zip` holding an `ffmpeg` binary. Append `#sha256=<hex>` to the URL to have it verified. Downloads, with their license files, are kept in the user cache directory (`~/.cache/gowebserver/ffmpeg` on Linux) and reused.
 
 ```yaml
 ffmpeg:
