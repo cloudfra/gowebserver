@@ -104,7 +104,6 @@ func TestWebServer_DirectoryWithHash_Redirect(t *testing.T) {
 	}
 
 	cfg := &Config{
-		EnhancedList: true,
 		Serve: []Serve{
 			{Source: tmpDir, Endpoint: "/"},
 		},
@@ -171,7 +170,6 @@ func TestWebServer_NestedArchive_SpecialCharFiles(t *testing.T) {
 	nestedPath := gowsTesting.MustNestedZipFilePath(t)
 
 	cfg := &Config{
-		EnhancedList: true,
 		Serve: []Serve{
 			{Source: nestedPath, Endpoint: "/"},
 		},
@@ -220,7 +218,6 @@ func TestWebServer_Serve_SpecialCharDirListing(t *testing.T) {
 	zipPath := gowsTesting.MustZipFilePath(t)
 
 	cfg := &Config{
-		EnhancedList: true,
 		Serve: []Serve{
 			{Source: zipPath, Endpoint: "/"},
 		},

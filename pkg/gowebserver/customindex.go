@@ -289,10 +289,22 @@ func (c *customIndexHandler) redirectDirectoryToTrailingSlash(w http.ResponseWri
 		return false
 	}
 
-	// fs.Stat uses the filesystem's StatFS implementation when available
-	// (ufs.FS implements it), so this avoids opening a file handle just to
-	// check IsDir.
-	info, err := fs.Stat(c.baseFS, fsPath)
+	// The handle's Stat, not fs.Stat: the listing opens the path too, and so
+	// does http.FileServer for the request without the slash, so the two have
+	// to agree it's a directory. Some StatFS implementations don't — ufs's
+	// null:// calls every path a directory while its open handles say
+	// otherwise — and then /name and /name/ bounce off each other forever,
+	// this redirect adding the slash and http.FileServer taking it back.
+	f, err := c.baseFS.Open(fsPath)
+	if err != nil {
+		return false
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			slog.Error("failed to close file after checking it for the redirect", "path", fsPath, "error", err)
+		}
+	}()
+	info, err := f.Stat()
 	if err != nil || !info.IsDir() {
 		return false
 	}

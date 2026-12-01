@@ -45,8 +45,7 @@ func TestEmptyConfig(t *testing.T) {
 
 func TestPopulatedConfig(t *testing.T) {
 	conf := &Config{
-		Verbose:      true,
-		EnhancedList: true,
+		Verbose: true,
 		Serve: []Serve{{
 			Source:   "/home/folder",
 			Endpoint: "/serving",
@@ -111,8 +110,7 @@ func TestNoDefaultConfig(t *testing.T) {
 	}
 
 	want := &Config{
-		Verbose:      true,
-		EnhancedList: true,
+		Verbose: true,
 		Serve: []Serve{
 			{
 				Source:   "/home/example",
@@ -169,8 +167,7 @@ func TestPopulatedYamlConfig(t *testing.T) {
 	}
 
 	want := &Config{
-		Verbose:      true,
-		EnhancedList: true,
+		Verbose: true,
 		Serve: []Serve{
 			{
 				Source:   "/home/folder",
@@ -235,8 +232,7 @@ func TestDefaultConfiguration(t *testing.T) {
 	}
 
 	want := &Config{
-		Verbose:      false,
-		EnhancedList: false,
+		Verbose: false,
 		Serve: []Serve{
 			{
 				Source:   "",
@@ -324,6 +320,19 @@ func TestMovedSettings(t *testing.T) {
 		gowsTesting.MustFile(t, filename, []byte(ok))
 		if err := loadWithConfigFile(filename, &Config{}); err != nil {
 			t.Errorf("loading %q: %v", ok, err)
+		}
+	}
+}
+
+// TestRemovedSettings covers a file that still names a setting that has been
+// removed, so an old config still starts the server: it is an unknown key,
+// which the loader ignores, unlike the settings above that moved.
+func TestRemovedSettings(t *testing.T) {
+	for _, name := range []string{"enhancedList: true\n", "enhancedList: false\n"} {
+		filename := filepath.Join(t.TempDir(), "config.yaml")
+		gowsTesting.MustFile(t, filename, []byte(name))
+		if err := loadWithConfigFile(filename, &Config{}); err != nil {
+			t.Errorf("loading %q: %v", name, err)
 		}
 	}
 }

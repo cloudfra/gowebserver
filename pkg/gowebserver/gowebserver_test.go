@@ -241,9 +241,8 @@ func TestWebServerFull(t *testing.T) {
 			{Source: cwd, Endpoint: "/cwd"},
 			{Source: backback, Endpoint: "/root"},
 		},
-		EnhancedList: true,
-		HTTP:         HTTP{Port: 8082},
-		HTTPS:        HTTPS{Port: 0},
+		HTTP:  HTTP{Port: 8082},
+		HTTPS: HTTPS{Port: 0},
 		Monitoring: Monitoring{
 			Metrics: Metrics{
 				Enabled: true,

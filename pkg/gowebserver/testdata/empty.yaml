@@ -1,6 +1,5 @@
 verbose: false
 serve: []
-enhancedList: false
 http:
   port: 0
 https:

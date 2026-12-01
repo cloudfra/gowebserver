@@ -22,18 +22,12 @@ import (
 	"testing"
 	"time"
 
-	_ "embed"
-
 	gomainTesting "github.com/cloudfra/gomain/testing"
 	gowsTesting "github.com/cloudfra/gowebserver/internal/gowebserver/testing"
 	"github.com/google/go-cmp/cmp"
 )
 
 var (
-	//go:embed testdata/multiindex.html
-	wantMultiIndex []byte
-
-	wantIndex      = []byte("index.html")
 	wantSiteJs     = []byte("site.js")
 	wantAssets1Txt = []byte("assets/1.txt")
 )
@@ -128,17 +122,10 @@ func TestWebServer_Serve_Multi(t *testing.T) {
 		url  string
 		want []byte
 	}{
-		{url: baseURL, want: wantMultiIndex},
-		{url: baseURL + "/zip", want: wantIndex},
-		{url: baseURL + "/zip/", want: wantIndex},
 		{url: baseURL + "/zip/site.js", want: wantSiteJs},
 		{url: baseURL + "/zip/assets/1.txt", want: wantAssets1Txt},
-		{url: baseURL + "/rar", want: wantIndex},
-		{url: baseURL + "/rar/", want: wantIndex},
 		{url: baseURL + "/rar/site.js", want: wantSiteJs},
 		{url: baseURL + "/rar/assets/1.txt", want: wantAssets1Txt},
-		{url: baseURL + "/tar.gz", want: wantIndex},
-		{url: baseURL + "/tar.gz/", want: wantIndex},
 		{url: baseURL + "/tar.gz/site.js", want: wantSiteJs},
 		{url: baseURL + "/tar.gz/assets/1.txt", want: wantAssets1Txt},
 	}
@@ -157,6 +144,47 @@ func TestWebServer_Serve_Multi(t *testing.T) {
 				}
 				if diff := cmp.Diff(tc.want, got); diff != "" {
 					t.Errorf("body mismatch (-want +got):\n%s", diff)
+				}
+			}
+		})
+	}
+
+	// The index and every folder is the file browser's page, which names the
+	// entries it lists in its script payload.
+	listCases := []struct {
+		url   string
+		names []string
+	}{
+		{url: baseURL, names: []string{"zip", "rar", "tar.gz"}},
+		{url: baseURL + "/zip", names: []string{"assets", "index.html", "site.js"}},
+		{url: baseURL + "/zip/", names: []string{"assets", "index.html", "site.js"}},
+		{url: baseURL + "/rar", names: []string{"assets", "index.html", "site.js"}},
+		{url: baseURL + "/rar/", names: []string{"assets", "index.html", "site.js"}},
+		{url: baseURL + "/tar.gz", names: []string{"assets", "index.html", "site.js"}},
+		{url: baseURL + "/tar.gz/", names: []string{"assets", "index.html", "site.js"}},
+	}
+
+	for _, tc := range listCases {
+		tc := tc
+		t.Run(tc.url, func(t *testing.T) {
+			resp, err := http.Get(tc.url)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer gowsTesting.DeferClose(t, resp.Body)()
+			got, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			page := string(got)
+			if !strings.Contains(page, "window.GOWS") {
+				t.Errorf("GET %s is not the file browser's page", tc.url)
+			}
+			for _, name := range tc.names {
+				if !strings.Contains(page, `"`+name+`",`) {
+					t.Errorf("GET %s does not list %q", tc.url, name)
 				}
 			}
 		})
