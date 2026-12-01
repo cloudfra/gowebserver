@@ -29,7 +29,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dustin/go-humanize"
 	"go.uber.org/zap"
 )
 
@@ -160,18 +159,8 @@ func nilFuncWithError() error {
 
 func createTemplate(tmplText []byte) (*template.Template, error) {
 	tmpl := template.New("").Funcs(template.FuncMap{
-		"humanizeBytes":     humanize.Bytes,
-		"isImage":           isImage,
-		"isAudio":           isAudio,
-		"isVideo":           isVideo,
-		"isMedia":           isMedia,
-		"isOdd":             isOdd,
-		"isEven":            isEven,
-		"humanizeDate":      humanizeDate,
-		"humanizeTimestamp": humanizeTimestamp,
-		"stepBegin":         stepBegin,
-		"stepEnd":           stepEnd,
-		"urlEncode":         urlEncode,
+		"isVideo":   isVideo,
+		"urlEncode": urlEncode,
 	})
 	if _, err := tmpl.Parse(string(tmplText)); err != nil {
 		return nil, err
@@ -214,32 +203,6 @@ func isVideo(name string) bool {
 	// The videos with metadata are videos whatever the host's MIME table
 	// says (see servedTypes).
 	return isMetaVideo(name) || strings.HasPrefix(mime.TypeByExtension(filepath.Ext(name)), "video")
-}
-
-func isMedia(name string) bool {
-	return isVideo(name) || isImage(name)
-}
-
-func isOdd(v int) bool {
-	return v%2 == 1
-}
-
-func isEven(v int) bool {
-	return v%2 == 0
-}
-
-func stepBegin(val int, step int, _ int) bool {
-	if step == 0 {
-		return true
-	}
-	return val%step == 0
-}
-
-func stepEnd(val int, step int, maxVal int) bool {
-	if step == 0 {
-		return true
-	}
-	return val%step == step-1 || val+1 == maxVal
 }
 
 func urlEncode(u string) string {

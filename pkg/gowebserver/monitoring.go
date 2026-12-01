@@ -88,7 +88,7 @@ func setupMonitoring(m Monitoring, debugEndpoint string) (*monitoringContext, er
 		}
 	}
 
-	promExporter, promProvider, prom, err := newPrometheusExporter(m, r)
+	promExporter, promProvider, prom, err := newPrometheusExporter(r)
 	if err != nil {
 		mc.shutdown()
 		return nil, err
@@ -117,7 +117,10 @@ func setupMonitoring(m Monitoring, debugEndpoint string) (*monitoringContext, er
 	return mc, nil
 }
 
-func newPrometheusExporter(_ Monitoring, r *resource.Resource) (*otelprom.Exporter, *sdkmetric.MeterProvider, http.Handler, error) {
+// newPrometheusExporter builds the registry the /metrics endpoint serves. It
+// takes no Monitoring: what's served follows from Metrics.Path at the caller,
+// not from anything chosen here.
+func newPrometheusExporter(r *resource.Resource) (*otelprom.Exporter, *sdkmetric.MeterProvider, http.Handler, error) {
 	registry := prometheus.NewRegistry()
 	if err := registry.Register(collectors.NewBuildInfoCollector()); err != nil {
 		return nil, nil, nil, err

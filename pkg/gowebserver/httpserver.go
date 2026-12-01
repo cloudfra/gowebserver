@@ -43,10 +43,8 @@ type webServerImpl struct {
 	httpsAddr           string
 	metricsEnabled      bool
 	fileSystemServePath []servePath
-	metricsServePath    string
 	certificateFilePath string
 	privateKeyFilePath  string
-	verbose             bool
 	uploadPath          string
 	uploadHTTPPath      string
 	enableDebugMethods  bool
@@ -367,7 +365,6 @@ func New(conf *Config) (WebServer, error) {
 		monitoringCtx:       monitoringCtx,
 		metricsEnabled:      conf.Monitoring.Metrics.Enabled,
 		fileSystemServePath: sp,
-		metricsServePath:    conf.Monitoring.Metrics.Path,
 		certificateFilePath: conf.HTTPS.Certificate.CertificateFilePath,
 		privateKeyFilePath:  conf.HTTPS.Certificate.PrivateKeyFilePath,
 		enableDebugMethods:  conf.Debug.Shutdown,
@@ -375,7 +372,6 @@ func New(conf *Config) (WebServer, error) {
 		thumbnails:          conf.Thumbnails,
 		uploadPath:          uploadPath,
 		uploadHTTPPath:      conf.Upload.Endpoint,
-		verbose:             conf.Verbose,
 		ffmpeg:              ff,
 	}
 
