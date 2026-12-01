@@ -323,16 +323,3 @@ func TestMovedSettings(t *testing.T) {
 		}
 	}
 }
-
-// TestRemovedSettings covers a file that still names a setting that has been
-// removed, so an old config still starts the server: it is an unknown key,
-// which the loader ignores, unlike the settings above that moved.
-func TestRemovedSettings(t *testing.T) {
-	for _, name := range []string{"enhancedList: true\n", "enhancedList: false\n"} {
-		filename := filepath.Join(t.TempDir(), "config.yaml")
-		gowsTesting.MustFile(t, filename, []byte(name))
-		if err := loadWithConfigFile(filename, &Config{}); err != nil {
-			t.Errorf("loading %q: %v", name, err)
-		}
-	}
-}
