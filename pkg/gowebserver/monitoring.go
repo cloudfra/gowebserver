@@ -107,7 +107,7 @@ func setupMonitoring(m Monitoring, debugEndpoint string) (*monitoringContext, er
 
 		if err := runtime.Start(
 			runtime.WithMeterProvider(promProvider),
-			runtime.WithMinimumReadMemStatsInterval(10*time.Second),
+			runtime.WithMinimumRefreshInterval(10*time.Second),
 		); err != nil {
 			mc.shutdown()
 			return nil, err

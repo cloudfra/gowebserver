@@ -374,7 +374,7 @@ func (d *downloader) fetch(ctx context.Context, u *url.URL, sub string) (string,
 	case ".tar.gz", ".tgz":
 		err = extractTar(archive, func(r io.Reader) (io.Reader, error) { return gzip.NewReader(r) }, dir)
 	default:
-		err = extractTar(archive, func(r io.Reader) (io.Reader, error) { return xz.NewReader(r) }, dir)
+		err = extractTar(archive, func(r io.Reader) (io.Reader, error) { return xz.ReaderConfig{DictCap: 1 << 30}.NewReader(r) }, dir)
 	}
 	if err != nil {
 		return fail(err)
