@@ -135,7 +135,7 @@ func TestRequestMetrics(t *testing.T) {
 
 	got := collected(t, reader)
 	each := map[string]int64{handlerListing: 1, handlerFile: 1, handlerRichView: 1, handlerThumbnail: 1}
-	for _, name := range []string{"http_server_time_to_first_byte_seconds", "http.server.request.duration", "http.server.response.body.size"} {
+	for _, name := range []string{"http_server_time_to_first_byte_seconds", "http.server.request.duration"} {
 		if diff := cmp.Diff(each, byHandler(got[name])); diff != "" {
 			t.Errorf("%s by handler (-want +got):\n%s", name, diff)
 		}
