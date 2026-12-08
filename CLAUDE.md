@@ -78,7 +78,7 @@ Each template has a directory, `template/NAME/NAME.html`, with its CSS and JavaS
 - **rich-view/**: The text viewer's page
 - **upload/**: The upload page
 
-JavaScript tests come in two kinds, both driven by `Makefile_javascript.mk` (Node and npm are assumed installed; nothing is installed beside the sources):
+JavaScript tests come in two kinds, both driven by `javascript.mk` (Node and npm are assumed installed; nothing is installed beside the sources):
 
 - `template/NAME/test/*.test.js` and `template/NAME/bench/*.bench.js` run on Node alone (`node:test`, no packages) against the stand-in browser in `template/harness.js`, which has no layout: a test sets the sizes it needs. `make test-js` (part of `make test`, through `TEST_TARGETS`) and `make benchmark-js`.
 - `template/NAME/browser/*.browser.js` run in real headless browsers (Playwright, installed with the browsers into the toolchain cache, `TOOLCHAIN_CACHE`) against the real server, through `template/browser.js`. `make test-browser` runs them in each of `HEADLESS_BROWSERS` (chromium and firefox; webkit needs system libraries). It is not part of `make test`.
