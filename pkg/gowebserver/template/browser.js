@@ -14,7 +14,7 @@
 
 // What the browser tests (*/browser/*.browser.js), browserbench.js and
 // browse.js share: a real server over a folder made for the occasion, and
-// a headless browser looking at it. Makefile_javascript.mk installs the
+// a headless browser looking at it. javascript.mk installs the
 // browsers and says where they and the server are; run these through it
 // (make test-browser, benchmark-browser, browse).
 //

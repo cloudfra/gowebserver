@@ -17,13 +17,13 @@ include Makefile_core.mk
 # https://github.com/rhysd/actionlint/releases
 ACTIONLINT_VERSION = 1.7.12
 # https://github.com/docker/compose/releases
-DOCKERCOMPOSE_VERSION = 5.8.0
+DOCKERCOMPOSE_VERSION = 5.8.1
 # https://developer.hashicorp.com/terraform/install
-TERRAFORM_VERSION = 1.17.2
+TERRAFORM_VERSION = 1.17.3
 # https://github.com/cloudfra/certtool/releases
 CERTTOOL_VERSION = 0.8.1
 # https://github.com/hadolint/hadolint/releases
-HADOLINT_VERSION = 2.15.1
+HADOLINT_VERSION = 2.16.1
 # https://github.com/mvdan/gofumpt/releases
 GOFUMPT_VERSION = 0.12.0
 # https://github.com/golangci/golangci-lint/releases
@@ -33,13 +33,13 @@ GOVULNCHECK_VERSION = 1.10.0
 # https://github.com/mgechev/revive/releases
 REVIVE_VERSION = 1.17.1
 # https://github.com/rvben/rumdl/releases
-RUMDL_VERSION = 0.3.5
+RUMDL_VERSION = 0.3.11
 # https://github.com/koalaman/shellcheck/releases
-SHELLCHECK_VERSION = 0.11.0
+SHELLCHECK_VERSION = 0.12.0
 # https://github.com/terraform-linters/tflint/releases
 TFLINT_VERSION = 0.66.0
 # https://github.com/aquasecurity/trivy/releases
-TRIVY_VERSION = 0.76.2
+TRIVY_VERSION = 0.77.0
 # https://github.com/goptics/vizb/releases
 VIZB_VERSION = 0.23.1
 # https://developer.android.com/ndk/downloads
