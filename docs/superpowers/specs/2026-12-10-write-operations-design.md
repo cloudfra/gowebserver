@@ -68,11 +68,11 @@ write request is checked for same origin (as `upload.go`'s
 
 ## Anti-goals (a failure even if everything else works)
 
-- **Anything permanently deletes a user's file.** No `os.Remove`,
-  `os.RemoveAll` or `SHFileOperation` without a recycle bin on any user
-  file or folder, in any path, including fallbacks and errors. The only
-  files the server may remove are its own staging files for a cancelled
-  upload, and its own trash metadata when a trash move fails halfway.
+- **Anything permanently deletes a user's file.** A user's file or
+  folder is only ever removed through a ufs filesystem opened in trash
+  mode, never with `os.Remove`/`os.RemoveAll` or a filesystem without
+  it. The only files the server may delete outright are its own staging
+  files for a cancelled upload.
 - **Anything is overwritten.** Rename, new folder, upload and trash
   never replace an existing file. Collisions get a suffix.
 - **Writes leak when off.** With `write.enabled: false`, or the specific
@@ -99,11 +99,11 @@ write request is checked for same origin (as `upload.go`'s
   than replace a file; its `Create` replaces, so the design never
   creates at a final name. **Writes go through the same ufs filesystem
   the handler reads**, not around it to disk paths.
-- **Trash is coming to ufs** ([cloudfra/ufs#812](https://github.com/cloudfra/ufs/issues/812),
-  in progress): with the local filesystem's trash parameter on
-  (`ufs.localfs.trash=true`, name subject to review there), `Remove`
-  moves to the OS trash instead of deleting, and returns an error when
-  there's no trash. Delete is built on it; see [Trash](#trash).
+- **ufs has a trash mode** ([cloudfra/ufs#813](https://github.com/cloudfra/ufs/pull/813),
+  merged after v0.18.1): a local filesystem opened as
+  `file:///DIR?ufs.localfs.trash=true` sends `Remove` to the OS trash
+  instead of deleting, and returns an error when it can't. Delete is
+  built on it; see [Trash](#trash).
 - **Archives inside real folders are listed as folders** (`NAME.d`,
   `nestedDirSuffix` in `customindex.go`). So writability is per path,
   not per mount: a writable folder can hold read-only ones.
@@ -327,8 +327,7 @@ Multipart, one or more files (field `file`). Each file:
 
 - Name sanitized (base name only, no control characters or reserved
   Windows names, trimmed); larger than `maxBytes` refused with `too-big`.
-- Written to `TOP/.gowebserver/staging/ID/NAME`, `TOP` found as for the
-  fallback trash: the highest directory inside the serve root on the
+- Written to `TOP/.gowebserver/staging/ID/NAME`, `TOP` being the highest directory inside the serve root on the
   **target folder's device**, so committing is always a rename, with a small `ID.json` manifest:
   target folder, name, size, `commitAt`.
 - With `delay` 0, committed at once. Otherwise the server commits it at
@@ -347,56 +346,26 @@ Multipart, one or more files (field `file`). Each file:
 
 ## Trash
 
-Delete is built on ufs's trash ([cloudfra/ufs#812](https://github.com/cloudfra/ufs/issues/812),
-review comment). When `write.delete.enabled` is on, gowebserver opens
-its local mounts with the local filesystem's trash parameter on
-(`ufs.localfs.trash=true`, or whatever name ufs settles on) and deletes
-with the filesystem's `Remove` (files) and `RemoveAll` (folders). With
-the parameter on, ufs moves them to the OS trash (Linux, macOS,
-Windows) and never deletes; when there's no trash, it returns an error.
-gowebserver has **no OS trash code of its own**.
+Nothing fancy (review decision): delete is ufs's `Remove` with trash
+mode on.
 
-### What gowebserver needs from ufs#812
-
-To be raised on that issue; delete waits for a ufs release that has
-them:
-
-- **`RemoveAll` goes to the trash too** (a folder is trashed whole), not
-  only `Remove`.
-- **Never a delete:** with the parameter on, no path in ufs falls back
-  to `os.Remove` or `os.RemoveAll`, including after a partial failure.
-- **A recognizable error when there's no trash** (wrapping a sentinel
-  such as `ufs.ErrNoTrash`, or `errors.ErrUnsupported`), so gowebserver
-  can tell "no trash here" from "permission denied" and use its own.
-- **Same device only:** the trash used is on the file's device, so the
-  move is a rename; a copy-and-delete across devices counts as no
-  trash.
-- **Windows:** the Recycle Bin only on fixed drives; on network and
-  removable drives Windows deletes instead of recycling, so those are
-  no trash.
-- **No trash folders made inside the served tree:** ufs may use an
-  existing top-directory trash (`.Trash/$uid`, `.Trash-$uid`,
-  `.Trashes`) but doesn't create one. (A container running as root,
-  its home on the overlay filesystem and the photos bind-mounted, would
-  otherwise grow `.Trash-0` in the photo folder.)
-
-### The server's own trash
-
-When ufs answers "no trash" for a file (issue comment: "the web server
-application should create one"), gowebserver moves it into its own
-trash with ufs `Rename`: `TOP/.gowebserver/trash/files/NAME`, with an
-`info/NAME.trashinfo` in the FreeDesktop format (`Path`,
-`DeletionDate`). `TOP` is the highest folder of the mount on the
-file's device (from ufs `DeviceInfo`), so it's a rename, never a copy;
-if ufs's `Rename` would copy, that's a failure. Names collide by
-suffix, and the `.trashinfo` is created first, without replacing one.
-This is the only folder gowebserver creates for trash, hidden by rule 3
-above.
-
-If neither works, the item fails with `no-trash` and stays where it is.
-
-A video goes to the trash **with its sidecars** (each its own trash
-entry).
+- When `write.delete.enabled` is on, `httpserver.go` opens each local
+  mount as `file:///DIR?ufs.localfs.trash=true`. With delete off,
+  mounts open as today.
+- `op: "delete"` calls the mount's ufs `Remove` on each path, files and
+  folders alike (in trash mode a folder goes whole), then on the
+  video's sidecars, each reported.
+- Where the trash goes is ufs's business: the freedesktop trash on
+  Linux, `~/.Trash` or the volume's `.Trashes` on macOS, the Recycle Bin
+  on a fixed drive on Windows.
+- gowebserver has **no trash code of its own** and no fallback. When
+  `Remove` fails, the item fails and stays: `no-trash` when the error
+  wraps `errors.ErrUnsupported` (no trash on that OS or volume),
+  `not-found`, `permission` and `io` otherwise, by `errors.Is`.
+- Trash folders ufs makes inside a served tree (`.Trash-$uid`,
+  `.Trashes`) are hidden and unwritable by rule 3 of
+  [Which paths are writable](#which-paths-are-writable).
+- Needs a ufs release that includes #813 (anything after v0.18.1).
 
 ## Rename
 
@@ -668,7 +637,7 @@ same PR:
 | `write.go` | writability (through ufs), request checks, `?write` dispatch, per-item results, entries |
 | `write_details.go` | `?details` |
 | `write_upload.go` | `?upload`, staging, timers, startup recovery |
-| `trash.go` | delete through ufs's trash, the server's own trash, sidecars |
+| `trash.go` | delete: ufs `Remove` on each item and its sidecars, errors to codes |
 | `rename.go` | rules, patterns, `$original` matching, metadata, collisions, sidecars |
 | `mkdir.go` | name heuristic, create and move |
 | `customindex.go`, `httpserver.go` | `GOWS.write` in the page; hide trash folders; open local mounts with ufs's trash parameter |
@@ -699,15 +668,13 @@ same PR:
   any depth, both mount arrangements in `httpserver.go`.
 - **Request checks:** 403 for off and read-only, 403 cross-origin, 415,
   405; nothing written in any of them.
-- **Trash:** against a ufs filesystem with its trash parameter on, in
-  a temporary `HOME` and `XDG_DATA_HOME`: a file and a folder end up in
-  the OS trash (ufs's job, checked end to end once); a stand-in
-  filesystem answering "no trash" sends items to the server's own trash
-  (`files/`, `info/*.trashinfo`, collisions, `TOP` on another device);
-  `no-trash` when both fail; sidecars go along; and **no user file is
-  ever removed**: the stand-in filesystem records every call, and the
-  test fails on any `Remove` or `RemoveAll` reaching a filesystem
-  without the trash parameter.
+- **Trash:** with mounts opened in trash mode, in a temporary `HOME`
+  and `XDG_DATA_HOME`: a file, a folder and a video with sidecars end up
+  in the trash and are gone from the folder; an error wrapping
+  `errors.ErrUnsupported` from a stand-in filesystem gives `no-trash`
+  and the item stays; and **no user file is ever removed** otherwise:
+  with delete off, mounts open without the trash parameter and `?write`
+  refuses delete.
 - **Rename:** each rule match (kind, extension list, first wins), each `$` name and date token, `$original` re-rendered, fallbacks, sanitizing, determinism,
   idempotence on re-run, batch collisions, case-only, sidecars, RAW+JPEG
   pairs, partial failure (a locked file midway). Test files from
@@ -738,7 +705,7 @@ delete PR is merged before upload starts.**
    writability through ufs, the request checks, `?write` with
    `op: "delete"`, ufs's trash and the server's own, the read-only
    feedback, and the single-item menu (right-click, swipe, keys) with
-   Trash. Needs a ufs release with #812.
+   Trash. Needs a ufs release with #813.
 2. **Delete, many items.** Multi-select mode (long press, the toolbar
    button, the batch bar, the entrance), `?details` and the details
    line, batch delete.
@@ -778,9 +745,6 @@ every one.
 - A new folder's proposed name is editable before confirming.
 - Uploads wait in `TOP/.gowebserver/staging/` (on the target's device)
   with server-side timers; pending ones commit after a restart.
-- The fallback trash lives at `TOP/.gowebserver/trash/`, XDG layout. The
-  server creates no other folders in a served tree (and asks the same of
-  ufs).
 - `.gowebserver`, `.Trash`, `.Trashes`, `.Trash-*` are hidden, unserved
   and unwritable at any depth.
 - Windows uses the Recycle Bin only on fixed drives.
@@ -789,6 +753,6 @@ every one.
   `write.allowedOrigins`; `X-Forwarded-Host` isn't trusted.
 - A config still setting the old `upload:` block refuses to start, with
   a pointer to `write.upload`; the old upload metrics keep their names.
-- What gowebserver needs from ufs#812 (listed under Trash), and the
-  server's own trash as the fallback when ufs has none.
+- Delete is ufs `Remove` in trash mode with no fallback (the person's
+  decision); errors wrapping `errors.ErrUnsupported` are `no-trash`.
 - Write scripts are only in the page when writes are on.
