@@ -122,7 +122,7 @@ func TestSubfoldersEndpoint(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "Trips", "notes.txt"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h, closeFS, err := newHandlerFromFS(root, &monitoringContext{}, nil, nil)
+	h, closeFS, err := newHandlerFromFS(root, &monitoringContext{}, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

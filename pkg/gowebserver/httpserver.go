@@ -55,6 +55,7 @@ type webServerImpl struct {
 	monitoringCtx       *monitoringContext
 	requestMetrics      *requestMetrics
 	ffmpeg              *ffmpeg.FFmpeg // nil when ffmpeg is unavailable
+	write               Write
 
 	httpListenPort  int
 	httpsListenPort int
@@ -151,14 +152,33 @@ func (ws *webServerImpl) Serve(wait func()) error {
 	}
 	allCleanups = append(allCleanups, thumbs.close)
 
+	var setup *writeSetup
+	if ws.write.Enabled {
+		setup = &writeSetup{cfg: ws.write, mounts: map[string]string{}}
+	}
+	// With delete on, a writable local directory is opened in ufs's trash
+	// mode, so that whatever removes from it moves to the trash.
+	open := func(localPath string) string {
+		if ws.write.DeleteOn() {
+			if uri, ok := trashURI(localPath); ok {
+				return uri
+			}
+		}
+		return localPath
+	}
+
 	mounts := map[string]string{}
 	rootPath := ""
 	for _, paths := range ws.fileSystemServePath {
 		slog.Info("Endpoint", "localPath", paths.localPath, "http", paths.httpPath)
+		key := strings.TrimLeft(paths.httpPath, "/")
+		if setup != nil {
+			setup.mounts[key] = mountReason(paths.localPath)
+		}
 		if paths.httpPath == "" || paths.httpPath == "/" {
-			rootPath = paths.localPath
+			rootPath = open(paths.localPath)
 		} else {
-			mounts[strings.TrimLeft(paths.httpPath, "/")] = paths.localPath
+			mounts[key] = open(paths.localPath)
 		}
 	}
 
@@ -176,7 +196,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		ws.addHandler(serverMux, "/", indexHandler, handlerIndex)
 
 		for _, paths := range ws.fileSystemServePath {
-			fsHandler, cleanup, err := newHandlerFromFS(paths.localPath, ws.monitoringCtx, thumbs, ws.ffmpeg)
+			fsHandler, cleanup, err := newHandlerFromFS(open(paths.localPath), ws.monitoringCtx, thumbs, ws.ffmpeg, setup)
 			if err != nil {
 				return err
 			}
@@ -193,7 +213,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		if err != nil {
 			return err
 		}
-		fsHandler, cleanup, err := newHandlerFromFS(fsSpec, ws.monitoringCtx, thumbs, ws.ffmpeg)
+		fsHandler, cleanup, err := newHandlerFromFS(fsSpec, ws.monitoringCtx, thumbs, ws.ffmpeg, setup)
 		if err != nil {
 			return err
 		}
@@ -377,6 +397,7 @@ func New(conf *Config) (WebServer, error) {
 		uploadHTTPPath:      conf.Upload.Endpoint,
 		verbose:             conf.Verbose,
 		ffmpeg:              ff,
+		write:               conf.Write,
 	}
 
 	return ws, nil

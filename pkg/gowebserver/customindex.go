@@ -53,8 +53,8 @@ func isSupportedGit(filePath string) bool {
 // newHandlerFromFS serves the content at fsSpec: the file browser, the
 // text viewer, thumbnails (when thumbs is set), videos' metadata and every
 // photo's, video's and song's details (with ff, which may be nil, for
-// what needs ffmpeg).
-func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer, ff *ffmpeg.FFmpeg) (http.Handler, func() error, error) {
+// what needs ffmpeg). The last parameter is what writes need, nil when they are off.
+func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer, ff *ffmpeg.FFmpeg, _ *writeSetup) (http.Handler, func() error, error) {
 	ctx := context.Background()
 	// fsSpec is probably breaking this.
 	if !isSupportedGit(fsSpec) && isSupportedHTTP(fsSpec) {
