@@ -30,7 +30,6 @@ import (
 )
 
 func TestTrashURI(t *testing.T) {
-	noTrashOnWindows(t)
 	dir := t.TempDir()
 	uri, ok := trashURI(dir)
 	require.True(t, ok)
@@ -38,6 +37,8 @@ func TestTrashURI(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "file", u.Scheme)
 	assert.Equal(t, "true", u.Query().Get("ufs.localfs.trash"))
+	// Refused, never deleted for good, where the trash can't take an item.
+	assert.Equal(t, "error", u.Query().Get("ufs.localfs.trashUnavailable"))
 
 	for _, bad := range []string{
 		gowsTesting.MustZipFilePath(t),
@@ -52,7 +53,6 @@ func TestTrashURI(t *testing.T) {
 }
 
 func TestTrashURIOddNames(t *testing.T) {
-	noTrashOnWindows(t)
 	data := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
 	base := t.TempDir()
@@ -82,7 +82,6 @@ func TestTrashURIOddNames(t *testing.T) {
 }
 
 func TestWriteSetups(t *testing.T) {
-	noTrashOnWindows(t)
 	zip := gowsTesting.MustZipFilePath(t)
 	dir := t.TempDir()
 	serve := []servePath{
@@ -149,32 +148,8 @@ func TestTrashURIAsMount(t *testing.T) {
 }
 
 func TestMountReason(t *testing.T) {
-	noTrashOnWindows(t)
 	assert.Equal(t, "", mountReason(t.TempDir()))
 	assert.Equal(t, "archive", mountReason(gowsTesting.MustZipFilePath(t)))
 	assert.Equal(t, "git", mountReason("https://example.com/repo.git"))
 	assert.Equal(t, "proxy", mountReason("https://example.com/x"))
-}
-
-// On Windows, ufs's Recycle Bin can delete for good what it can't recycle
-// (too big for the bin, or the bin off), so no folder is writable there.
-func TestTrashURINotOnWindows(t *testing.T) {
-	saved := trashGOOS
-	t.Cleanup(func() { trashGOOS = saved })
-	dir := t.TempDir()
-
-	trashGOOS = "windows"
-	_, ok := trashURI(dir)
-	assert.False(t, ok)
-	assert.Equal(t, "unsupported", mountReason(dir))
-	assert.Equal(t, "archive", mountReason(gowsTesting.MustZipFilePath(t)))
-	all, _ := writeSetups(Write{Enabled: true}, []servePath{{localPath: dir, httpPath: "/"}})
-	assert.Equal(t, map[string]string{"": "unsupported"}, all.mounts)
-
-	for _, goos := range []string{"linux", "darwin"} {
-		trashGOOS = goos
-		_, ok = trashURI(dir)
-		assert.True(t, ok, goos)
-		assert.Equal(t, "", mountReason(dir), goos)
-	}
 }

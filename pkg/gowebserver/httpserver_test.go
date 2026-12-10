@@ -383,7 +383,6 @@ func TestNormalizeHTTPPath(t *testing.T) {
 // own write setup: a local folder is opened in trash mode, an archive is
 // read-only, and the generated root index answers no write.
 func TestServeWriteNoRoot(t *testing.T) {
-	noTrashOnWindows(t)
 	dir, data := writeTestDir(t)
 	writeFile(t, filepath.Join(dir, "x.txt"), "x")
 	baseURL, closer := serveAsync(t, &Config{

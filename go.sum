@@ -78,8 +78,8 @@ github.com/cloudfra/certtool v0.8.1 h1:Vhoqy/poBCn30wQKH6OKYJ0qGtYXiZZCrfWezPDLg
 github.com/cloudfra/certtool v0.8.1/go.mod h1:do47jejjCjtXTgIFCZPsn3TwpjggfUXOWMrnLUuv7+k=
 github.com/cloudfra/gomain v0.17.0 h1:+6ML7YJAb2S5Re3s3sVx328wAUprUINuWcgQva3bOlM=
 github.com/cloudfra/gomain v0.17.0/go.mod h1:4+KiuY42x+EJsNiala/y9m3cadim6xLrXvk6OAhq7P8=
-github.com/cloudfra/ufs v0.18.2 h1:RRq/te2vUsQYPf75UTAWdQ3nM/xRrS1arlWhSme/d3g=
-github.com/cloudfra/ufs v0.18.2/go.mod h1:DqU47DDQpCiHIYFVcuNpAzrdYeOLE1r/ffon1ZlYRi8=
+github.com/cloudfra/ufs v0.18.3-0.20261210163626-c3ac4ba01d9d h1:rR8cqqHD7k3AeQ8M4oCdGJ03dayVYFCUYCZNm9JyAMQ=
+github.com/cloudfra/ufs v0.18.3-0.20261210163626-c3ac4ba01d9d/go.mod h1:DqU47DDQpCiHIYFVcuNpAzrdYeOLE1r/ffon1ZlYRi8=
 github.com/cncf/udpa/go v0.0.0-20191209042840-269d4d468f6f/go.mod h1:M8M6+tZqaGXZJjfX53e64911xZQV5JYwmTeXPW+k8Sc=
 github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2 h1:aBangftG7EVZoUb69Os8IaYg++6uMOdKK83QtkkvJik=
 github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2/go.mod h1:qwXFYgsP6T7XnJtbKlf1HP8AjxZZyzxMmc+Lq5GjlU4=

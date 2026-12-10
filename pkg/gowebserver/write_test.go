@@ -49,23 +49,11 @@ func writeTestDir(t *testing.T) (dir, data string) {
 // when cfg is enabled.
 func writeTestServer(t *testing.T, dir string, cfg Write, mc *monitoringContext) *httptest.Server {
 	t.Helper()
-	if cfg.DeleteOn() {
-		noTrashOnWindows(t)
-	}
 	var ws *writeSetup
 	if cfg.Enabled {
 		ws = &writeSetup{cfg: cfg, mounts: map[string]string{"": mountReason(dir)}}
 	}
 	return writeTestServerSpec(t, dir, ws, mc)
-}
-
-// noTrashOnWindows skips a test that needs a folder opened in trash
-// mode, which trashURI never gives on Windows.
-func noTrashOnWindows(t *testing.T) {
-	t.Helper()
-	if trashGOOS == "windows" {
-		t.Skip("deleting isn't available on Windows")
-	}
 }
 
 // writeTestServerSpec serves dir with the write setup ws as given.

@@ -17,22 +17,20 @@ package gowebserver
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
-// trashGOOS is the operating system trashURI is for; a test may set it.
-var trashGOOS = runtime.GOOS
-
 // trashURI returns the ufs URI that opens localPath, a local directory,
-// in trash mode: file:///ABS?ufs.localfs.trash=true. The path is not
-// percent-escaped, as ufs takes what follows "file://" as the path. ok
-// is false for anything that isn't a local directory (archive file, git,
-// http, null://, missing), for a path with '#' or '?', which a URI can't
-// carry unescaped, and on Windows, where the Recycle Bin deletes for
-// good what it can't take (too big for it, or the bin turned off).
+// in trash mode: file:///ABS?ufs.localfs.trash=true (Windows:
+// file:///C:/...), with ufs.localfs.trashUnavailable=error spelled out so
+// an item the trash can't take (on Windows: too big for the Recycle Bin,
+// or the bin turned off) is refused, never deleted for good, whatever
+// ufs's default. The path is not percent-escaped, as ufs takes what
+// follows "file://" as the path. ok is false for anything that isn't a
+// local directory (archive file, git, http, null://, missing) and for a
+// path with '#' or '?', which a URI can't carry unescaped.
 func trashURI(localPath string) (uri string, ok bool) {
-	if trashGOOS == "windows" || isSupportedGit(localPath) || isSupportedHTTP(localPath) {
+	if isSupportedGit(localPath) || isSupportedHTTP(localPath) {
 		return "", false
 	}
 	abs, err := filepath.Abs(localPath)
@@ -42,13 +40,17 @@ func trashURI(localPath string) (uri string, ok bool) {
 	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
 		return "", false
 	}
-	return "file://" + filepath.ToSlash(abs) + "?ufs.localfs.trash=true", true
+	p := filepath.ToSlash(abs)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p // a Windows drive: /C:/...
+	}
+	return "file://" + p + "?ufs.localfs.trash=true&ufs.localfs.trashUnavailable=error", true
 }
 
 // mountReason is why a serve entry can't be written: "" (writable),
 // "archive" (the source is an archive file, or not a local directory),
 // "git", "proxy", "unsupported" (a local directory that can't be opened
-// in trash mode: its path has '#' or '?', or the server runs on Windows).
+// in trash mode: its path has '#' or '?').
 func mountReason(localPath string) string {
 	switch {
 	case isSupportedGit(localPath):
