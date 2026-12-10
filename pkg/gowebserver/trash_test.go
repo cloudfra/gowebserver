@@ -1,0 +1,288 @@
+// Copyright 2026 Cloudfra
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package gowebserver
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"testing"
+	"testing/fstest"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// linuxTrash skips a test that looks in the freedesktop trash.
+func linuxTrash(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("the trash location is checked for Linux")
+	}
+}
+
+func postDelete(t *testing.T, ts *httptest.Server, folder string, paths ...string) []writeResult {
+	t.Helper()
+	return deleteResults(t, postWrite(t, http.MethodPost, ts.URL+folder+"?write", "application/json", deleteBody(t, paths...), nil))
+}
+
+func ok(paths ...string) []writeResult {
+	r := make([]writeResult, len(paths))
+	for i, p := range paths {
+		r[i] = writeResult{Path: p, OK: true}
+	}
+	return r
+}
+
+func failed(path, code string) writeResult {
+	return writeResult{Path: path, Error: code, Message: writeMessages[code]}
+}
+
+func TestDeleteFileAndFolder(t *testing.T) {
+	linuxTrash(t)
+	dir, data := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "a.txt"), "a")
+	writeFile(t, filepath.Join(dir, "d", "b.txt"), "b")
+	writeFile(t, filepath.Join(dir, "d", "e", "c.txt"), "c")
+	ts := writeTestServer(t, dir, deleteOn, nil)
+
+	assert.Equal(t, ok("a.txt", "d"), postDelete(t, ts, "/", "a.txt", "d"))
+	assert.NoFileExists(t, filepath.Join(dir, "a.txt"))
+	assert.NoDirExists(t, filepath.Join(dir, "d"))
+	assert.FileExists(t, filepath.Join(data, "Trash", "files", "a.txt"))
+	assert.FileExists(t, filepath.Join(data, "Trash", "files", "d", "e", "c.txt"))
+}
+
+func TestDeleteInSubfolder(t *testing.T) {
+	linuxTrash(t)
+	dir, data := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "My Folder", "a.txt"), "a")
+	ts := writeTestServer(t, dir, deleteOn, nil)
+
+	assert.Equal(t, ok("a.txt"), postDelete(t, ts, "/My%20Folder/", "a.txt"))
+	assert.NoFileExists(t, filepath.Join(dir, "My Folder", "a.txt"))
+	assert.FileExists(t, filepath.Join(data, "Trash", "files", "a.txt"))
+}
+
+func TestDeleteEscapingName(t *testing.T) {
+	linuxTrash(t)
+	dir, data := writeTestDir(t)
+	const name = "a #1 %20 ü.txt"
+	writeFile(t, filepath.Join(dir, name), "a")
+	ts := writeTestServer(t, dir, deleteOn, nil)
+
+	assert.Equal(t, ok(name), postDelete(t, ts, "/", name))
+	assert.NoFileExists(t, filepath.Join(dir, name))
+	assert.FileExists(t, filepath.Join(data, "Trash", "files", name))
+}
+
+func TestDeleteBadPaths(t *testing.T) {
+	linuxTrash(t)
+	dir, _ := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "a.txt"), "a")
+	writeFile(t, filepath.Join(dir, "x", "y"), "y")
+	ts := writeTestServer(t, dir, deleteOn, nil)
+
+	paths := []string{"", ".", "..", "x/y", `x\y`, "a\x00", "../a.txt", "a.txt"}
+	bad := paths[:len(paths)-1]
+	got := postDelete(t, ts, "/", paths...)
+	want := make([]writeResult, 0, len(bad)+1)
+	for _, p := range bad {
+		want = append(want, failed(p, "invalid"))
+	}
+	assert.Equal(t, append(want, ok("a.txt")...), got)
+	assert.NoFileExists(t, filepath.Join(dir, "a.txt"))
+	assert.FileExists(t, filepath.Join(dir, "x", "y"))
+}
+
+func TestDeleteMissing(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "d", "a.txt"), "a")
+	ts := writeTestServer(t, dir, deleteOn, nil)
+	assert.Equal(t, []writeResult{failed("gone", "not-found"), failed("gone-dir", "not-found")},
+		postDelete(t, ts, "/", "gone", "gone-dir"))
+	// In a folder that isn't there either.
+	assert.Equal(t, []writeResult{failed("a.txt", "not-found")}, postDelete(t, ts, "/nowhere/", "a.txt"))
+}
+
+func TestDeleteVideoTakesSidecars(t *testing.T) {
+	linuxTrash(t)
+	dir, data := writeTestDir(t)
+	for _, n := range []string{"v.mp4", "v.en.vtt", "v.chapters.vtt", "w.vtt", "w.mp4"} {
+		writeFile(t, filepath.Join(dir, n), n)
+	}
+	ts := writeTestServer(t, dir, deleteOn, nil)
+
+	assert.Equal(t, ok("v.mp4"), postDelete(t, ts, "/", "v.mp4"))
+	for _, n := range []string{"v.mp4", "v.en.vtt", "v.chapters.vtt"} {
+		assert.NoFileExists(t, filepath.Join(dir, n))
+		assert.FileExists(t, filepath.Join(data, "Trash", "files", n))
+	}
+	assert.FileExists(t, filepath.Join(dir, "w.vtt"))
+	assert.FileExists(t, filepath.Join(dir, "w.mp4"))
+}
+
+// A sidecar that can't be trashed is logged, and the video still counts
+// as trashed.
+func TestDeleteVideoSidecarFails(t *testing.T) {
+	fsys := &removeFS{MapFS: fstest.MapFS{
+		"v.mp4":    {Data: []byte("v")},
+		"v.en.vtt": {Data: []byte("s")},
+	}, fail: map[string]error{"v.en.vtt": fs.ErrPermission}}
+	h := newWriteHandler(http.NotFoundHandler(), fsys, &writeSetup{cfg: deleteOn, mounts: map[string]string{"": ""}}, nil)
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	assert.Equal(t, ok("v.mp4"), postDelete(t, ts, "/", "v.mp4"))
+	assert.Equal(t, []string{"v.mp4"}, fsys.removed)
+}
+
+func TestDeleteArchiveFolder(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	makeZip(t, filepath.Join(dir, "x.zip"), map[string]string{"f.txt": "f"})
+	ts := writeTestServer(t, dir, deleteOn, nil)
+	assert.Equal(t, []writeResult{failed("x.zip.d", "read-only")}, postDelete(t, ts, "/", "x.zip.d"))
+	assert.FileExists(t, filepath.Join(dir, "x.zip"))
+}
+
+// removeFS is a filesystem whose Remove and RemoveAll record the names
+// given and fail as fail says.
+type removeFS struct {
+	fstest.MapFS
+	fail    map[string]error
+	removed []string
+}
+
+func (f *removeFS) Remove(name string) error {
+	if err := f.fail[name]; err != nil {
+		return err
+	}
+	f.removed = append(f.removed, name)
+	return nil
+}
+
+func (f *removeFS) RemoveAll(name string) error {
+	return f.Remove(name)
+}
+
+func (f *removeFS) Close() error {
+	return nil
+}
+
+func TestDeleteNoTrash(t *testing.T) {
+	const abs = "/home/someone/Photos/a.txt"
+	fsys := &removeFS{
+		MapFS: fstest.MapFS{"a.txt": {Data: []byte("a")}},
+		fail:  map[string]error{"a.txt": &fs.PathError{Op: "remove", Path: abs, Err: fmt.Errorf("no trash can: %w", errors.ErrUnsupported)}},
+	}
+	h := newWriteHandler(http.NotFoundHandler(), fsys, &writeSetup{cfg: deleteOn, mounts: map[string]string{"": ""}}, nil)
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	a := postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", deleteBody(t, "a.txt"), nil)
+	assert.Equal(t, []writeResult{failed("a.txt", "no-trash")}, deleteResults(t, a))
+	assert.NotContains(t, a.body, "/home")
+	assert.NotContains(t, a.body, "someone")
+	assert.Empty(t, fsys.removed)
+}
+
+// A filesystem that can't remove anything (an archive's) is never asked
+// to.
+func TestDeleteNotRemovable(t *testing.T) {
+	fsys := fstest.MapFS{"a.txt": {Data: []byte("a")}}
+	h := newWriteHandler(http.NotFoundHandler(), fsys, &writeSetup{cfg: deleteOn, mounts: map[string]string{"": ""}}, nil)
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	assert.Equal(t, []writeResult{failed("a.txt", "no-trash")}, postDelete(t, ts, "/", "a.txt"))
+}
+
+func TestErrCode(t *testing.T) {
+	wrap := func(err error) error { return &fs.PathError{Op: "remove", Path: "x", Err: err} }
+	cases := map[error]string{
+		wrap(fs.ErrNotExist):              "not-found",
+		wrap(syscall.ENOENT):              "not-found",
+		wrap(errors.ErrUnsupported):       "no-trash",
+		wrap(fs.ErrPermission):            "permission",
+		wrap(syscall.EACCES):              "permission",
+		wrap(fs.ErrExist):                 "exists",
+		wrap(fs.ErrInvalid):               "invalid",
+		wrap(errors.New("disk on fire")):  "io",
+		wrap(syscall.EIO):                 "io",
+		fmt.Errorf("x: %w", fs.ErrClosed): "io",
+	}
+	if runtime.GOOS == "windows" {
+		cases[wrap(syscall.Errno(32))] = "locked" // ERROR_SHARING_VIOLATION
+		cases[wrap(syscall.Errno(33))] = "locked" // ERROR_LOCK_VIOLATION
+	} else {
+		cases[wrap(syscall.Errno(32))] = "io" // EPIPE
+	}
+	for err, want := range cases {
+		assert.Equal(t, want, errCode(err), err.Error())
+	}
+}
+
+func TestWriteMetrics(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "a.txt"), "a")
+	mc, reader, spans := testMonitoring()
+	ts := writeTestServer(t, dir, deleteOn, mc)
+	postDelete(t, ts, "/", "a.txt", "missing")
+	a := postWrite(t, http.MethodPost, ts.URL+"/?write", "text/plain", "", nil)
+	require.Equal(t, http.StatusUnsupportedMediaType, a.status)
+
+	got := collected(t, reader)
+	assert.Equal(t, map[string]int64{"op=delete,result=ok": 1, "op=delete,result=not-found": 1}, got["write_items_total"])
+	assert.Equal(t, map[string]int64{"op=delete,result=partial": 1, "op=unknown,result=rejected": 1}, got["write_operations_total"])
+	assert.Equal(t, map[string]int64{"op=delete": 1, "op=unknown": 1}, got["write_operation_duration_seconds"])
+	names := spanNames(spans)
+	assert.Equal(t, 2, names["write"], names)
+	assert.Equal(t, 2, names["write.item"], names)
+	for _, s := range spans.Ended() {
+		for _, kv := range s.Attributes() {
+			assert.False(t, strings.Contains(kv.Value.String(), "a.txt"), "a span names a file: %v", kv)
+		}
+	}
+}
+
+func TestWriteDiagnostics(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "secret-name.txt"), "a")
+	log := filepath.Join(t.TempDir(), "diag.log")
+	_, closeDiag, err := startDiagnostics(log)
+	require.NoError(t, err)
+	closed := false
+	t.Cleanup(func() {
+		if !closed {
+			assert.NoError(t, closeDiag())
+		}
+	})
+	ts := writeTestServer(t, dir, deleteOn, nil)
+	postDelete(t, ts, "/", "secret-name.txt", "other-secret")
+	closed = true
+	require.NoError(t, closeDiag())
+
+	b, err := os.ReadFile(log)
+	require.NoError(t, err)
+	text := string(b)
+	assert.Contains(t, text, "server write ")
+	assert.Contains(t, text, "server write-item ")
+	assert.Contains(t, text, "result=not-found")
+	assert.NotContains(t, text, "secret")
+}

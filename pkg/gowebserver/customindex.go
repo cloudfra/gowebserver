@@ -54,11 +54,16 @@ func isSupportedGit(filePath string) bool {
 // text viewer, thumbnails (when thumbs is set), videos' metadata and every
 // photo's, video's and song's details (with ff, which may be nil, for
 // what needs ffmpeg). The last parameter is what writes need, nil when they are off.
-func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer, ff *ffmpeg.FFmpeg, _ *writeSetup) (http.Handler, func() error, error) {
+func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer, ff *ffmpeg.FFmpeg, ws *writeSetup) (http.Handler, func() error, error) {
 	ctx := context.Background()
 	// fsSpec is probably breaking this.
 	if !isSupportedGit(fsSpec) && isSupportedHTTP(fsSpec) {
 		handler, err := newHTTPReverseProxy(fsSpec, mc)
+		if err == nil && ws != nil {
+			// Its mount's reason is "proxy": writes are refused here, not
+			// passed on.
+			handler = newWriteHandler(handler, nil, ws, mc)
+		}
 		return handler, nilFuncWithError, err
 	}
 
@@ -80,7 +85,11 @@ func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer,
 		h = thumbs.handler(rv, nFS, fsSpec)
 	}
 	vm := newVideoMetaHandler(h, nFS, fsSpec, thumbs, ff)
-	return newMediaInfoHandler(vm, nFS, vm), nFS.Close, nil
+	h = newMediaInfoHandler(vm, nFS, vm)
+	if ws != nil {
+		h = newWriteHandler(h, nFS, ws, mc)
+	}
+	return h, nFS.Close, nil
 }
 
 func cleanPath(path string) string {

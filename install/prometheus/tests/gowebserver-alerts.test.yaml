@@ -156,3 +156,28 @@ tests:
             exp_annotations:
               summary: Uploads to gowebserver a:8080 are failing
               description: 2 uploads could not be stored in 15 minutes. Check the space and permissions of the upload directory.
+
+  - name: an item that couldn't be trashed is an alert; one that wasn't there isn't
+    interval: 1m
+    input_series:
+      - series: write_items_total{job="gowebserver", instance="a:8080", op="delete", result="ok"}
+        values: 0+1x30
+      - series: write_items_total{job="gowebserver", instance="a:8080", op="delete", result="not-found"}
+        values: 0 0 3 3 3 3 3 3 3 3 3 3 3 3 3
+      - series: write_items_total{job="gowebserver", instance="a:8080", op="delete", result="no-trash"}
+        values: 0 0 0 0 0 1 2 2 2 2 2 2 2 2 2
+      - series: write_items_total{job="gowebserver", instance="a:8080", op="delete", result="io"}
+        values: 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: GowebserverWriteFailures
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: GowebserverWriteFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: a:8080
+            exp_annotations:
+              summary: gowebserver a:8080 can't move files to the trash
+              description: 3 items could not be moved to the trash in 15 minutes. Check that the served disks have a trash the server can use (no-trash) and their health (io).
