@@ -212,6 +212,23 @@ test('on a touch screen, a sideways swipe on a photo opens its menu and nothing 
   await swipeOpensMenu(t, '#media .tile');
 });
 
+// After the swipe tests, which swipe this folder's row.
+test('right-click a folder whose name needs escaping: the folder goes to the trash whole', async () => {
+  const p = b.page;
+  await p.goto(srv.url);
+  await row(p, 'Trip #1').waitFor();
+  await row(p, 'Trip #1').locator('.row-main').click({ button: 'right' });
+  await p.locator('.item-menu:not(.closing)').waitFor();
+  await trashFromMenu(p, 'Trip #1');
+  await p.waitForFunction(() => !Array.from(document.querySelectorAll('#files-body .row'))
+    .some((r) => r._file && r._file.name === 'Trip #1'), null, { timeout: 1000 });
+  assert.ok(fs.statSync(path.join(home, 'Trash', 'files', 'Trip #1')).isDirectory(), 'the folder is in the trash');
+  assert.ok(trashed(path.join('Trip #1', 'notes.txt')), 'with what was in it');
+  assert.ok(!served('Trip #1'), 'and no longer served');
+  assert.equal(await toastText(p), 'Moved Trip #1 to the trash');
+  assert.equal(await rowCount(p, 'keep.txt'), 1, 'the rest stays');
+});
+
 test('without the flags, a right-click is the browser\'s and there is no write', async () => {
   const plain = await serve({ files: { 'a b.txt': 'a few words\n' } });
   try {
