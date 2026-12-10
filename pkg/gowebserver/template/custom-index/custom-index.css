@@ -198,7 +198,8 @@ button {
   border: 1px solid var(--line);
 }
 
-.seg a {
+.seg a,
+.seg button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -213,11 +214,19 @@ button {
   transition: background-color 0.15s, color 0.15s, box-shadow 0.15s;
 }
 
-.seg a:hover {
+.seg button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.seg a:hover,
+.seg button:hover {
   color: var(--ink);
 }
 
-.seg a[aria-current] {
+.seg a[aria-current],
+.seg button[aria-checked="true"] {
   background: var(--raised);
   color: var(--ink);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
@@ -233,6 +242,19 @@ button {
   stroke-linejoin: round;
 }
 
+/* The density control (density.js): a radio group of icons, styled as
+   the sort control, its chosen one raised. */
+.seg.density button {
+  padding: 0 7px;
+}
+
+.seg.density svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
 @media (max-width: 640px) {
   .tb-title {
     display: none;
@@ -246,7 +268,32 @@ button {
     padding: 0 8px;
   }
 
+  .seg.density button {
+    padding: 0 5px;
+  }
+
   .search kbd {
+    display: none;
+  }
+}
+
+/* A phone has no room for all three: the density control shows the
+   chosen one, and a click on it chooses the next (density.js). */
+@media (max-width: 480px) {
+  .toolbar {
+    gap: 6px;
+  }
+
+  /* The filter gives up room down to its icon and a little. */
+  .search {
+    min-width: 0;
+  }
+
+  .search input {
+    padding-right: 6px;
+  }
+
+  .seg.density button[aria-checked="false"] {
     display: none;
   }
 }
@@ -287,17 +334,39 @@ main {
   text-align: right;
 }
 
+/* The listing's density (density.js, html[data-density]; DENSITIES in
+   util.js has the same numbers): the space above and below a row's
+   line, its icon's box, and its strip's thumbnails. */
+:root {
+  --row-pad-y: 16px;
+  --chip: 38px;
+  --strip-thumb: 40px;
+}
+
+:root[data-density="compact"] {
+  --row-pad-y: 8px;
+  --chip: 30px;
+  --strip-thumb: 28px;
+}
+
+:root[data-density="spacious"] {
+  --row-pad-y: 24px;
+  --chip: 44px;
+  --strip-thumb: 52px;
+}
+
 /* Only the rows near the screen are built (list.js), and every row is
    as tall as the next, a border included, so that one's place times the
-   height of a row is where it goes. The height is pinned, so a name in
-   a fallback font (an emoji, CJK) can't make its row taller. Each row's
-   top border is the line above it; the first one's is the line under
-   the heading. */
+   height of a row is where it goes. The height is pinned (its line and
+   the density's space above and below it: 41, 57 or 73 px), so a name
+   in a fallback font (an emoji, CJK) can't make its row taller. Each
+   row's top border is the line above it; the first one's is the line
+   under the heading. */
 .row {
   position: relative;
   display: flex;
   align-items: center;
-  height: 57px;
+  height: calc(var(--row-pad-y) * 2 + 25px);
   border-top: 1px solid var(--line);
   transition: background-color 0.12s;
 }
@@ -330,11 +399,11 @@ main {
 
 .chip {
   position: relative;
-  width: 38px;
-  height: 38px;
+  width: var(--chip);
+  height: var(--chip);
   display: grid;
   place-items: center;
-  border-radius: 11px;
+  border-radius: calc(var(--chip) * 0.29);
   color: var(--c, var(--ink-2));
   background: color-mix(in srgb, var(--c, var(--ink-2)) 13%, transparent);
   transition: transform 0.3s var(--ease), background-color 0.2s;
@@ -367,7 +436,7 @@ main {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 16px 20px 16px 0;
+  padding: var(--row-pad-y) 20px var(--row-pad-y) 0;
   text-decoration: none;
   color: var(--ink);
 }
@@ -393,14 +462,12 @@ main {
 }
 
 /* A folder whose strip has a vivid color (folders.js) takes it for its
-   icon, and as a faint wash from the left of its row. Lightness stays
-   the theme's (--accent-l), so any hue reads in both themes. */
-.row.row-accent .chip {
-  --c: oklch(var(--accent-l) var(--row-c) var(--row-h));
-}
-
-.row.row-accent:not(:hover) {
-  background-image: linear-gradient(to right, oklch(var(--accent-l) var(--row-c) var(--row-h) / 0.09), transparent 45%);
+   icon only (.chip.tinted, --tint-h and --tint-c on the chip): the row
+   keeps the list's look, so the color never reads as a selected line.
+   Lightness stays the theme's (--accent-l), so any hue reads in both
+   themes. */
+.chip.tinted {
+  --c: oklch(var(--accent-l) var(--tint-c) var(--tint-h));
 }
 
 /* A folder's strip of its photos and videos (folders.js), between its
@@ -412,9 +479,9 @@ main {
   /* All the room the name leaves, up to the size. */
   flex: 1 1 0;
   min-width: 0;
-  height: 40px;
-  /* Taller than the line, without making the row taller. */
-  margin: -8px 0;
+  height: var(--strip-thumb);
+  /* As tall as the line to the row, however tall its thumbnails. */
+  margin: calc((24px - var(--strip-thumb)) / 2) 0;
   display: flex;
   flex-direction: row-reverse;
   align-items: center;
@@ -424,15 +491,15 @@ main {
 }
 
 .row-strip.fade {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 44px);
-  mask-image: linear-gradient(to right, transparent, #000 44px);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 calc(var(--strip-thumb) + 4px));
+  mask-image: linear-gradient(to right, transparent, #000 calc(var(--strip-thumb) + 4px));
 }
 
 .row-strip img {
   flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 7px;
+  width: var(--strip-thumb);
+  height: var(--strip-thumb);
+  border-radius: calc(var(--strip-thumb) * 0.175);
   object-fit: cover;
   background: var(--hover);
   opacity: 0;
@@ -486,9 +553,9 @@ main {
 
 .strip-track img {
   flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 7px;
+  width: var(--strip-thumb);
+  height: var(--strip-thumb);
+  border-radius: calc(var(--strip-thumb) * 0.175);
   object-fit: cover;
   background: var(--hover);
   opacity: 0;
@@ -587,7 +654,8 @@ main {
   .row.has-strip .row-strip {
     grid-column: 2;
     grid-row: 1 / span 2;
-    margin: 0;
+    /* No taller than the name and date beside it. */
+    margin: min(0px, calc((43px - var(--strip-thumb)) / 2)) 0;
   }
 }
 
@@ -624,9 +692,10 @@ main {
   }
 
   /* With no heading, the first row is at the top of the box, whose own
-     border is the line above it. */
+     border is the line above it. A row is its name over its date (43
+     px) and the density's space, less a little: 50, 66 or 82 px. */
   .row {
-    height: 66px;
+    height: calc((var(--row-pad-y) - 5px) * 2 + 44px);
   }
 
   .row.first {
@@ -641,7 +710,7 @@ main {
     flex-direction: column;
     align-items: stretch;
     gap: 1px;
-    padding: 11px 16px 11px 0;
+    padding: calc(var(--row-pad-y) - 5px) 16px calc(var(--row-pad-y) - 5px) 0;
   }
 
   .row .meta {
@@ -702,8 +771,8 @@ main {
 .icon-terminal::after {
   content: '';
   position: absolute;
-  left: 18.83px;
-  top: 19.88px;
+  left: calc((var(--chip) - 20px) / 2 + 9.83px);
+  top: calc((var(--chip) - 20px) / 2 + 10.88px);
   width: 3.33px;
   height: 1.25px;
   background: currentColor;
@@ -2907,7 +2976,8 @@ main {
 }
 
 /* Shadows the shared hover ring keeps while it ripples. */
-.seg a[aria-current] {
+.seg a[aria-current],
+.seg button[aria-checked="true"] {
   --btn-inset: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 

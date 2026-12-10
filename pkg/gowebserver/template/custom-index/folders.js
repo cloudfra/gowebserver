@@ -3,8 +3,10 @@
 // name and its size, fading out toward the name, so a library kept in
 // many nested folders can be browsed without opening each one. Once the
 // strip is in, its most vivid color (vividColor, as the page takes its
-// accent from its photos) tints the folder's row; a folder of gray or
-// muted photos keeps the usual look. The server picks them (the folder's URL with
+// accent from its photos) tints the folder's icon, and only its icon:
+// the row itself keeps the list's look, so the color marks the folder
+// without reading as a selected line. A folder of gray or muted photos
+// keeps the usual icon. The server picks them (the folder's URL with
 // ?preview, see folderpreview.go); it's asked only for folders that come
 // near the screen, a couple at a time, and the thumbnails go through the
 // thumbnail queue as heavy ones, so a strip never holds up a folder's own
@@ -16,9 +18,9 @@
 var folderPreviews = (function () {
   if (!CFG.thumbs || !window.IntersectionObserver || !window.fetch) return null;
   var LIMIT = 2, waiting = [], asking = 0;
-  // The strip's thumbnails are this many CSS pixels square (.row-strip
-  // img in the stylesheet).
-  var THUMB = 40, GAP = 4;
+  // The strip's thumbnails are density().thumb CSS pixels square
+  // (.row-strip img, --strip-thumb in the stylesheet), GAP apart.
+  var GAP = 4;
 
   // A preview's item it, of the folder at url, as the grid has its items.
   function itemOf(url, it) {
@@ -59,7 +61,7 @@ var folderPreviews = (function () {
     // it fades out at.
     row.classList.add('has-strip');
     main.insertBefore(strip, meta);
-    var room = strip.clientWidth;
+    var room = strip.clientWidth, THUMB = density().thumb;
     if (room < THUMB) {
       // A long name leaves no room.
       strip.remove();
@@ -91,7 +93,7 @@ var folderPreviews = (function () {
     });
   }
 
-  // Tints the folder's row with the most vivid color of its strip's
+  // Tints the folder's icon with the most vivid color of its strip's
   // thumbnails, the nearest ones (by the size) counting most. Lightness
   // is left to the theme (--accent-l), as for the page's accent. The row
   // the color is for may be dropped and built again while it's worked
@@ -114,10 +116,23 @@ var folderPreviews = (function () {
     });
   }
 
+  // The color goes on the icon's chip (.chip.tinted), never on the row.
   function paint(row, col) {
-    row.style.setProperty('--row-h', col.h.toFixed(1));
-    row.style.setProperty('--row-c', col.c.toFixed(3));
-    row.classList.add('row-accent');
+    var chip = row.querySelector('.chip');
+    if (!chip) return;
+    chip.style.setProperty('--tint-h', col.h.toFixed(1));
+    chip.style.setProperty('--tint-c', col.c.toFixed(3));
+    chip.classList.add('tinted');
+  }
+
+  // Takes row's strip away (its thumbnails canceled), for it to be shown
+  // again.
+  function unshow(row) {
+    var strip = row.querySelector('.row-strip');
+    if (!strip) return;
+    strip.querySelectorAll('img').forEach(thumbLoader.cancel);
+    strip.remove();
+    row.classList.remove('has-strip');
   }
 
   // A folder near the screen: its strip, from the answer it already has,
@@ -158,6 +173,19 @@ var folderPreviews = (function () {
       if (i >= 0) waiting.splice(i, 1);
       if (f.row === row) f.row = null;
       row.querySelectorAll('.row-strip img').forEach(thumbLoader.cancel);
+    },
+    // The density changed (density.js): a strip's thumbnails are another
+    // size, so as many fit as did no longer. Each strip in the page is
+    // made again from the answer it has, at the new size.
+    restrip: function (rows) {
+      if (slides && slides.isOpen()) slides.close();
+      rows.forEach(function (row) {
+        var f = row._file;
+        if (!f || f.kind !== 2 || !row.querySelector('.row-strip')) return;
+        if (bubbles) bubbles.drop(row);
+        unshow(row);
+        if (f.preview && f.row === row) show(row, f);
+      });
     }
   };
 })();
@@ -181,9 +209,9 @@ var folderPreviews = (function () {
 function stripSlideshow() {
   var hp = window.gowsHoverPanel;
   if (!hp) return;
-  // How long each step shows, and the strip's thumbnails' size and gap
-  // (as in folderPreviews).
-  var STEP = 700, THUMB = 40, GAP = 4;
+  // How long each step shows, and the strip's thumbnails' gap (as in
+  // folderPreviews; their size is density().thumb).
+  var STEP = 700, GAP = 4;
   // show is the slideshow playing; held whether it's to hold still.
   var show = null, held = false;
 
@@ -196,7 +224,7 @@ function stripSlideshow() {
     var img = track.children[i];
     if (!img || img._wanted) return;
     img._wanted = true;
-    thumbLoader.load(img, tileThumbURL(img._item, THUMB), function (ok) {
+    thumbLoader.load(img, tileThumbURL(img._item, density().thumb), function (ok) {
       if (ok) img.classList.add('ready');
     }, false, true);
   }
@@ -210,6 +238,7 @@ function stripSlideshow() {
     // The folder's photos, then from the first again, round as often as
     // it takes to fill the strip once more past the last: wherever the
     // loop is, every slot has a photo, and its end looks like its start.
+    var THUMB = density().thumb;
     var fit = Math.max(1, Math.floor((strip.clientWidth + GAP) / (THUMB + GAP)));
     var panel = doc.createElement('span');
     panel.className = 'strip-show hover-panel';

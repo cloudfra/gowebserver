@@ -40,6 +40,26 @@ function plural(n, one, many) {
   return numFmt.format(n) + ' ' + (n === 1 ? one : many);
 }
 
+// How dense the listing is (the toolbar's density control, density.js):
+// the height of a list row, as the stylesheet pins it for
+// html[data-density] (a border included; list.js places rows by it until
+// it can measure one), the size of a folder strip's thumbnails (.row-strip
+// img, --strip-thumb) and how much larger or smaller the grid's tiles are
+// than usual. comfortable is the page without a data-density.
+var DENSITIES = {
+  compact: { row: 41, thumb: 28, tile: 0.75 },
+  comfortable: { row: 57, thumb: 40, tile: 1 },
+  spacious: { row: 73, thumb: 52, tile: 1.3 }
+};
+var DENSITY_ORDER = ['compact', 'comfortable', 'spacious'];
+function densityName() {
+  var d = root.dataset.density;
+  return DENSITIES.hasOwnProperty(d) ? d : 'comfortable';
+}
+function density() {
+  return DENSITIES[densityName()];
+}
+
 function svgUse(id, cls) {
   return '<svg' + (cls ? ' class="' + cls + '"' : '') + ' viewBox="0 0 24 24"><use href="#' + id + '"/></svg>';
 }

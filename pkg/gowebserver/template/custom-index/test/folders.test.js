@@ -81,11 +81,11 @@ function setup(rows, covers, opts) {
     return el;
   };
   const d = load(pg, ['page-theme/hover-panel.js', 'custom-index/util.js', 'custom-index/diag.js', 'custom-index/thumbs.js', 'custom-index/data.js',
-    'custom-index/folders.js', 'custom-index/accent.js', 'custom-index/list.js'], ['applyFilter', 'fileList']);
+    'custom-index/folders.js', 'custom-index/accent.js', 'custom-index/list.js'], ['applyFilter', 'fileList', 'folderPreviews']);
   d.applyFilter('');
   const rowsEl = pg.document.querySelectorAll('.row');
   return {
-    pg, asked, rows: rowsEl, fileList: d.fileList, applyFilter: d.applyFilter,
+    pg, asked, rows: rowsEl, fileList: d.fileList, applyFilter: d.applyFilter, previews: d.folderPreviews,
     // The rows as they are now, once the list has built them again.
     current: () => pg.document.querySelectorAll('.row'),
     observed: () => observer ? observer.rows.slice() : [],
@@ -106,6 +106,9 @@ const COVERS = {
 };
 
 const strip = (row) => row.querySelector('.row-strip');
+const chip = (row) => row.querySelector('.chip');
+// Whether the folder's icon has its photos' color (folders.js paint).
+const tinted = (row) => chip(row).classList.contains('tinted');
 const stripImgs = (row) => (strip(row) ? strip(row).querySelectorAll('img') : []);
 
 test('only folders are watched: not files, not archives', () => {
@@ -146,6 +149,22 @@ test('only as many as fit are loaded, and one more for the edge it fades out at'
   await t.settle();
   assert.equal(stripImgs(t.rows[0]).length, 7);
   assert.ok(strip(t.rows[0]).classList.contains('fade'));
+});
+
+test('a new density makes the strips again at its thumbnails\' size, keeping the icon\'s color', async () => {
+  const t = setup([['Big', 'folder']], COVERS, { room: 300, colors: { [thumb('Big', 'p1.jpg')]: [0, 90, 255] } });
+  t.seen([t.rows[0]]);
+  await t.settle();
+  await arriveAll(t);
+  assert.equal(stripImgs(t.rows[0]).length, 7, '40 px thumbnails: 6 fit, and one more');
+  assert.ok(tinted(t.rows[0]));
+  // Compact: 28 px thumbnails (DENSITIES in util.js).
+  t.pg.document.documentElement.dataset.density = 'compact';
+  t.previews.restrip(t.fileList.rows());
+  assert.equal(stripImgs(t.rows[0]).length, 10, '9 of 32 px fit, and one more');
+  assert.ok(tinted(t.rows[0]), 'the icon keeps its color');
+  assert.ok(t.rows[0].classList.contains('has-strip'));
+  assert.equal(t.pg.document.querySelectorAll('.row-strip').length, 1, 'one strip, the old one gone');
 });
 
 test('a name too long to leave room gets no strip', async () => {
@@ -212,19 +231,36 @@ async function arriveAll(t) {
 
 const thumb = (folder, file) => folder + '/' + file + '?width=128&height=128&fit=outside';
 
-test('a folder of vivid photos tints its row with their color', async () => {
+test('a folder of vivid photos tints its icon, not its row, with their color', async () => {
   const t = setup([['Trip', 'folder']], COVERS, {
     colors: { [thumb('Trip', 'a%20b.jpg')]: [255, 120, 0], [thumb('Trip', 'c.jpg')]: [255, 120, 0], [thumb('Trip', 'd.jpg')]: [128, 128, 128] },
   });
   t.seen([t.rows[0]]);
   await t.settle();
-  assert.ok(!t.rows[0].classList.contains('row-accent'), 'not before the strip is in');
+  assert.ok(!tinted(t.rows[0]), 'not before the strip is in');
   await arriveAll(t);
   const row = t.rows[0];
-  assert.ok(row.classList.contains('row-accent'));
-  const h = parseFloat(row.style.getPropertyValue('--row-h'));
+  assert.ok(tinted(row));
+  const h = parseFloat(chip(row).style.getPropertyValue('--tint-h'));
   assert.ok(h > 30 && h < 80, 'an orange hue, got ' + h);
-  assert.ok(parseFloat(row.style.getPropertyValue('--row-c')) >= 0.14, 'never a muted one');
+  assert.ok(parseFloat(chip(row).style.getPropertyValue('--tint-c')) >= 0.14, 'never a muted one');
+  // The icon only: the row itself keeps the list's look, no wash.
+  assert.ok(!row.classList.contains('row-accent'), 'the row has no tint class');
+  assert.deepEqual([row.style.getPropertyValue('--row-h'), row.style.getPropertyValue('--row-c'), row.style.getPropertyValue('--tint-h')], ['', '', '']);
+  assert.equal(row.style.getPropertyValue('background-image') || row.style.backgroundImage || '', '');
+});
+
+// The stand-in browser has no stylesheet, so the stylesheet is read: the
+// strip's color is the icon's (.chip.tinted), and no rule paints a row
+// with it.
+test('the stylesheet colors a tinted folder\'s icon, never its row', () => {
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'custom-index.css'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
+  const using = rules.filter((r) => /--tint-[hc]|--row-[hc]\b/.test(r.body));
+  assert.deepEqual(using.map((r) => r.sel), ['.chip.tinted'], 'only the icon takes the color');
+  assert.match(using[0].body, /--c:\s*oklch\(var\(--accent-l\) var\(--tint-c\) var\(--tint-h\)\)/);
+  assert.ok(!rules.some((r) => /row-accent/.test(r.sel)), 'no row-level tint rule is left');
 });
 
 test('a folder of gray photos keeps the usual look', async () => {
@@ -232,8 +268,8 @@ test('a folder of gray photos keeps the usual look', async () => {
   t.seen([t.rows[0]]);
   await t.settle();
   await arriveAll(t);
-  assert.ok(!t.rows[0].classList.contains('row-accent'));
-  assert.equal(t.rows[0].style.getPropertyValue('--row-h'), '');
+  assert.ok(!tinted(t.rows[0]));
+  assert.equal(chip(t.rows[0]).style.getPropertyValue('--tint-h'), '');
 });
 
 // ===== A strip's slideshow =====
@@ -397,7 +433,7 @@ test('a row built again shows its strip and color once near the screen, without 
   t.seen([t.rows[0]]);
   await t.settle();
   await arriveAll(t);
-  assert.ok(t.rows[0].classList.contains('row-accent'));
+  assert.ok(tinted(t.rows[0]));
   rebuild(t);
   const row = t.current()[0];
   assert.notEqual(row, t.rows[0], 'a new row');
@@ -405,7 +441,7 @@ test('a row built again shows its strip and color once near the screen, without 
   assert.deepEqual(t.observed(), [row], 'but watched for it');
   t.seen([row]);
   assert.ok(strip(row), 'then with its strip');
-  assert.ok(row.classList.contains('row-accent'), 'and its color');
+  assert.ok(tinted(row), 'and its color');
   assert.deepEqual(t.asked, ['Trip/?preview'], 'asked once');
 });
 
@@ -442,12 +478,12 @@ test('a color worked out while the row was built again goes to the new row', asy
   const row = t.current()[0];
   t.seen([row]);
   assert.ok(strip(row));
-  assert.ok(!row.classList.contains('row-accent'), 'not yet');
+  assert.ok(!tinted(row), 'not yet');
   // The color is worked out before the new row's thumbnails are in.
   for (let i = 0; i < 4; i++) { t.pg.frame(); await t.settle(); }
   await arriveAll(t);
-  assert.ok(row.classList.contains('row-accent'), 'the new row has the color');
-  assert.ok(parseFloat(row.style.getPropertyValue('--row-c')) > 0);
+  assert.ok(tinted(row), 'the new row has the color');
+  assert.ok(parseFloat(chip(row).style.getPropertyValue('--tint-c')) > 0);
 });
 
 test('a row dropped before it was asked about is asked about when built again', async () => {

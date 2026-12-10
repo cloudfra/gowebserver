@@ -10,6 +10,9 @@
     try {
       var t = localStorage.getItem('gows-theme');
       if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      
+      var d = localStorage.getItem('gows-density');
+      if (d === 'compact' || d === 'spacious') document.documentElement.dataset.density = d;
     } catch (e) { }
   </script>
   <style>
@@ -489,7 +492,7 @@
 
      
     @media (hover: hover), (any-hover: hover) {
-      :is(.icon-btn, .pill, .ss-btn, .ss-nav, .seg a, .back, .select select, .search input):hover {
+      :is(.icon-btn, .pill, .ss-btn, .ss-nav, .seg a, .seg button, .back, .select select, .search input):hover {
         animation: btn-ring 0.7s var(--ease-out);
       }
 
@@ -864,7 +867,8 @@
       border: 1px solid var(--line);
     }
 
-    .seg a {
+    .seg a,
+    .seg button {
       display: inline-flex;
       align-items: center;
       gap: 4px;
@@ -879,11 +883,19 @@
       transition: background-color 0.15s, color 0.15s, box-shadow 0.15s;
     }
 
-    .seg a:hover {
+    .seg button {
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .seg a:hover,
+    .seg button:hover {
       color: var(--ink);
     }
 
-    .seg a[aria-current] {
+    .seg a[aria-current],
+    .seg button[aria-checked="true"] {
       background: var(--raised);
       color: var(--ink);
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
@@ -899,6 +911,18 @@
       stroke-linejoin: round;
     }
 
+     
+    .seg.density button {
+      padding: 0 7px;
+    }
+
+    .seg.density svg {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      stroke-width: 1.8;
+    }
+
     @media (max-width: 640px) {
       .tb-title {
         display: none;
@@ -912,7 +936,31 @@
         padding: 0 8px;
       }
 
+      .seg.density button {
+        padding: 0 5px;
+      }
+
       .search kbd {
+        display: none;
+      }
+    }
+
+     
+    @media (max-width: 480px) {
+      .toolbar {
+        gap: 6px;
+      }
+
+       
+      .search {
+        min-width: 0;
+      }
+
+      .search input {
+        padding-right: 6px;
+      }
+
+      .seg.density button[aria-checked="false"] {
         display: none;
       }
     }
@@ -954,11 +1002,30 @@
     }
 
      
+    :root {
+      --row-pad-y: 16px;
+      --chip: 38px;
+      --strip-thumb: 40px;
+    }
+
+    :root[data-density="compact"] {
+      --row-pad-y: 8px;
+      --chip: 30px;
+      --strip-thumb: 28px;
+    }
+
+    :root[data-density="spacious"] {
+      --row-pad-y: 24px;
+      --chip: 44px;
+      --strip-thumb: 52px;
+    }
+
+     
     .row {
       position: relative;
       display: flex;
       align-items: center;
-      height: 57px;
+      height: calc(var(--row-pad-y) * 2 + 25px);
       border-top: 1px solid var(--line);
       transition: background-color 0.12s;
     }
@@ -990,11 +1057,11 @@
 
     .chip {
       position: relative;
-      width: 38px;
-      height: 38px;
+      width: var(--chip);
+      height: var(--chip);
       display: grid;
       place-items: center;
-      border-radius: 11px;
+      border-radius: calc(var(--chip) * 0.29);
       color: var(--c, var(--ink-2));
       background: color-mix(in srgb, var(--c, var(--ink-2)) 13%, transparent);
       transition: transform 0.3s var(--ease), background-color 0.2s;
@@ -1027,7 +1094,7 @@
       display: flex;
       align-items: center;
       gap: 16px;
-      padding: 16px 20px 16px 0;
+      padding: var(--row-pad-y) 20px var(--row-pad-y) 0;
       text-decoration: none;
       color: var(--ink);
     }
@@ -1052,12 +1119,8 @@
     }
 
      
-    .row.row-accent .chip {
-      --c: oklch(var(--accent-l) var(--row-c) var(--row-h));
-    }
-
-    .row.row-accent:not(:hover) {
-      background-image: linear-gradient(to right, oklch(var(--accent-l) var(--row-c) var(--row-h) / 0.09), transparent 45%);
+    .chip.tinted {
+      --c: oklch(var(--accent-l) var(--tint-c) var(--tint-h));
     }
 
      
@@ -1065,9 +1128,9 @@
        
       flex: 1 1 0;
       min-width: 0;
-      height: 40px;
+      height: var(--strip-thumb);
        
-      margin: -8px 0;
+      margin: calc((24px - var(--strip-thumb)) / 2) 0;
       display: flex;
       flex-direction: row-reverse;
       align-items: center;
@@ -1077,15 +1140,15 @@
     }
 
     .row-strip.fade {
-      -webkit-mask-image: linear-gradient(to right, transparent, #000 44px);
-      mask-image: linear-gradient(to right, transparent, #000 44px);
+      -webkit-mask-image: linear-gradient(to right, transparent, #000 calc(var(--strip-thumb) + 4px));
+      mask-image: linear-gradient(to right, transparent, #000 calc(var(--strip-thumb) + 4px));
     }
 
     .row-strip img {
       flex: none;
-      width: 40px;
-      height: 40px;
-      border-radius: 7px;
+      width: var(--strip-thumb);
+      height: var(--strip-thumb);
+      border-radius: calc(var(--strip-thumb) * 0.175);
       object-fit: cover;
       background: var(--hover);
       opacity: 0;
@@ -1134,9 +1197,9 @@
 
     .strip-track img {
       flex: none;
-      width: 40px;
-      height: 40px;
-      border-radius: 7px;
+      width: var(--strip-thumb);
+      height: var(--strip-thumb);
+      border-radius: calc(var(--strip-thumb) * 0.175);
       object-fit: cover;
       background: var(--hover);
       opacity: 0;
@@ -1226,7 +1289,8 @@
       .row.has-strip .row-strip {
         grid-column: 2;
         grid-row: 1 / span 2;
-        margin: 0;
+         
+        margin: min(0px, calc((43px - var(--strip-thumb)) / 2)) 0;
       }
     }
 
@@ -1264,7 +1328,7 @@
 
        
       .row {
-        height: 66px;
+        height: calc((var(--row-pad-y) - 5px) * 2 + 44px);
       }
 
       .row.first {
@@ -1279,7 +1343,7 @@
         flex-direction: column;
         align-items: stretch;
         gap: 1px;
-        padding: 11px 16px 11px 0;
+        padding: calc(var(--row-pad-y) - 5px) 16px calc(var(--row-pad-y) - 5px) 0;
       }
 
       .row .meta {
@@ -1336,8 +1400,8 @@
     .icon-terminal::after {
       content: '';
       position: absolute;
-      left: 18.83px;
-      top: 19.88px;
+      left: calc((var(--chip) - 20px) / 2 + 9.83px);
+      top: calc((var(--chip) - 20px) / 2 + 10.88px);
       width: 3.33px;
       height: 1.25px;
       background: currentColor;
@@ -3466,7 +3530,8 @@
     }
 
      
-    .seg a[aria-current] {
+    .seg a[aria-current],
+    .seg button[aria-checked="true"] {
       --btn-inset: 0 1px 3px rgba(0, 0, 0, 0.12);
     }
 
@@ -6833,6 +6898,11 @@
         <a href="?sort=date-desc">Date</a>
         <a href="?sort=size-desc">Size</a>
       </nav>
+      <div class="seg density" id="density" role="radiogroup" aria-label="Density">
+        <button type="button" role="radio" aria-checked="false" data-density="compact" aria-label="Compact" title="Compact"><svg viewBox="0 0 24 24"><path d="M5 5.5h14M5 9.8h14M5 14.2h14M5 18.5h14" /></svg></button>
+        <button type="button" role="radio" aria-checked="true" data-density="comfortable" aria-label="Comfortable" title="Comfortable"><svg viewBox="0 0 24 24"><path d="M5 6.5h14M5 12h14M5 17.5h14" /></svg></button>
+        <button type="button" role="radio" aria-checked="false" data-density="spacious" aria-label="Spacious" title="Spacious"><svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="6" rx="1.5" /><rect x="5" y="13.5" width="14" height="6" rx="1.5" /></svg></button>
+      </div>
       <button class="icon-btn" id="theme" type="button" aria-label="Switch theme">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 010 16z" fill="currentColor" /></svg>
       </button>
@@ -7636,6 +7706,26 @@
         return numFmt.format(n) + ' ' + (n === 1 ? one : many);
       }
 
+      
+      
+      
+      
+      
+      
+      var DENSITIES = {
+        compact: { row: 41, thumb: 28, tile: 0.75 },
+        comfortable: { row: 57, thumb: 40, tile: 1 },
+        spacious: { row: 73, thumb: 52, tile: 1.3 }
+      };
+      var DENSITY_ORDER = ['compact', 'comfortable', 'spacious'];
+      function densityName() {
+        var d = root.dataset.density;
+        return DENSITIES.hasOwnProperty(d) ? d : 'comfortable';
+      }
+      function density() {
+        return DENSITIES[densityName()];
+      }
+
       function svgUse(id, cls) {
         return '<svg' + (cls ? ' class="' + cls + '"' : '') + ' viewBox="0 0 24 24"><use href="#' + id + '"/></svg>';
       }
@@ -7787,6 +7877,79 @@
           var key = JSON.stringify(s);
           if (key !== last) { last = key; diag('screen', s); }
         }, 5000);
+      })();
+
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      var densityControl = (function () {
+        var group = $('density');
+        var saved = store('gows-density');
+        if (!root.dataset.density && saved !== 'comfortable' && DENSITIES.hasOwnProperty(saved)) root.dataset.density = saved;
+        if (!group) return null;
+        var buttons = Array.prototype.slice.call(group.querySelectorAll('[data-density]'));
+
+        function mark() {
+          var cur = densityName();
+          buttons.forEach(function (b) {
+            var on = b.getAttribute('data-density') === cur;
+            b.setAttribute('aria-checked', on ? 'true' : 'false');
+            b.tabIndex = on ? 0 : -1;
+          });
+        }
+
+        function choose(name) {
+          if (!DENSITIES.hasOwnProperty(name) || name === densityName()) { mark(); return; }
+          
+          var at = fileList ? fileList.anchor() : null;
+          var gridAt = at === null && grid ? grid.anchor() : null;
+          if (name === 'comfortable') delete root.dataset.density; else root.dataset.density = name;
+          store('gows-density', name === 'comfortable' ? null : name);
+          mark();
+          if (fileList) {
+            fileList.restyle(at);
+            if (folderPreviews) folderPreviews.restrip(fileList.rows());
+          }
+          if (grid) grid.relayout(at !== null ? false : gridAt);
+        }
+
+        
+        
+        var narrow = matchMedia('(max-width: 480px)');
+        group.addEventListener('click', function (e) {
+          var b = e.target.closest && e.target.closest('[data-density]');
+          if (!b) return;
+          var name = b.getAttribute('data-density');
+          if (name === densityName() && narrow.matches) {
+            name = DENSITY_ORDER[(DENSITY_ORDER.indexOf(name) + 1) % DENSITY_ORDER.length];
+            choose(name);
+            buttons.forEach(function (o) { if (o.getAttribute('data-density') === name) o.focus(); });
+            return;
+          }
+          choose(name);
+        });
+        group.addEventListener('keydown', function (e) {
+          var i = DENSITY_ORDER.indexOf(densityName()), n = DENSITY_ORDER.length;
+          var to = { ArrowLeft: i - 1, ArrowUp: i - 1, ArrowRight: i + 1, ArrowDown: i + 1, Home: 0, End: n - 1 }[e.key];
+          if (to === undefined) return;
+          e.preventDefault();
+          to = Math.max(0, Math.min(n - 1, to));
+          choose(DENSITY_ORDER[to]);
+          buttons.forEach(function (b) { if (b.getAttribute('data-density') === DENSITY_ORDER[to]) b.focus(); });
+        });
+        mark();
+
+        return { choose: choose };
       })();
 
       
@@ -8019,12 +8182,14 @@
       
       
       
+      
+      
       var folderPreviews = (function () {
         if (!CFG.thumbs || !window.IntersectionObserver || !window.fetch) return null;
         var LIMIT = 2, waiting = [], asking = 0;
         
         
-        var THUMB = 40, GAP = 4;
+        var GAP = 4;
 
         
         function itemOf(url, it) {
@@ -8065,7 +8230,7 @@
           
           row.classList.add('has-strip');
           main.insertBefore(strip, meta);
-          var room = strip.clientWidth;
+          var room = strip.clientWidth, THUMB = density().thumb;
           if (room < THUMB) {
             
             strip.remove();
@@ -8120,10 +8285,23 @@
           });
         }
 
+        
         function paint(row, col) {
-          row.style.setProperty('--row-h', col.h.toFixed(1));
-          row.style.setProperty('--row-c', col.c.toFixed(3));
-          row.classList.add('row-accent');
+          var chip = row.querySelector('.chip');
+          if (!chip) return;
+          chip.style.setProperty('--tint-h', col.h.toFixed(1));
+          chip.style.setProperty('--tint-c', col.c.toFixed(3));
+          chip.classList.add('tinted');
+        }
+
+        
+        
+        function unshow(row) {
+          var strip = row.querySelector('.row-strip');
+          if (!strip) return;
+          strip.querySelectorAll('img').forEach(thumbLoader.cancel);
+          strip.remove();
+          row.classList.remove('has-strip');
         }
 
         
@@ -8164,6 +8342,19 @@
             if (i >= 0) waiting.splice(i, 1);
             if (f.row === row) f.row = null;
             row.querySelectorAll('.row-strip img').forEach(thumbLoader.cancel);
+          },
+          
+          
+          
+          restrip: function (rows) {
+            if (slides && slides.isOpen()) slides.close();
+            rows.forEach(function (row) {
+              var f = row._file;
+              if (!f || f.kind !== 2 || !row.querySelector('.row-strip')) return;
+              if (bubbles) bubbles.drop(row);
+              unshow(row);
+              if (f.preview && f.row === row) show(row, f);
+            });
           }
         };
       })();
@@ -8189,7 +8380,7 @@
         if (!hp) return;
         
         
-        var STEP = 700, THUMB = 40, GAP = 4;
+        var STEP = 700, GAP = 4;
         
         var show = null, held = false;
 
@@ -8202,7 +8393,7 @@
           var img = track.children[i];
           if (!img || img._wanted) return;
           img._wanted = true;
-          thumbLoader.load(img, tileThumbURL(img._item, THUMB), function (ok) {
+          thumbLoader.load(img, tileThumbURL(img._item, density().thumb), function (ok) {
             if (ok) img.classList.add('ready');
           }, false, true);
         }
@@ -8216,6 +8407,7 @@
           
           
           
+          var THUMB = density().thumb;
           var fit = Math.max(1, Math.floor((strip.clientWidth + GAP) / (THUMB + GAP)));
           var panel = doc.createElement('span');
           panel.className = 'strip-show hover-panel';
@@ -8746,7 +8938,7 @@
         var BUILD = 0.75, KEEP = 1.5, WHOLE = 200;
         
         
-        var ROW_H = 57;
+        
         var rowH = 0;
         var rows = [], first = 0; 
         
@@ -8756,7 +8948,7 @@
         var frame = 0;
 
         function height() {
-          return rowH || ROW_H;
+          return rowH || density().row;
         }
 
         function buildRow(f) {
@@ -8953,6 +9145,37 @@
           body.style.paddingBottom = below * h + 'px';
         }
 
+        
+        
+        function under() {
+          return parseFloat(getComputedStyle(root).getPropertyValue('--toolbar-h')) || 60;
+        }
+
+        
+        
+        
+        function anchor() {
+          var n = vis.files.length, top = look() + under(), h = height();
+          if (!n || top <= 0 || top >= n * h) return null;
+          return top / h;
+        }
+
+        
+        
+        
+        function restyle(at) {
+          rowH = 0;
+          var h = rows.length ? rows[0].getBoundingClientRect().height : 0;
+          if (h > 0) rowH = h;
+          pad(first, Math.max(0, vis.files.length - first - rows.length));
+          place();
+          if (at !== null && at !== undefined) {
+            var top = under() - body.getBoundingClientRect().top;
+            scrollTo(scrollX, scrollY + at * height() - top);
+          }
+          render();
+        }
+
         function schedule() {
           if (!frame) frame = requestAnimationFrame(render);
         }
@@ -8973,6 +9196,8 @@
         return {
           relayout: relayout,
           render: render,
+          anchor: anchor,
+          restyle: restyle,
           
           rows: function () { return rows.slice(); },
           
@@ -9006,6 +9231,8 @@
           rows = [];
           var y = 0;
           var narrow = width < 600;
+          
+          var scale = density().tile;
           var push = function (r) { r.y = y; y += r.h; rows.push(r); return rows.length - 1; };
 
           function section(kind, list, cols, gap, tileW, tileH) {
@@ -9031,13 +9258,13 @@
 
           if (vis.videos.length) {
             var vGap = narrow ? 6 : 12;
-            var vCols = Math.max(1, Math.round((width + vGap) / (narrow ? 360 : 400)));
+            var vCols = Math.max(1, Math.round((width + vGap) / ((narrow ? 360 : 400) * scale)));
             var vW = (width - vGap * (vCols - 1)) / vCols;
             section('video', vis.videos, vCols, vGap, vW, Math.round(vW * 9 / 16));
           }
           if (vis.photos.length) {
             var pGap = narrow ? 2 : 4;
-            var target = narrow ? 116 : width < 1100 ? 172 : 208;
+            var target = (narrow ? 116 : width < 1100 ? 172 : 208) * scale;
             var pCols = Math.max(3, Math.round((width + pGap) / (target + pGap)));
             var pW = (width - pGap * (pCols - 1)) / pCols;
             section('photo', vis.photos, pCols, pGap, pW, pW);
@@ -9231,13 +9458,21 @@
           accent.from('page', onScreen.map(function (el) { return { el: el, w: el === best ? 2 : 1 }; }));
         }
 
+        
+        
+        function anchorNow() {
+          if (!rows.length) return null;
+          var viewTop = scrollY - top();
+          var r = rows[rowAt(Math.max(0, viewTop))];
+          return r && r.items ? { item: r.items[0], offset: viewTop - r.y } : null;
+        }
+
+        
+        
+        
         function relayout(keepAnchor) {
-          var anchor = null, anchorOffset = 0;
-          if (keepAnchor && rows.length) {
-            var viewTop = scrollY - top();
-            var r = rows[rowAt(Math.max(0, viewTop))];
-            if (r && r.items) { anchor = r.items[0]; anchorOffset = viewTop - r.y; }
-          }
+          var at = keepAnchor === true ? anchorNow() : keepAnchor || null;
+          var anchor = at && at.item, anchorOffset = at ? at.offset : 0;
           mounted.forEach(unmountRow);
           mounted.clear();
           layout();
@@ -9323,6 +9558,7 @@
 
         return {
           relayout: relayout,
+          anchor: anchorNow,
           render: render,
           reveal: reveal,
           labelAt: labelAt,
