@@ -43,8 +43,10 @@ func isBenignSyncError(err error) bool {
 	return errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.ENOTTY)
 }
 
+// checkError reports err, except for the error an [http.Server] returns
+// once it has been closed, which ends Serve rather than going wrong.
 func checkError(err error) {
-	if err != nil {
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("error", "error", err)
 		if syncErr := zap.S().Sync(); syncErr != nil && !isBenignSyncError(syncErr) {
 			slog.Error("failed to sync logger after reporting error", "error", syncErr)
