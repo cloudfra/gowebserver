@@ -193,9 +193,10 @@ function tap(el) {
 // How far el is slid along, as a CSS length ('' when it isn't).
 const shift = (el) => el.style.getPropertyValue('--swipe-x');
 const px = (el) => parseFloat(shift(el)) || 0;
-const VIDEO_INFO = {
-  kind: 'video', width: 3840, height: 2160, duration: 42,
-  groups: [{ title: 'Video', fields: [{ label: 'Bit rate', value: '24500 kb/s' }] }],
+// p.jpg's ?info: a photo's.
+const PHOTO_INFO = {
+  kind: 'image', width: 4032, height: 3024,
+  groups: [{ title: 'Camera', fields: [{ label: 'Camera', value: 'Apple iPhone 15 Pro' }] }],
 };
 const lines = (panel) => panel.querySelectorAll('li').map((li) => li.textContent);
 
@@ -233,7 +234,7 @@ test('Trash in the swipe actions queues the delete', async () => {
 });
 
 test('swipe left on a photo fetches ?info once and shows the details', async () => {
-  const t = setup({ info: VIDEO_INFO });
+  const t = setup({ info: PHOTO_INFO });
   const tile = t.tileFor('p.jpg');
   drag(tile, -60, 0, { hold: true });
   assert.deepEqual(t.infos, ['p.jpg?info'], 'asked as the swipe starts');
@@ -244,13 +245,13 @@ test('swipe left on a photo fetches ?info once and shows the details', async () 
   assert.ok(panel.querySelector('.swipe-spin'), 'a spinner until they come');
   assert.equal(panel.getAttribute('aria-busy'), 'true');
   await t.pg.settle();
-  assert.deepEqual(plain(lines(t.panel(tile))), ['4K', '0:42', '24.5Mb/s', '10B']);
+  assert.deepEqual(plain(lines(t.panel(tile))), ['4032×3024', '10B', 'Apple iPhone 15 Pro']);
   assert.equal(t.panel(tile).querySelector('.swipe-spin'), null);
   t.doc.body.fire('keydown', { key: 'Escape', cancelable: true });
   assert.equal(t.panel(tile), null, 'Escape closes it');
   drag(tile, -60, 0);
   assert.deepEqual(t.infos, ['p.jpg?info'], 'kept: not asked again');
-  assert.deepEqual(plain(lines(t.panel(tile))), ['4K', '0:42', '24.5Mb/s', '10B'], 'and shown at once');
+  assert.deepEqual(plain(lines(t.panel(tile))), ['4032×3024', '10B', 'Apple iPhone 15 Pro'], 'and shown at once');
 });
 
 test('the details of a photo that has none to give: its size', async () => {
@@ -263,7 +264,7 @@ test('the details of a photo that has none to give: its size', async () => {
 });
 
 test('swipe left on a text file rubber-bands and fetches nothing', () => {
-  const t = setup({ info: VIDEO_INFO });
+  const t = setup({ info: PHOTO_INFO });
   const row = t.rowOf('a b.txt');
   drag(row, -100, 0, { hold: true });
   assert.ok(px(row) < 0 && px(row) >= -12, 'a few px at most: ' + shift(row));
@@ -276,7 +277,7 @@ test('swipe left on a text file rubber-bands and fetches nothing', () => {
 });
 
 test('opening one closes the other', () => {
-  const t = setup({ info: VIDEO_INFO });
+  const t = setup({ info: PHOTO_INFO });
   const row = t.rowOf('a b.txt');
   const tile = t.tileFor('p.jpg');
   drag(row, 60, 0);
@@ -319,7 +320,7 @@ test('a tap elsewhere or scrolling closes it', () => {
 });
 
 test('a swipe never clicks', () => {
-  const t = setup({ info: VIDEO_INFO });
+  const t = setup({ info: PHOTO_INFO });
   const tile = t.tileFor('p.jpg');
   drag(tile, -60, 0);
   let e = tile.fire('click', { cancelable: true });
@@ -339,7 +340,7 @@ test('a swipe never clicks', () => {
 });
 
 test('read-only: swipe right shakes, swipe left shows details', async () => {
-  const t = setup({ write: { ops: { delete: true }, readOnly: 'archive' }, info: VIDEO_INFO });
+  const t = setup({ write: { ops: { delete: true }, readOnly: 'archive' }, info: PHOTO_INFO });
   const tile = t.tileFor('p.jpg');
   drag(tile, 60, 0);
   assert.equal(t.panel(tile), null, 'no actions');
@@ -348,7 +349,7 @@ test('read-only: swipe right shakes, swipe left shows details', async () => {
   assert.equal(t.toastText(), 'Read-only: this folder is inside an archive');
   drag(tile, -60, 0);
   await t.pg.settle();
-  assert.deepEqual(plain(lines(t.panel(tile))), ['4K', '0:42', '24.5Mb/s', '10B']);
+  assert.deepEqual(plain(lines(t.panel(tile))), ['4032×3024', '10B', 'Apple iPhone 15 Pro']);
 });
 
 test('a tombstone does not swipe', async () => {
@@ -361,7 +362,7 @@ test('a tombstone does not swipe', async () => {
 });
 
 test('reduced motion: the item stays, the panel fades in over it', () => {
-  const t = setup({ media: { [REDUCE]: true }, info: VIDEO_INFO });
+  const t = setup({ media: { [REDUCE]: true }, info: PHOTO_INFO });
   const tile = t.tileFor('p.jpg');
   drag(tile, -60, 0, { hold: true });
   assert.equal(shift(tile), '', 'the tile doesn\'t follow the finger');

@@ -57,13 +57,22 @@ test('fmtBitrate', () => {
   assert.equal(d.fmtBitrate(850000), '850Kb/s');
 });
 
-test('detailsFromInfo: a video is frame, length, bitrate, size', () => {
+test('detailsFromInfo: a video is frame, bitrate, length, size', () => {
   const d = details();
   const info = {
     kind: 'video', size: 999, width: 3840, height: 2160, duration: 42,
     groups: [{ title: 'Video', fields: [{ label: 'Codec', value: 'H.264' }, { label: 'Bit rate', value: '24500 kb/s' }] }],
   };
-  assert.deepEqual(plain(d.detailsFromInfo(info, { size: 432013312 })), ['4K', '0:42', '24.5Mb/s', '412M']);
+  assert.deepEqual(plain(d.detailsFromInfo(info, { size: 432013312 })), ['4K', '24.5Mb/s', '0:42', '412M']);
+});
+
+test('detailsFromInfo: a song is length, bitrate, size', () => {
+  const d = details();
+  const info = {
+    kind: 'audio', duration: 192,
+    groups: [{ title: 'Audio', fields: [{ label: 'Codec', value: 'MP3' }, { label: 'Bit rate', value: '320 kb/s' }] }],
+  };
+  assert.deepEqual(plain(d.detailsFromInfo(info, { size: 7759462 })), ['3:12', '320Kb/s', '7.4M']);
 });
 
 test('detailsFromInfo leaves out what is absent', () => {

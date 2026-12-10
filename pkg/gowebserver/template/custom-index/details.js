@@ -104,15 +104,23 @@ function fmtTakenShort(s) {
 }
 
 // The lines for the item entry (its size is the page's own) from its
-// ?info document info (null when there's none): frame, length,
-// bitrate, size, date taken, camera; what isn't known is left out.
+// ?info document info (null when there's none), as the spec's details
+// line has them: with a frame (a video) frame, bitrate, length;
+// without (a song) length, bitrate; then size, date taken, camera.
+// What isn't known is left out.
 function detailsFromInfo(info, entry) {
   var out = [];
   var d = info || {};
-  if (d.width && d.height) out.push(fmtFrame(d.width, d.height));
-  if (d.duration) out.push(fmtLength(d.duration));
   var rate = parseBitrate(infoField(d, d.kind === 'audio' ? 'Audio' : 'Video', 'Bit rate'));
-  if (rate) out.push(fmtBitrate(rate));
+  var length = d.duration ? fmtLength(d.duration) : '';
+  if (d.width && d.height) {
+    out.push(fmtFrame(d.width, d.height));
+    if (rate) out.push(fmtBitrate(rate));
+    if (length) out.push(length);
+  } else {
+    if (length) out.push(length);
+    if (rate) out.push(fmtBitrate(rate));
+  }
   var size = entry && entry.size != null ? entry.size : d.size;
   if (size != null) out.push(fmtSize(size));
   if (d.taken) out.push(fmtTakenShort(d.taken));
