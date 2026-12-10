@@ -542,3 +542,164 @@ test('a dwell on a row the list drops before it ends opens nothing', async () =>
   t.pg.tick(DWELL);
   assert.ok(show(again), 'and the new row still opens');
 });
+
+// ===== A strip's picture bubbling out =====
+
+const BUBBLE_DWELL = 300, BUBBLE_GRACE = 150;
+const bubbles = (t) => t.pg.document.querySelectorAll('.strip-bubble');
+const openBubble = (t) => bubbles(t).find((b) => b.classList.contains('hp-open')) || null;
+
+// A page whose rows' strips are in and loaded, the pointer elsewhere.
+async function loaded(rows, opts) {
+  const t = await strips(rows, opts);
+  await arriveAll(t);
+  return t;
+}
+
+test('resting on a strip\'s picture bubbles it out, larger, over the list', async () => {
+  const t = await loaded([['Trip', 'folder']]);
+  const pic = stripImgs(t.rows[0])[1];
+  pic.rect = { top: 300, left: 500, width: 40, height: 40 };
+  pic.naturalWidth = 192;
+  pic.naturalHeight = 128;
+  hover(pic);
+  t.pg.tick(BUBBLE_DWELL - 1);
+  assert.equal(bubbles(t).length, 0, 'not as the pointer crosses it');
+  t.pg.tick(1);
+  const b = bubbles(t)[0];
+  assert.ok(b, 'a bubble');
+  assert.equal(b.parentNode, t.pg.document.body, 'floating over the list');
+  assert.equal(b.getAttribute('aria-hidden'), 'true');
+  assert.equal(b.style.width, '320px', 'at the picture\'s own ratio');
+  assert.equal(b.style.height, '213px');
+  assert.equal(b.style.top, (300 - 10 - 213) + 'px', 'above the picture');
+  assert.equal(b.style.left, (520 - 160) + 'px', 'centered on it');
+  assert.equal(b.style.transformOrigin, '160px 243px', 'growing out of the thumbnail');
+  assert.equal(b.querySelector('img.low').src, pic.src, 'the strip\'s thumbnail at once');
+  await t.settle();
+  assert.ok(t.pg.requests.some((r) => /^Trip\/c\.jpg\?width=(512|1024)&height=\1&fit=inside$/.test(r.url)), 'and the sharper picture, ahead of the queue');
+  assert.equal(b.querySelector('.strip-bubble-name').textContent, 'c.jpg');
+  assert.ok(!b.classList.contains('hp-open'));
+  t.pg.frame();
+  assert.ok(b.classList.contains('hp-open'), 'revealed a frame later, so it grows');
+  assert.ok(t.rows[0].querySelector('a.row-main').contains(pic), 'the picture is still in the row\'s link');
+});
+
+test('the bubble goes under a picture with no room above it, and stays in the window', async () => {
+  const t = await loaded([['Trip', 'folder']]);
+  const pic = stripImgs(t.rows[0])[0];
+  pic.rect = { top: 20, left: 1260, width: 40, height: 40 };
+  hover(pic);
+  t.pg.tick(BUBBLE_DWELL);
+  const b = bubbles(t)[0];
+  assert.equal(b.style.top, '70px');
+  assert.equal(b.style.left, (1280 - 8 - 240) + 'px', 'a square one, 240 high');
+});
+
+test('along the strip the bubble moves at once; off the pictures it goes', async () => {
+  const t = await loaded([['Trip', 'folder']]);
+  const [a, b] = stripImgs(t.rows[0]);
+  hover(a);
+  t.pg.tick(BUBBLE_DWELL);
+  t.pg.frame();
+  assert.equal(openBubble(t).querySelector('.strip-bubble-name').textContent, 'a b.jpg');
+  hover(t.rows[0].querySelector('.row-main')); // the gap between them
+  hover(b);
+  t.pg.tick(0);
+  t.pg.frame();
+  assert.equal(openBubble(t).querySelector('.strip-bubble-name').textContent, 'c.jpg', 'no dwell');
+  hover(t.rows[0].querySelector('.name'));
+  t.pg.tick(BUBBLE_GRACE);
+  assert.equal(openBubble(t), null, 'closed');
+  t.pg.tick(300);
+  assert.equal(bubbles(t).length, 0, 'and gone once faded');
+});
+
+test('on a playing slideshow, a picture holds it still and bubbles out over it', async () => {
+  const t = await loaded([['Big', 'folder']]);
+  const row = t.rows[0];
+  hover(row.querySelector('.name'));
+  t.pg.tick(DWELL);
+  t.pg.frame();
+  t.pg.tick(STEP);
+  assert.equal(shift(row), 'translateX(44px)');
+  await arriveAll(t);
+  const pic = frames(row)[3];
+  hover(pic);
+  t.pg.tick(STEP * 3);
+  assert.equal(shift(row), 'translateX(44px)', 'held still from the moment the pointer is on it');
+  assert.equal(bubbles(t).length, 1, 'a bubble');
+  t.pg.frame();
+  assert.ok(openBubble(t));
+  assert.equal(openBubble(t).querySelector('.strip-bubble-name').textContent, 'p4.jpg');
+  assert.ok(show(row).classList.contains('hp-open'), 'the slideshow stays open beneath it');
+  // Back onto the row: the bubble goes, the slideshow steps on.
+  hover(row.querySelector('.name'));
+  t.pg.tick(BUBBLE_GRACE);
+  assert.equal(openBubble(t), null);
+  assert.ok(show(row).classList.contains('hp-open'), 'still playing');
+  t.pg.tick(STEP);
+  assert.equal(shift(row), 'translateX(88px)', 'and stepping again');
+  // Off the row: everything closes.
+  hover(pic);
+  t.pg.tick(BUBBLE_DWELL);
+  t.pg.frame();
+  assert.ok(openBubble(t));
+  hover(t.pg.document.body);
+  t.pg.tick(BUBBLE_GRACE);
+  assert.equal(openBubble(t), null);
+  assert.ok(!show(row).classList.contains('hp-open'), 'the slideshow too');
+});
+
+test('resting on a picture before the row\'s dwell plays no slideshow', async () => {
+  const t = await loaded([['Big', 'folder']]);
+  const row = t.rows[0];
+  hover(stripImgs(row)[0]);
+  t.pg.tick(DWELL * 2);
+  assert.equal(show(row), null);
+  assert.equal(bubbles(t).length, 1);
+});
+
+test('a video bubbles out playing, muted, and lets go of it when it closes', async () => {
+  const t = await loaded([['Mixed', 'folder']]);
+  const pic = stripImgs(t.rows[0])[1];
+  hover(pic);
+  t.pg.tick(BUBBLE_DWELL);
+  const v = bubbles(t)[0].querySelector('video');
+  assert.ok(v);
+  assert.equal(v.src, 'Mixed/v.mp4');
+  assert.ok(v.muted && v.loop && v.autoplay && v.playsInline, 'muted, so it plays on its own, looping, in place');
+  assert.ok(v.hasAttribute('muted'), 'muted before it loads');
+  assert.equal(v.paused, false);
+  hover(t.pg.document.body);
+  t.pg.tick(BUBBLE_GRACE);
+  assert.equal(v.paused, true);
+  assert.equal(v.getAttribute('src'), null);
+});
+
+test('no bubble for a finger, or for a picture not in yet', async () => {
+  const t = await loaded([['Trip', 'folder']]);
+  hover(stripImgs(t.rows[0])[0], 'touch');
+  t.pg.tick(BUBBLE_DWELL * 2);
+  assert.equal(bubbles(t).length, 0, 'touch');
+  const u = await strips([['Trip', 'folder']]);
+  hover(stripImgs(u.rows[0])[0]);
+  u.pg.tick(BUBBLE_DWELL * 2);
+  assert.equal(bubbles(u).length, 0, 'not loaded');
+});
+
+test('a bubble goes when the list drops its row, or the page scrolls', async () => {
+  const t = await loaded([['Trip', 'folder'], ['Big', 'folder']]);
+  hover(stripImgs(t.rows[0])[0]);
+  t.pg.tick(BUBBLE_DWELL);
+  t.pg.frame();
+  t.applyFilter('big');
+  assert.equal(openBubble(t), null, 'dropped');
+  const row = t.current()[0];
+  hover(stripImgs(row)[0]);
+  t.pg.tick(BUBBLE_DWELL);
+  t.pg.frame();
+  assert.ok(openBubble(t));
+  t.pg.window.fire('scroll');
+  assert.equal(openBubble(t), null, 'scrolled');
+});

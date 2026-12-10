@@ -1122,6 +1122,68 @@
     }
 
      
+    .row-strip > img,
+    .strip-track > img {
+      pointer-events: auto;
+    }
+
+    .row-strip:has(> .strip-show) > img {
+      pointer-events: none;
+    }
+
+     
+    .hover-panel.strip-bubble {
+      position: fixed;
+      z-index: 30;
+      overflow: hidden;
+      border-radius: 14px;
+      background: var(--raised);
+      box-shadow: var(--shadow-pop);
+      pointer-events: none;
+      transform: scale(var(--bubble-from, 0.2));
+      transition: opacity 0.18s, transform 0.22s var(--ease), visibility 0s 0.22s;
+    }
+
+    .hover-panel.strip-bubble.hp-open {
+      transform: none;
+      transition: opacity 0.12s, transform 0.42s cubic-bezier(0.34, 1.56, 0.64, 1), visibility 0s;
+    }
+
+    .strip-bubble img,
+    .strip-bubble video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .strip-bubble img:not(.low),
+    .strip-bubble video {
+      opacity: 0;
+      transition: opacity 0.25s var(--ease-out);
+    }
+
+    .strip-bubble img.ready,
+    .strip-bubble video.ready {
+      opacity: 1;
+    }
+
+    .strip-bubble-name {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 18px 10px 7px;
+      overflow: hidden;
+      font-size: 0.75rem;
+      color: #fff;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+    }
+
+     
     @media (max-width: 640px) {
       .row.has-strip .row-main {
         display: grid;
@@ -6867,6 +6929,17 @@
       
       
       
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
       var hoverPanel = (function () {
         
         
@@ -6883,9 +6956,11 @@
         
         
         var active = null;
+        
+        var closeDeep = false;
         var seen = window.IntersectionObserver ? new IntersectionObserver(function (entries) {
           entries.forEach(function (e) {
-            if (!e.isIntersecting && active && e.target === active.anchor) closeAll();
+            if (!e.isIntersecting && active && (e.target === active.anchor || (active.under && e.target === active.under.anchor))) closeAll();
           });
         }) : null;
 
@@ -6904,36 +6979,53 @@
         function armOpen(hit, how) {
           stopOpening();
           pending = hit.anchor;
+          var d = hit.owner.dwell;
           openTimer = setTimeout(function () {
             openTimer = 0;
             pending = null;
             open(hit.owner, hit.anchor, how);
-          }, DWELL);
+          }, d === undefined ? DWELL : d);
         }
-        function armClose() {
+        
+        function armClose(deep) {
+          closeDeep = closeDeep || !!deep;
           if (closeTimer) return;
           var g = active.owner.grace;
-          closeTimer = setTimeout(function () { closeTimer = 0; close(); }, g === undefined ? GRACE : g);
+          closeTimer = setTimeout(function () {
+            closeTimer = 0;
+            var all = closeDeep;
+            close();
+            if (all) close();
+          }, g === undefined ? GRACE : g);
         }
 
         
         function anchorOf(el) {
           if (!el || !el.closest) return null;
+          var hit = null;
           for (var i = 0; i < owners.length; i++) {
             var o = owners[i], a = el.closest(o.selector);
-            if (a && o.container.contains(a)) return { owner: o, anchor: a };
+            if (a && o.container.contains(a) && (!hit || hit.anchor.contains(a))) hit = { owner: o, anchor: a };
           }
-          return null;
+          return hit;
         }
         function panelOf(o) {
           return o.panel ? o.panel() : null;
         }
         
-        function within(el) {
-          if (!active || !el) return false;
-          if (active.anchor.contains(el)) return true;
-          var p = panelOf(active.owner);
+        function on(rec, el) {
+          if (!rec || !el) return false;
+          if (rec.anchor.contains(el)) return true;
+          var p = panelOf(rec.owner);
           return !!(p && p.contains(el));
+        }
+        
+        function within(el) {
+          return on(active, el);
+        }
+        
+        function nestsIn(hit) {
+          return !!(hit && hit.owner.nest && active && hit.anchor !== active.anchor && (on(active, hit.anchor) || on(active.under, hit.anchor)));
         }
         
         function allowed(o, anchor) {
@@ -6943,23 +7035,37 @@
         function open(o, anchor, how) {
           stopOpening();
           stopClosing();
-          var from = null;
-          if (active && active.owner !== o) close();
-          if (active) {
-            from = active.anchor;
-            if (seen) seen.unobserve(from);
-            from.classList.remove('hp-anchor');
+          
+          var under = null;
+          if (o.nest && active) {
+            if (active.owner !== o && !active.under && on(active, anchor)) under = active;
+            else if (active.under && on(active.under, anchor)) under = active.under;
           }
-          active = { owner: o, anchor: anchor, how: how, pointed: how === 'pointer' };
+          var from = null;
+          if (active && active !== under && active.owner !== o) {
+            close();
+            if (active !== under) close();
+          }
+          if (active && active !== under) {
+            from = active.anchor;
+            if (active.under !== under) closeAll();
+            else {
+              if (seen) seen.unobserve(from);
+              from.classList.remove('hp-anchor');
+            }
+          }
+          active = { owner: o, anchor: anchor, how: how, pointed: how === 'pointer', under: under };
           anchor.classList.add('hp-anchor');
           if (seen) seen.observe(anchor);
           o.open(anchor, how, from === anchor ? null : from);
         }
+        
         function close() {
           stopClosing();
+          closeDeep = false;
           if (!active) return;
           var a = active;
-          active = null;
+          active = a.under;
           if (seen) seen.unobserve(a.anchor);
           a.anchor.classList.remove('hp-anchor');
           a.owner.close(a.anchor);
@@ -6967,20 +7073,26 @@
         
         function closeAll() {
           stopOpening();
-          close();
+          while (active) close();
         }
 
         
         
         function arrive(el, how, may, from) {
-          if (within(el)) {
+          var hit = may ? anchorOf(el) : null;
+          if (hit && (how === 'focus' && !hit.owner.focus || !allowed(hit.owner, hit.anchor))) hit = null;
+          var nested = nestsIn(hit);
+          if (within(el) && !nested) {
             if (how === 'pointer') active.pointed = true;
             stopOpening();
             stopClosing();
             return;
           }
-          var hit = may ? anchorOf(el) : null;
-          if (hit && (how !== 'focus' || hit.owner.focus) && allowed(hit.owner, hit.anchor)) {
+          
+          
+          var beneath = active && active.under && on(active.under, el);
+          if (beneath && !nested) hit = null;
+          if (hit) {
             if (active && active.owner === hit.owner && hit.owner.move) {
               open(hit.owner, hit.anchor, how);
               return;
@@ -6990,11 +7102,11 @@
             stopOpening();
           }
           
-          if (!active) return;
+          if (!active || (nested && !active.under)) return;
           if (how === 'focus') {
-            if (active.how !== 'pointer' || within(from)) close();
+            if (active.how !== 'pointer' || within(from)) closeAll();
           } else if (active.pointed) {
-            armClose();
+            armClose(!beneath && !nested);
           }
         }
 
@@ -7013,7 +7125,7 @@
           arrive(e.target, 'focus', focusVisible(e.target), e.relatedTarget);
         });
         document.addEventListener('pointerdown', function (e) {
-          if (active && !within(e.target)) closeAll();
+          if (active && !within(e.target) && !on(active.under, e.target)) closeAll();
         });
         document.addEventListener('keydown', function (e) {
           if (e.key === 'Escape' && active) {
@@ -7046,10 +7158,13 @@
             owners.push(o);
             return {
               isOpen: function (anchor) {
-                return !!active && active.owner === o && (!anchor || active.anchor === anchor);
+                return [active, active && active.under].some(function (a) {
+                  return !!a && a.owner === o && (!anchor || a.anchor === anchor);
+                });
               },
               close: function () {
                 if (active && active.owner === o) close();
+                else if (active && active.under && active.under.owner === o) closeAll();
               },
             };
           },
@@ -7891,6 +8006,7 @@
             img.alt = '';
             img.decoding = 'async';
             img.draggable = false;
+            img._item = item;
             strip.appendChild(img);
             thumbLoader.load(img, tileThumbURL(item, THUMB), function (ok) {
               if (ok) img.classList.add('ready'); else img.remove();
@@ -7944,6 +8060,7 @@
           next();
         }, { rootMargin: '300px 0px' });
         var slides = stripSlideshow();
+        var bubbles = stripBubble(slides);
 
         return {
           
@@ -7960,6 +8077,7 @@
           
           unwatch: function (row, f) {
             if (f.kind !== 2) return;
+            if (bubbles) bubbles.drop(row);
             if (slides && slides.isOpen(row)) slides.close();
             seen.unobserve(row);
             var i = waiting.indexOf(f);
@@ -7984,13 +8102,16 @@
       
       
       
+      
+      
       function stripSlideshow() {
         var hp = window.gowsHoverPanel;
         if (!hp) return;
         
         
         var STEP = 700, THUMB = 40, GAP = 4;
-        var show = null;
+        
+        var show = null, held = false;
 
         function stripOf(row) {
           return row.querySelector('.row-strip');
@@ -8034,27 +8155,27 @@
           panel.appendChild(track);
           strip.appendChild(panel);
           for (var i = 0; i <= fit + 1; i++) want(track, i);
-          var s = show = { row: row, panel: panel, track: track, k: 0, timer: 0 };
+          var s = show = { row: row, panel: panel, track: track, k: 0, timer: 0, held: held };
           function step() {
-            if (show !== s) return;
+            if (show !== s || s.held) return;
             s.k++;
             track.classList.remove('jump');
             track.style.transform = 'translateX(' + s.k * (THUMB + GAP) + 'px)';
             want(track, s.k + fit + 1);
-            if (s.k >= all.length) {
-              
-              s.timer = setTimeout(function () {
-                if (show !== s) return;
-                s.k = 0;
-                track.classList.add('jump');
-                track.style.transform = '';
-                s.timer = setTimeout(step, STEP / 2);
-              }, STEP / 2);
-              return;
-            }
-            s.timer = setTimeout(step, STEP);
+            s.timer = setTimeout(s.k >= all.length ? back : step, s.k >= all.length ? STEP / 2 : STEP);
           }
-          s.timer = setTimeout(step, STEP);
+          
+          function back() {
+            if (show !== s || s.held) return;
+            s.k = 0;
+            track.classList.add('jump');
+            track.style.transform = '';
+            s.timer = setTimeout(step, STEP / 2);
+          }
+          s.resume = function () {
+            s.timer = setTimeout(s.k >= all.length ? back : step, STEP);
+          };
+          if (!s.held) s.timer = setTimeout(step, STEP);
           
           requestAnimationFrame(function () { if (show === s) hp.show(panel, true); });
         }
@@ -8073,8 +8194,18 @@
         }
 
         
+        function hold(on) {
+          held = !!on;
+          var s = show;
+          if (!s || s.held === held) return;
+          s.held = !!on;
+          clearTimeout(s.timer);
+          if (!on) s.resume();
+        }
+
         
-        return hp.attach(doc.body, '.row.has-strip', {
+        
+        var ctl = hp.attach(doc.body, '.row.has-strip', {
           
           
           
@@ -8086,6 +8217,168 @@
           open: play,
           close: stop,
         });
+        return { isOpen: ctl.isOpen, close: ctl.close, hold: hold };
+      }
+
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      function stripBubble(slides) {
+        var hp = window.gowsHoverPanel;
+        if (!hp) return;
+        
+        
+        
+        var BOX_W = 320, BOX_H = 240, DWELL = 300, GAP = 10, EDGE = 8;
+        var SIZES = [256, 512, 1024], DPR = Math.min(window.devicePixelRatio || 1, 2);
+        var PICS = '.row-strip > img, .strip-track > img';
+        var bubble = null, onPic = false;
+
+        function sync() {
+          if (slides) slides.hold(onPic || !!bubble);
+        }
+
+        
+        function pictureURL(item, w, h) {
+          var want = Math.max(w, h) * DPR, s = SIZES[SIZES.length - 1];
+          for (var i = 0; i < SIZES.length; i++) {
+            if (SIZES[i] >= want) { s = SIZES[i]; break; }
+          }
+          return item.url + '?width=' + s + '&height=' + s + '&fit=inside';
+        }
+
+        
+        
+        
+        function place(pic) {
+          var r = pic.getBoundingClientRect();
+          var ratio = pic.naturalWidth && pic.naturalHeight ? pic.naturalWidth / pic.naturalHeight : 1;
+          var w = BOX_W, h = Math.round(BOX_W / ratio);
+          if (h > BOX_H) { h = BOX_H; w = Math.round(BOX_H * ratio); }
+          var vw = window.innerWidth, vh = window.innerHeight;
+          var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+          var left = Math.max(EDGE, Math.min(cx - w / 2, vw - w - EDGE));
+          var top = r.top - GAP - h;
+          if (top < EDGE) top = Math.min(r.bottom + GAP, vh - h - EDGE);
+          return { left: left, top: top, w: w, h: h, ox: cx - left, oy: cy - top, from: Math.max(r.width, r.height) / Math.max(w, h) };
+        }
+
+        function name(item) {
+          var parts = item.url.split('/');
+          try { return decodeURIComponent(parts[parts.length - 1]); } catch (e) { return parts[parts.length - 1]; }
+        }
+
+        function open(pic) {
+          shut();
+          var item = pic._item, box = place(pic);
+          var el = doc.createElement('div');
+          el.className = 'strip-bubble hover-panel' + (item.video ? ' video' : '');
+          el.setAttribute('aria-hidden', 'true');
+          el.style.left = box.left + 'px';
+          el.style.top = box.top + 'px';
+          el.style.width = box.w + 'px';
+          el.style.height = box.h + 'px';
+          el.style.transformOrigin = box.ox + 'px ' + box.oy + 'px';
+          el.style.setProperty('--bubble-from', box.from.toFixed(3));
+          
+          var low = doc.createElement('img');
+          low.alt = '';
+          low.className = 'low';
+          low.src = pic.currentSrc || pic.src;
+          var img = doc.createElement('img');
+          img.alt = '';
+          img.decoding = 'async';
+          el.appendChild(low);
+          el.appendChild(img);
+          var b = bubble = { pic: pic, el: el, img: img, video: null };
+          thumbLoader.load(img, pictureURL(item, box.w, box.h), function (ok) {
+            if (ok) img.classList.add('ready');
+          }, true);
+          if (item.video) {
+            
+            
+            var v = b.video = doc.createElement('video');
+            v.muted = true;
+            v.defaultMuted = true;
+            v.autoplay = true;
+            v.loop = true;
+            v.playsInline = true;
+            v.disablePictureInPicture = true;
+            v.setAttribute('muted', '');
+            v.setAttribute('playsinline', '');
+            v.preload = 'auto';
+            v.addEventListener('playing', function () { v.classList.add('ready'); });
+            v.src = item.url;
+            el.appendChild(v);
+            var p = v.play();
+            if (p && p.catch) p.catch(function () { });
+          }
+          var cap = doc.createElement('span');
+          cap.className = 'strip-bubble-name';
+          cap.textContent = name(item);
+          el.appendChild(cap);
+          doc.body.appendChild(el);
+          sync();
+          
+          requestAnimationFrame(function () { if (bubble === b) hp.show(el, true); });
+        }
+
+        function shut() {
+          var b = bubble;
+          if (!b) return;
+          bubble = null;
+          hp.show(b.el, false);
+          thumbLoader.cancel(b.img);
+          if (b.video) {
+            b.video.pause();
+            b.video.removeAttribute('src');
+            b.video.load();
+          }
+          setTimeout(function () { b.el.remove(); }, 300);
+          sync();
+        }
+
+        
+        
+        doc.body.addEventListener('pointerover', function (e) {
+          var t = e.target;
+          var now = !!(t && t.closest && t.closest(PICS)) && hp.canHover(e);
+          if (now === onPic) return;
+          onPic = now;
+          sync();
+        });
+        
+        addEventListener('scroll', function () { if (bubble) ctl.close(); }, { passive: true });
+
+        var ctl = hp.attach(doc.body, PICS, {
+          nest: true,
+          move: true,
+          dwell: DWELL,
+          grace: 150,
+          when: function (pic) {
+            return !!pic._item && pic.classList.contains('ready') && !!pic.closest('.row');
+          },
+          open: open,
+          close: shut,
+        });
+
+        return {
+          
+          drop: function (row) {
+            if (bubble && row.contains(bubble.pic)) ctl.close();
+          },
+        };
       }
 
       

@@ -1,9 +1,11 @@
 // ===== Hover panels =====
 // A panel that opens when the pointer rests on something: the
 // breadcrumb's folders (crumb-panel.js) and a folder row's slideshow
-// over its strip (custom-index/folders.js). They share one dwell, one
-// pointer gate and one reveal, so they behave alike, and only one is
-// ever open: dwelling on a row closes a breadcrumb's panel.
+// over its strip and a strip's thumbnail bubbling out over the list
+// (custom-index/folders.js). They share one dwell, one pointer gate and
+// one reveal, so they behave alike, and only one is ever open (dwelling
+// on a row closes a breadcrumb's panel), but for a nested one, which
+// opens over the one its anchor is on.
 //
 //   var ctl = hoverPanel.attach(container, selector, owner)
 //
@@ -37,9 +39,18 @@
 //                      anchor and its panel before it closes, so a
 //                      diagonal move into a panel doesn't close it.
 //                      GRACE by default.
+//   dwell              How long, in ms, the pointer rests on an anchor
+//                      before its panel opens. DWELL by default.
+//   nest               True: its anchors lie on another owner's anchor
+//                      (a thumbnail in a row's strip). One opens over
+//                      that owner's open panel, which stays open
+//                      beneath it, and the pointer going back onto that
+//                      anchor closes the nested panel only. Nothing
+//                      nests in a nested panel.
 //
 // ctl.isOpen(anchor) says whether owner's panel is open (for anchor,
-// when given); ctl.close() closes it. hoverPanel.close() closes
+// when given), over another or beneath one; ctl.close() closes it, and
+// what's over it. hoverPanel.close() closes
 // whatever's open, and hoverPanel.show(panel, on) reveals or hides a
 // panel the shared way (.hover-panel in page-theme.css).
 //
@@ -62,12 +73,14 @@ var hoverPanel = (function () {
   // grace before the open panel closes. Apart, so the pointer resting on
   // a new anchor doesn't keep the panel it left open.
   var openTimer = 0, pending = null, closeTimer = 0;
-  // What's open: {owner, anchor, how, pointed}, pointed once the pointer
-  // has been on it.
+  // What's open: {owner, anchor, how, pointed, under}, pointed once the
+  // pointer has been on it, under the panel a nested one opened over.
   var active = null;
+  // Whether the grace closes what's beneath too: the pointer left both.
+  var closeDeep = false;
   var seen = window.IntersectionObserver ? new IntersectionObserver(function (entries) {
     entries.forEach(function (e) {
-      if (!e.isIntersecting && active && e.target === active.anchor) closeAll();
+      if (!e.isIntersecting && active && (e.target === active.anchor || (active.under && e.target === active.under.anchor))) closeAll();
     });
   }) : null;
 
@@ -86,36 +99,53 @@ var hoverPanel = (function () {
   function armOpen(hit, how) {
     stopOpening();
     pending = hit.anchor;
+    var d = hit.owner.dwell;
     openTimer = setTimeout(function () {
       openTimer = 0;
       pending = null;
       open(hit.owner, hit.anchor, how);
-    }, DWELL);
+    }, d === undefined ? DWELL : d);
   }
-  function armClose() {
+  // deep: close what's beneath the open panel too.
+  function armClose(deep) {
+    closeDeep = closeDeep || !!deep;
     if (closeTimer) return;
     var g = active.owner.grace;
-    closeTimer = setTimeout(function () { closeTimer = 0; close(); }, g === undefined ? GRACE : g);
+    closeTimer = setTimeout(function () {
+      closeTimer = 0;
+      var all = closeDeep;
+      close();
+      if (all) close();
+    }, g === undefined ? GRACE : g);
   }
 
-  // The anchor el is in, and its owner, or null.
+  // The innermost anchor el is in, and its owner, or null.
   function anchorOf(el) {
     if (!el || !el.closest) return null;
+    var hit = null;
     for (var i = 0; i < owners.length; i++) {
       var o = owners[i], a = el.closest(o.selector);
-      if (a && o.container.contains(a)) return { owner: o, anchor: a };
+      if (a && o.container.contains(a) && (!hit || hit.anchor.contains(a))) hit = { owner: o, anchor: a };
     }
-    return null;
+    return hit;
   }
   function panelOf(o) {
     return o.panel ? o.panel() : null;
   }
+  // Whether el is on what's open (rec) or in its panel.
+  function on(rec, el) {
+    if (!rec || !el) return false;
+    if (rec.anchor.contains(el)) return true;
+    var p = panelOf(rec.owner);
+    return !!(p && p.contains(el));
+  }
   // Whether el is on the open anchor or in its panel.
   function within(el) {
-    if (!active || !el) return false;
-    if (active.anchor.contains(el)) return true;
-    var p = panelOf(active.owner);
-    return !!(p && p.contains(el));
+    return on(active, el);
+  }
+  // Whether hit is a nested anchor on what's open, not open itself.
+  function nestsIn(hit) {
+    return !!(hit && hit.owner.nest && active && hit.anchor !== active.anchor && (on(active, hit.anchor) || on(active.under, hit.anchor)));
   }
   // Whether anchor of owner o may open now.
   function allowed(o, anchor) {
@@ -125,23 +155,37 @@ var hoverPanel = (function () {
   function open(o, anchor, how) {
     stopOpening();
     stopClosing();
-    var from = null;
-    if (active && active.owner !== o) close();
-    if (active) {
-      from = active.anchor;
-      if (seen) seen.unobserve(from);
-      from.classList.remove('hp-anchor');
+    // A nested anchor opens over the panel it's on, which stays open.
+    var under = null;
+    if (o.nest && active) {
+      if (active.owner !== o && !active.under && on(active, anchor)) under = active;
+      else if (active.under && on(active.under, anchor)) under = active.under;
     }
-    active = { owner: o, anchor: anchor, how: how, pointed: how === 'pointer' };
+    var from = null;
+    if (active && active !== under && active.owner !== o) {
+      close();
+      if (active !== under) close();
+    }
+    if (active && active !== under) {
+      from = active.anchor;
+      if (active.under !== under) closeAll();
+      else {
+        if (seen) seen.unobserve(from);
+        from.classList.remove('hp-anchor');
+      }
+    }
+    active = { owner: o, anchor: anchor, how: how, pointed: how === 'pointer', under: under };
     anchor.classList.add('hp-anchor');
     if (seen) seen.observe(anchor);
     o.open(anchor, how, from === anchor ? null : from);
   }
+  // Closes the open panel, leaving the one beneath it (if any) open.
   function close() {
     stopClosing();
+    closeDeep = false;
     if (!active) return;
     var a = active;
-    active = null;
+    active = a.under;
     if (seen) seen.unobserve(a.anchor);
     a.anchor.classList.remove('hp-anchor');
     a.owner.close(a.anchor);
@@ -149,20 +193,26 @@ var hoverPanel = (function () {
   // Closes what's open, and what was about to.
   function closeAll() {
     stopOpening();
-    close();
+    while (active) close();
   }
 
   // The pointer (how 'pointer') or focus ('focus') came to el. may says
   // whether it can open a panel; from is where focus came from.
   function arrive(el, how, may, from) {
-    if (within(el)) {
+    var hit = may ? anchorOf(el) : null;
+    if (hit && (how === 'focus' && !hit.owner.focus || !allowed(hit.owner, hit.anchor))) hit = null;
+    var nested = nestsIn(hit);
+    if (within(el) && !nested) {
       if (how === 'pointer') active.pointed = true;
       stopOpening();
       stopClosing();
       return;
     }
-    var hit = may ? anchorOf(el) : null;
-    if (hit && (how !== 'focus' || hit.owner.focus) && allowed(hit.owner, hit.anchor)) {
+    // Back on the anchor a nested panel opened over, off any nested
+    // anchor: the nested one closes, the one beneath stays.
+    var beneath = active && active.under && on(active.under, el);
+    if (beneath && !nested) hit = null;
+    if (hit) {
       if (active && active.owner === hit.owner && hit.owner.move) {
         open(hit.owner, hit.anchor, how);
         return;
@@ -172,11 +222,11 @@ var hoverPanel = (function () {
       stopOpening();
     }
     // Away from what's open.
-    if (!active) return;
+    if (!active || (nested && !active.under)) return;
     if (how === 'focus') {
-      if (active.how !== 'pointer' || within(from)) close();
+      if (active.how !== 'pointer' || within(from)) closeAll();
     } else if (active.pointed) {
-      armClose();
+      armClose(!beneath && !nested);
     }
   }
 
@@ -195,7 +245,7 @@ var hoverPanel = (function () {
     arrive(e.target, 'focus', focusVisible(e.target), e.relatedTarget);
   });
   document.addEventListener('pointerdown', function (e) {
-    if (active && !within(e.target)) closeAll();
+    if (active && !within(e.target) && !on(active.under, e.target)) closeAll();
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && active) {
@@ -228,10 +278,13 @@ var hoverPanel = (function () {
       owners.push(o);
       return {
         isOpen: function (anchor) {
-          return !!active && active.owner === o && (!anchor || active.anchor === anchor);
+          return [active, active && active.under].some(function (a) {
+            return !!a && a.owner === o && (!anchor || a.anchor === anchor);
+          });
         },
         close: function () {
           if (active && active.owner === o) close();
+          else if (active && active.under && active.under.owner === o) closeAll();
         },
       };
     },
