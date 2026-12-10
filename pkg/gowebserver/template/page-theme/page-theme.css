@@ -662,6 +662,19 @@
   }
 }
 
+/* ===== Footer ===== */
+/* Centered at the bottom: after the content, or, when the content is
+   shorter than the window, at the window's bottom. The footer's parent
+   is a flex column at least as tall as the window (each page's own
+   rules), and margin-top: auto takes up what is left of it. */
+.site-footer {
+  margin-top: auto;
+  padding: 16px max(var(--gutter), env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--ink-3);
+}
+
 @media (prefers-reduced-motion: reduce) {
 
   *,
