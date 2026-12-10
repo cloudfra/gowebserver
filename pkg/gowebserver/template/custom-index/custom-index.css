@@ -4486,6 +4486,49 @@ main {
   }
 }
 
+/* A double tap's skip, where the tap was: "« 10 s" back, "10 s »" on,
+   the total while the taps keep coming. It pops in and fades once they
+   stop; with reduced motion it only shows and goes. */
+.vd-skip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--vd-glass);
+  box-shadow: 0 0 0 1px var(--vd-line);
+  color: var(--vd-ink);
+  font-size: 0.875rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition: opacity 0.3s var(--ease-out);
+  pointer-events: none;
+}
+
+.vd-skip.on {
+  opacity: 1;
+  transition: none;
+  animation: vd-skip 0.24s var(--ease-out);
+}
+
+@keyframes vd-skip {
+  from {
+    transform: translate(-50%, -50%) scale(0.86);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vd-skip,
+  .vd-skip.on {
+    transition: none;
+    animation: none;
+  }
+}
+
 /* ---- A narrow video, or a touch screen ----
  * The row keeps play, the time, subtitles and full screen, and puts the
  * rest in More. Touch targets stay 44px. */
