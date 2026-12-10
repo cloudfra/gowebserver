@@ -1,5 +1,5 @@
 // ===== One item's menu: right-click, a sideways swipe, the menu key =====
-// A right-click on a row or a tile, a finger swiping a row sideways, or
+// A right-click on a row or a tile, a finger swiping one sideways, or
 // the menu key (or Shift+F10) on a focused one opens a small menu for
 // that item; its "Move to trash" asks in a sheet at the bottom of the
 // window, then trashes (trashItems, write.js). The listeners are on the
@@ -8,8 +8,8 @@
 // shake the item and say why, and the browser's own menu shows.
 
 // A swipe is a finger moving more than SWIPE_X px sideways and less
-// than SWIPE_Y px up or down (more is a scroll); the row slides
-// SWIPE_NUDGE px along and springs back. The menu keeps MENU_EDGE px
+// than SWIPE_Y px up or down (more is a scroll); the row or
+// tile slides SWIPE_NUDGE px along and springs back. The menu keeps MENU_EDGE px
 // from the window's edges.
 var SWIPE_X = 40, SWIPE_Y = 20, SWIPE_NUDGE = 24, MENU_EDGE = 8;
 // The menu pops (MENU_POP_MS) out of the pointer and goes quickly; the
@@ -255,11 +255,11 @@ function confirmTrash(name) {
   });
 }
 
-// Slides row dir (-1 left, 1 right) SWIPE_NUDGE px along and springs it
-// back, as the swipe that opens its menu.
-function nudge(row, dir) {
+// Slides el (a row or a tile) dir (-1 left, 1 right) SWIPE_NUDGE px
+// along and springs it back, as the swipe that opens its menu.
+function nudge(el, dir) {
   var px = dir * SWIPE_NUDGE;
-  playMotion(row, [
+  playMotion(el, [
     { transform: 'translateX(0)' },
     { transform: 'translateX(' + px + 'px)', offset: 0.35 },
     { transform: 'translateX(' + (-px / 6) + 'px)', offset: 0.7 },
@@ -297,7 +297,7 @@ function nudge(row, dir) {
 
   function onDown(e) {
     var el = e.pointerType === 'touch' && e.isPrimary !== false ? itemElement(e.target) : null;
-    swipe = el && el.classList.contains('row') ? { row: el, x: e.clientX, y: e.clientY } : null;
+    swipe = el ? { el: el, x: e.clientX, y: e.clientY } : null;
   }
 
   function onUp(e) {
@@ -306,9 +306,9 @@ function nudge(row, dir) {
     if (!s || e.pointerType !== 'touch') return;
     var dx = e.clientX - s.x, dy = e.clientY - s.y;
     if (Math.abs(dx) <= SWIPE_X || Math.abs(dy) >= SWIPE_Y) return;
-    if (!CFG.write.readOnly) nudge(s.row, dx < 0 ? -1 : 1);
-    var r = s.row.getBoundingClientRect();
-    itemGesture(s.row, r.right, r.top + r.height / 2);
+    if (!CFG.write.readOnly) nudge(s.el, dx < 0 ? -1 : 1);
+    var r = s.el.getBoundingClientRect();
+    itemGesture(s.el, r.right, r.top + r.height / 2);
   }
 
   [$('files-body'), $('media')].forEach(function (box) {

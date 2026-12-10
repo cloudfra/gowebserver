@@ -352,9 +352,10 @@
   --danger-ink: light-dark(#fff, #1a0607);
 }
 
-/* A finger swipes a row sideways for its menu; up and down still
- * scroll, and two fingers still zoom. */
-.files-body .row {
+/* A finger swipes a row or a tile sideways for its menu; up and down
+ * still scroll, and two fingers still zoom. */
+.files-body .row,
+.media .tile {
   touch-action: pan-y pinch-zoom;
 }
 

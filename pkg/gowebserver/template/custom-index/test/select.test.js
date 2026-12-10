@@ -248,6 +248,25 @@ test('swipe opens the menu', () => {
   assert.ok(anim, 'the row slides aside the way it was swiped, and back');
 });
 
+test('swipe on a tile opens its menu', () => {
+  const t = setup();
+  const tile = t.tileFor('p.jpg');
+  const swipe = (dx, dy) => {
+    tile.fire('pointerdown', { pointerType: 'touch', isPrimary: true, clientX: 80, clientY: 140 });
+    tile.fire('pointerup', { pointerType: 'touch', isPrimary: true, clientX: 80 + dx, clientY: 140 + dy });
+  };
+  swipe(30, 0);
+  assert.equal(t.menu(), null, '30 px is not a swipe');
+  swipe(60, 5);
+  const menu = t.menu();
+  assert.ok(menu, '60 px sideways is');
+  assert.equal(menu.style.left, '160px', 'at the tile\'s end');
+  assert.equal(menu.style.top, '145px');
+  assert.ok((tile.animations || []).some((a) => JSON.stringify(a.keyframes).includes('translateX(24px)')), 'the tile slides aside and back');
+  menu.querySelector('[role=menuitem]').click();
+  assert.equal(t.sheet().querySelector('.sheet-text').textContent, 'Move p.jpg to the trash?');
+});
+
 test('a mouse drag is not a swipe', () => {
   const t = setup();
   const row = t.rowOf('Trip #1');
@@ -314,10 +333,15 @@ test('hover panels close', () => {
 
 test('reduced motion', () => {
   const t = setup({ media: { [REDUCE]: true } });
-  const row = chooseTrash(t, 'Trip #1');
   const moves = (el) => (el.animations || []).filter((a) => JSON.stringify(a.keyframes).includes('transform'));
-  const menuEl = t.doc.querySelector('.item-menu');
-  assert.deepEqual(menuEl ? moves(menuEl) : [], []);
+  rightClick(t.rowOf('Trip #1'));
+  const menuEl = t.menu();
+  assert.ok(menuEl, 'the menu is open');
+  assert.deepEqual(moves(menuEl), [], 'the menu doesn\'t pop');
+  menuEl.querySelectorAll('*').forEach((el) => assert.deepEqual(moves(el), [], 'its items don\'t slide'));
+  menuEl.querySelector('[role=menuitem]').click();
+  assert.equal(t.doc.querySelector('.item-menu'), null, 'and it goes at once');
+  const row = t.rowOf('Trip #1');
   const sheet = t.sheet();
   assert.deepEqual(moves(sheet), [], 'the sheet appears in place');
   sheet.querySelectorAll('*').forEach((el) => assert.deepEqual(moves(el), [], 'no wiggle'));
