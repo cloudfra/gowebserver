@@ -16793,7 +16793,12 @@
 
       function detailsSend(batch) {
         detailsFlying++;
+        
+        
+        var settled = false;
         var done = function () {
+          if (settled) return;
+          settled = true;
           detailsFlying--;
           batch.forEach(function (n) { detailsOut.delete(n); });
         };

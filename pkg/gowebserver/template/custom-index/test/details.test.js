@@ -119,6 +119,8 @@ function batches(answer) {
   return { d, sent, events, pg };
 }
 
+// A reply as fetch resolves to it.
+const response = (a) => ({ ok: a.status === 200, status: a.status, json: () => Promise.resolve(a.body) });
 const ok = (names) => ({ status: 200, body: { results: names.map((n) => ({ name: n, size: 10 })) } });
 const flush = () => new Promise((r) => setImmediate(r));
 const names = (n, p) => Array.from({ length: n }, (_, i) => (p || 'f') + i);
@@ -142,7 +144,7 @@ test('detailsLine: size only before facts, absent fields left out, errors blank'
 
 test('detailsWanted: 450 names go as 200, 200, 50, two in flight at most', async () => {
   const waiting = [];
-  const { d, sent, pg } = batches((ns) => ({ pending: waiting, reply: ok(ns) }));
+  const { d, sent, events } = batches((ns) => ({ pending: waiting, reply: response(ok(ns)) }));
   d.detailsWanted(names(450));
   assert.deepEqual(sent.map((s) => s.names.length), [200, 200]);
   assert.equal(sent[0].url, './?details');
@@ -151,7 +153,19 @@ test('detailsWanted: 450 names go as 200, 200, 50, two in flight at most', async
   waiting.shift()();
   await flush();
   assert.deepEqual(sent.map((s) => s.names.length), [200, 200, 50]);
-  void pg;
+  assert.equal(events.length, 1, 'the held reply was read');
+  assert.equal(d.detailsCached('f0').size, 10);
+});
+
+test('detailsWanted: a throw after a batch is done counts it once', async () => {
+  const waiting = [];
+  const { d, sent, pg } = batches((ns) => ({ pending: waiting, reply: response(ok(ns)) }));
+  pg.document.addEventListener('gows-details', () => { throw new Error('a listener fails'); });
+  d.detailsWanted(names(650));
+  assert.deepEqual(sent.map((s) => s.names.length), [200, 200]);
+  waiting.shift()();
+  await flush();
+  assert.deepEqual(sent.map((s) => s.names.length), [200, 200, 200], 'still two in flight at most');
 });
 
 test('detailsWanted: asked twice, sent once; cached, not sent; event on arrival', async () => {

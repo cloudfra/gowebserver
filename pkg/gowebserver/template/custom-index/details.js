@@ -189,7 +189,12 @@ function detailsPump() {
 
 function detailsSend(batch) {
   detailsFlying++;
+  // Once only: a throw after it (a listener of the event) mustn't count
+  // the batch done twice.
+  var settled = false;
   var done = function () {
+    if (settled) return;
+    settled = true;
     detailsFlying--;
     batch.forEach(function (n) { detailsOut.delete(n); });
   };
