@@ -89,6 +89,11 @@ func TestPopulatedConfig(t *testing.T) {
 			CachePath: "/var/cache/gowebserver/thumbnails.db",
 		},
 		Debug: Debug{Endpoint: "/debugging", Shutdown: true, Diagnostics: "/var/log/gowebserver-diagnostics.log"},
+		Write: Write{
+			Enabled:        true,
+			AllowedOrigins: []string{"https://files.example.com"},
+			Delete:         WriteDelete{Enabled: true},
+		},
 	}
 
 	if diff := cmp.Diff(populatedConfigYaml, conf.String(), gowsTesting.IgnoreCarriageReturns()); diff != "" {
@@ -215,6 +220,11 @@ func TestPopulatedYamlConfig(t *testing.T) {
 			CachePath: "/var/cache/gowebserver/thumbnails.db",
 		},
 		Debug: Debug{Endpoint: "/debugging", Shutdown: true, Diagnostics: "/var/log/gowebserver-diagnostics.log"},
+		Write: Write{
+			Enabled:        true,
+			AllowedOrigins: []string{"https://files.example.com"},
+			Delete:         WriteDelete{Enabled: true},
+		},
 	}
 
 	if diff := cmp.Diff(want, got, gowsTesting.IgnoreCarriageReturns()); diff != "" {
@@ -321,5 +331,85 @@ func TestMovedSettings(t *testing.T) {
 		if err := loadWithConfigFile(filename, &Config{}); err != nil {
 			t.Errorf("loading %q: %v", ok, err)
 		}
+	}
+}
+
+func TestWriteConfigDefaultsOff(t *testing.T) {
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(Write{}, got.Write); diff != "" {
+		t.Errorf("default Write mismatch (-want +got):\n%s", diff)
+	}
+	if got.Write.DeleteOn() {
+		t.Error("DeleteOn() = true by default")
+	}
+}
+
+func writeConfigFromYAML(t *testing.T, contents string) *Config {
+	t.Helper()
+	filename := filepath.Join(t.TempDir(), "config.yaml")
+	gowsTesting.MustFile(t, filename, []byte(contents))
+	got := &Config{}
+	if err := loadWithConfigFile(filename, got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestWriteConfigYAML(t *testing.T) {
+	got := writeConfigFromYAML(t, `
+write:
+  enabled: true
+  allowedOrigins: [https://a.example]
+  delete:
+    enabled: true
+`)
+	want := Write{
+		Enabled:        true,
+		AllowedOrigins: []string{"https://a.example"},
+		Delete:         WriteDelete{Enabled: true},
+	}
+	if diff := cmp.Diff(want, got.Write); diff != "" {
+		t.Errorf("Write mismatch (-want +got):\n%s", diff)
+	}
+	if !got.Write.DeleteOn() {
+		t.Error("DeleteOn() = false, want true")
+	}
+}
+
+func TestWriteDeleteNeedsMaster(t *testing.T) {
+	got := writeConfigFromYAML(t, `
+write:
+  enabled: false
+  delete:
+    enabled: true
+`)
+	if got.Write.DeleteOn() {
+		t.Error("DeleteOn() = true with write.enabled false")
+	}
+}
+
+func TestWriteConfigString(t *testing.T) {
+	s := (&Config{}).String()
+	for _, want := range []string{"write:", "delete:", "allowedOrigins:"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("String() lacks %q:\n%s", want, s)
+		}
+	}
+}
+
+func TestWriteAllowedOriginsFlag(t *testing.T) {
+	old := *writeAllowedOriginsFlag
+	t.Cleanup(func() { *writeAllowedOriginsFlag = old })
+	*writeAllowedOriginsFlag = "https://a.example,, https://b.example ,"
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"https://a.example", "https://b.example"}
+	if diff := cmp.Diff(want, got.Write.AllowedOrigins); diff != "" {
+		t.Errorf("AllowedOrigins mismatch (-want +got):\n%s", diff)
 	}
 }

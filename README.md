@@ -100,6 +100,26 @@ debug:
 
 They used to be `monitoring.debugEndpoint` (`-monitoring.debugendpoint`) and a top-level `debug: true` (`-debug`). A configuration file that still uses those stops the server at startup with an error saying where each one is now.
 
+## Writing
+
+Changing the served folders is off by default. Each operation has its own switch, and `write.enabled` is the master switch for all of them:
+
+```yaml
+write:
+  enabled: false              # master switch (-write.enabled)
+  allowedOrigins: []          # other origins that may make write requests, e.g. https://files.example.com (-write.allowedorigins, comma-separated)
+  delete:
+    enabled: false            # move files and folders to the trash (-write.delete.enabled)
+```
+
+| Flag | YAML | Meaning |
+| --- | --- | --- |
+| `-write.enabled` | `write.enabled` | Master switch; nothing below works without it. |
+| `-write.allowedorigins` | `write.allowedOrigins` | Comma-separated origins (`scheme://host[:port]`) besides the server's own that may make write requests. Empty items are dropped. |
+| `-write.delete.enabled` | `write.delete.enabled` | Allow moving files and folders to the trash. Needs `-write.enabled`. |
+
+Writes have no login. Anyone who can reach the server can make them, so turn them on only behind a proxy that controls access.
+
 ## Diagnostics
 
 To find out where browsing is slow or goes wrong, `-debug.diagnostics=FILE` (`diagnostics: FILE` under `debug:` in the configuration file) has the server and the file browser write what happened to `FILE`, one event a line, as plain text you can read before passing it on. It's off by default.
