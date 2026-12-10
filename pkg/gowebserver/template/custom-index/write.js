@@ -248,7 +248,7 @@ var READ_ONLY_WORDS = {
   archive: 'Read-only: this folder is inside an archive',
   git: 'Read-only: this folder is inside a git repository',
   proxy: 'Read-only: this folder is a proxied site',
-  unsupported: "Read-only: this folder's path can't be used for deleting"
+  unsupported: "Read-only: deleting isn't available for this folder"
 };
 
 // The words for a request the server refused as a whole (err, from

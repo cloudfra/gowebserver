@@ -176,7 +176,7 @@ test('the refusals each have their words', async () => {
   const cases = [
     [{ status: 403, body: { error: 'read-only', reason: 'git' } }, 'Read-only: this folder is inside a git repository'],
     [{ status: 403, body: { error: 'read-only', reason: 'proxy' } }, 'Read-only: this folder is a proxied site'],
-    [{ status: 403, body: { error: 'read-only', reason: 'unsupported' } }, "Read-only: this folder's path can't be used for deleting"],
+    [{ status: 403, body: { error: 'read-only', reason: 'unsupported' } }, "Read-only: deleting isn't available for this folder"],
     [{ status: 403, body: { error: 'disabled' } }, 'Deleting is turned off on this server'],
     [new Error('offline'), "Couldn't reach the server"],
   ];

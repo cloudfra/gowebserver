@@ -118,9 +118,9 @@ write:
 | `-write.allowedorigins` | `write.allowedOrigins` | Comma-separated origins (`scheme://host[:port]`) besides the server's own that may make write requests. Empty items are dropped. |
 | `-write.delete.enabled` | `write.delete.enabled` | Allow moving files and folders to the trash. Needs `-write.enabled`.                                                             |
 
-With delete on, the file browser's item menu (right-click a row or a photo, swipe it sideways on a touch screen, or press the menu key) has "Move to trash", which asks first. Nothing is deleted for good: the item goes to the operating system's trash (the freedesktop trash on Linux), from which it can be put back. A video's subtitles, chapters and other files beside it go with it.
+With delete on, the file browser's item menu (right-click a row or a photo, swipe it sideways on a touch screen, or press the menu key) has "Move to trash", which asks first. Nothing is deleted for good: the item goes to the operating system's trash (the freedesktop trash on Linux), from which it can be put back. Deleting isn't available on Windows yet: the Recycle Bin deletes for good a file it can't take (one too big for it, or on a drive with the bin turned off), so on Windows every folder is read-only. A video's subtitles, chapters and other files beside it go with it.
 
-Some folders can't be written, and the file browser says why when you try: folders inside an archive (`x.zip.d/`), git repositories, proxied sites, and served folders whose path has a `#` or `?`.
+Some folders can't be written, and the file browser says why when you try: folders inside an archive (`x.zip.d/`), git repositories, proxied sites, served folders whose path has a `#` or `?`, and every folder on Windows.
 
 Writes have no login. Anyone who can reach the server can make them, so turn them on only behind a proxy that controls access.
 
