@@ -19,7 +19,7 @@ opt-in writes to the file browser:
   folder named from them.
 - **Upload:** drop files onto the page to add them to the folder,
   optionally held for a while before they're committed, so an upload
-  can still be cancelled after it has arrived.
+  can still be canceled after it has arrived.
 
 Multi-select mode, entered by a long press, shows a compact line of
 details under each item (size, frame size, length, bitrate), so
@@ -72,7 +72,7 @@ write request is checked for same origin (as `upload.go`'s
   folder is only ever removed through a ufs filesystem opened in trash
   mode, never with `os.Remove`/`os.RemoveAll` or a filesystem without
   it. The only files the server may delete outright are its own staging
-  files for a cancelled upload.
+  files for a canceled upload.
 - **Anything is overwritten.** Rename, new folder, upload and trash
   never replace an existing file. Collisions get a suffix.
 - **Writes leak when off.** With `write.enabled: false`, or the specific
@@ -165,12 +165,12 @@ write:
     enabled: false        # move to trash
   upload:
     enabled: false
-    delay: 0s             # hold an upload this long before committing it; 0 commits at once
+    delay: 0s             # wait before committing an upload; 0: at once
     maxBytes: 0           # largest single file; 0 is no limit
   rename:
     enabled: false
     zone: ""              # time zone for dates stored as UTC only; empty: the server's
-    rules:                # first rule whose file matches wins; a file no rule matches isn't renamed
+    rules:                # first match wins; unmatched files aren't renamed
       - file: images
         pattern: "YYYY-MM-DD $original"
       - file: [".xlsx", ".xls"]
@@ -182,7 +182,7 @@ write:
 | Flag | Go field |
 | --- | --- |
 | `-write.enabled` | `Config.Write.Enabled bool` |
-| `-write.allowedorigins` (comma-separated) | `Config.Write.AllowedOrigins []string` |
+| `-write.allowedorigins` (a,b) | `Config.Write.AllowedOrigins []string` |
 | `-write.delete.enabled` | `Config.Write.Delete.Enabled bool` |
 | `-write.upload.enabled` | `Config.Write.Upload.Enabled bool` |
 | `-write.upload.delay` | `Config.Write.Upload.Delay time.Duration` |
@@ -327,8 +327,9 @@ Multipart, one or more files (field `file`). Each file:
 
 - Name sanitized (base name only, no control characters or reserved
   Windows names, trimmed); larger than `maxBytes` refused with `too-big`.
-- Written to `TOP/.gowebserver/staging/ID/NAME`, `TOP` being the highest directory inside the serve root on the
-  **target folder's device**, so committing is always a rename, with a small `ID.json` manifest:
+- Written to `TOP/.gowebserver/staging/ID/NAME`, `TOP` being the highest
+  directory inside the serve root on the **target folder's device**, so
+  committing is always a rename, with a small `ID.json` manifest:
   target folder, name, size, `commitAt`.
 - With `delay` 0, committed at once. Otherwise the server commits it at
   `commitAt` (a timer, and on startup for any manifest whose time has
@@ -337,7 +338,7 @@ Multipart, one or more files (field `file`). Each file:
   (below). The answer per file: `{"id", "name", "ok", "commitAt"}`.
 - `GET FOLDER/?upload&ids=ID,ID` answers each upload's state:
   `staged` (with `commitAt`), `committed` (with the final name and its
-  `entry`), `cancelled` or `failed`. The page polls it, every couple of
+  `entry`), `canceled` or `failed`. The page polls it, every couple of
   seconds while it has uploads waiting, to learn of commits.
 - `cancelUpload` with `ids` before `commitAt` removes the staging files
   (the one place the server deletes: its own staging, never a user's
@@ -379,12 +380,12 @@ files apart (see Collisions). There is no time token.
 
 | In a pattern | Value | Example |
 | --- | --- | --- |
-| `YYYY`, `MM`, `DD` | the year, month, day the file was taken (below) | `2024`, `05`, `01` |
-| `$original` | the file's current name without its extension, as it was before any earlier rename by the same pattern (below) | `IMG_0001` |
+| `YYYY` `MM` `DD` | year, month, day taken (below) | `2024` `05` `01` |
+| `$original` | the name before this pattern renamed it, no ext. | `IMG_0001` |
 | `$res` | frame name: `4K`, `1080p`... (see [Details line](#the-details-line)), else `WxH` | `1080p` |
 | `$camera` | EXIF `Model` (or `Make Model`) | `iPhone 15 Pro` |
 | `$duration` | length as `1h02m03s` | `3m12s` |
-| `$artist` `$album` `$title` `$track` | audio tags, `$track` two digits | `Artist`, `07` |
+| `$artist` `$album` `$title` `$track` | audio tags, track 2 digits | `07` |
 
 - Date tokens are the uppercase runs `YYYY`, `MM`, `DD` only (so
   `Summer` is literal text); `\\` before a character makes it literal.
@@ -492,7 +493,8 @@ condition, so a read-only page carries no write code.
 `window.GOWS.write`, only when writes are on:
 
 ```js
-{ ops: {delete: true, rename: ["images", ".xlsx", ".xls"], mkdir: true, upload: true},
+{ ops: {delete: true, rename: ["images", ".xlsx", ".xls"], mkdir: true,
+        upload: true},
   uploadDelay: 30, readOnly: false | "archive" | "git" | "proxy" }
 ```
 
@@ -504,10 +506,10 @@ are on but this folder isn't writable.
 
 | Gesture | Where | Does |
 | --- | --- | --- |
-| Long press (500 ms, moving < 10 px) | list row or grid tile | enters multi-select with that item selected |
-| Right-click (`contextmenu`) | list row or grid tile | opens the single-item menu |
-| Horizontal swipe (> 40 px, mostly sideways) | list row or grid tile, touch | opens the single-item menu |
-| Context-menu key or Shift+F10 | focused row or tile | opens the single-item menu |
+| Long press (500 ms, < 10 px) | row or tile | multi-select, item selected |
+| Right-click (`contextmenu`) | row or tile | the single-item menu |
+| Sideways swipe (> 40 px) | row or tile, touch | the single-item menu |
+| Context-menu key, Shift+F10 | focused row or tile | the single-item menu |
 | "Select" button | toolbar | enters multi-select |
 | Escape | anywhere in the mode | closes the menu, else leaves the mode |
 
@@ -623,10 +625,10 @@ same PR:
   `write.upload`.
 - **The metrics keep their names** (`upload_request_duration_seconds`
   with `result`, `uploaded_bytes_total`, `uploaded_files_total`),
-  now counted by the new upload, with a `cancelled` result added; so
+  now counted by the new upload, with a `canceled` result added; so
   `GowebserverUploadFailures`, its `promtool` test, the Grafana panels
   and `install/prometheus/README.md` keep working, and are updated only
-  for `cancelled`. The `upload` handler label stays.
+  for `canceled`. The `upload` handler label stays.
 - The same-origin check (`isSameOrigin`) moves into the write checks.
 
 ## Server pieces
@@ -634,13 +636,14 @@ same PR:
 | File | What |
 | --- | --- |
 | `config.go` | `Write` block, flags, validation, `String()` |
-| `write.go` | writability (through ufs), request checks, `?write` dispatch, per-item results, entries |
+| `write.go` | writability, request checks, `?write`, per-item results |
 | `write_details.go` | `?details` |
 | `write_upload.go` | `?upload`, staging, timers, startup recovery |
-| `trash.go` | delete: ufs `Remove` on each item and its sidecars, errors to codes |
-| `rename.go` | rules, patterns, `$original` matching, metadata, collisions, sidecars |
+| `trash.go` | delete: ufs `Remove` on items and sidecars, error codes |
+| `rename.go` | rules, patterns, `$original`, collisions, sidecars |
 | `mkdir.go` | name heuristic, create and move |
-| `customindex.go`, `httpserver.go` | `GOWS.write` in the page; hide trash folders; open local mounts with ufs's trash parameter |
+| `customindex.go` | `GOWS.write` in the page; hide trash folders |
+| `httpserver.go` | open local mounts in ufs trash mode when delete is on |
 | `upload.go`, `template/upload/` | removed with the upload piece |
 | `request_metrics.go` | handler labels `write`, `upload`, `details` |
 
@@ -675,7 +678,9 @@ same PR:
   and the item stays; and **no user file is ever removed** otherwise:
   with delete off, mounts open without the trash parameter and `?write`
   refuses delete.
-- **Rename:** each rule match (kind, extension list, first wins), each `$` name and date token, `$original` re-rendered, fallbacks, sanitizing, determinism,
+- **Rename:** each rule match (kind, extension list, first wins), each
+  `$` name and date token, `$original` re-rendered, fallbacks,
+  sanitizing, determinism,
   idempotence on re-run, batch collisions, case-only, sidecars, RAW+JPEG
   pairs, partial failure (a locked file midway). Test files from
   `MustMediaFile()` and the synthetic fixtures.
