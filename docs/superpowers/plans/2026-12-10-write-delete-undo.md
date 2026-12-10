@@ -381,6 +381,14 @@ Behavior (spec, Running an operation):
   tombstone with its `remaining`, without the fall.
 - **Ctrl/Cmd+Z** (not while typing in an input) undoes the tombstone
   with the latest deadline still undoable.
+- **Shake to undo** (iPad, phones): `undoLatest()` on a shake: two
+  `devicemotion` samples whose `acceleration` (gravity left out; fall
+  back to `accelerationIncludingGravity` minus 9.81 when it's null)
+  exceeds `SHAKE_G = 2.5 * 9.81` m/s² within `SHAKE_WINDOW_MS = 800`,
+  then ignored for 1 s. The listener is attached only while a tombstone
+  is up. When `DeviceMotionEvent.requestPermission` exists, call it once,
+  synchronously inside the first Trash tap's handler (iOS needs the
+  gesture); `denied` or a throw: no listener, nothing else changes.
 - **Reduced motion:** the fall, flight back, ring and crumble become
   fades; the ring shows the seconds left as text instead.
 
@@ -400,6 +408,10 @@ Behavior (spec, Running an operation):
   - `one status request for tombstones due together`.
   - `a reloaded page draws GOWS.write.pending as tombstones`.
   - `Ctrl+Z undoes the latest; not while typing in the filter`.
+  - `a shake undoes the latest; one jolt doesn't; no listener without
+    a tombstone`.
+  - `motion permission is asked once, in the first Trash tap; denied:
+    no shake listener, Undo still works`.
   - `names needing escaping show as text` (`<b>x</b>.txt`, `Trip #1`).
   - `undo 0: no tombstone, the gap closes`.
   - `reduced motion: no transform animations run`.

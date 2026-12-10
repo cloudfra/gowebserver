@@ -592,6 +592,7 @@ PR #533 review:
 | Swipe left (> 40 px) | touch, media | the item's details, in line |
 | Context-menu key, Shift+F10 | keyboard | the item's menu, at the item |
 | Ctrl/Cmd+Z | keyboard | undo the latest queued delete |
+| Shake | iPad, phone | undo the latest queued delete |
 | "Select" button | toolbar | multi-select (for keyboards) |
 | Escape | anywhere | close a menu or open item, else leave the mode |
 
@@ -616,6 +617,13 @@ PR #533 review:
   `?info` (asked when the swipe starts, cached). Any other item
   rubber-bands a few pixels and springs back: there's nothing to show.
   With writes off, swipes do nothing (the page carries no write code).
+- **Shake to undo** (review: "Undo on iPad can be done by shake as
+  well"): shaking the device while a delete is in its window undoes the
+  latest one, as Ctrl/Cmd+Z does. The page listens to `devicemotion`
+  only while a tombstone is up. Where the browser asks permission for
+  motion (iPad and iPhone Safari), the page asks on the first Trash tap,
+  which is the gesture the permission needs; refused, shaking does
+  nothing and Undo still works.
 - **Read-only folder** (issue comment: micro feedback): the long press,
   right-click or swipe right plays a short shake on the item and a
   toast at the bottom (swipe left still shows details): "Read-only:
@@ -883,7 +891,9 @@ every one.
   window 1 s early.
 - The queue is the folder's, not the visitor's: every page showing the
   folder sees a queued delete's tombstone and can undo it.
-- Ctrl/Cmd+Z undoes the latest delete; "Undo all" for a batch.
+- Ctrl/Cmd+Z or a shake undoes the latest delete; "Undo all" for a
+  batch. A shake is about 2.5 g of motion (gravity left out) twice
+  within 800 ms; motion permission is asked on the first Trash tap.
 - Swipe left uses the item's `?info`, so it needs no new endpoint; like
   every gesture here it exists only with writes on.
 - Rename and new folder keep their preview sheets: they show what will
