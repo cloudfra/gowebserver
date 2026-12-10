@@ -466,6 +466,9 @@ func (c *customIndexHandler) serveListing(w http.ResponseWriter, r *http.Request
 		ApplicationBuildstamp: internal.Buildstamp(),
 	}
 	if c.ws != nil {
+		// The page's undo windows are counted from its load: a copy from
+		// the cache (back, forward) would offer an Undo too late.
+		w.Header().Set("Cache-Control", "no-store")
 		params.Write = &pageWrite{
 			Ops:      pageWriteOps{Delete: c.ws.cfg.DeleteOn()},
 			Undo:     c.ws.cfg.Delete.Undo.Milliseconds(),

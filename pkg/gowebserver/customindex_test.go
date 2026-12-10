@@ -387,6 +387,13 @@ func verifyCustomIndex(tb testing.TB, hc *http.Client, u string, substrs []strin
 
 func writeListing(t *testing.T, dir, url string, ws *writeSetup) string {
 	t.Helper()
+	return writeListingResponse(t, dir, url, ws).Body.String()
+}
+
+// writeListingResponse is the response to GET url of dir's file browser,
+// with the write setup ws.
+func writeListingResponse(t *testing.T, dir, url string, ws *writeSetup) *httptest.ResponseRecorder {
+	t.Helper()
 	nFS, err := ufs.New(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
@@ -398,7 +405,20 @@ func writeListing(t *testing.T, dir, url string, ws *writeSetup) string {
 	}
 	rec := httptest.NewRecorder()
 	ci.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
-	return rec.Body.String()
+	return rec
+}
+
+// With writes on, a listing is never kept: one shown again from the
+// cache (back, forward) would offer its Undo late. Off, it's as it was.
+func TestListingWriteNoStore(t *testing.T) {
+	off := writeListingResponse(t, t.TempDir(), "/", nil)
+	require.Equal(t, http.StatusOK, off.Code)
+	assert.Empty(t, off.Header().Values("Cache-Control"))
+
+	ws := &writeSetup{cfg: Write{Enabled: true, Delete: WriteDelete{Enabled: true}}, mounts: map[string]string{"": ""}}
+	on := writeListingResponse(t, t.TempDir(), "/", ws)
+	require.Equal(t, http.StatusOK, on.Code)
+	assert.Equal(t, "no-store", on.Header().Get("Cache-Control"))
 }
 
 func TestListingWriteOff(t *testing.T) {

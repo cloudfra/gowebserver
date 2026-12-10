@@ -302,7 +302,8 @@ func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http
 		if !h.ws.cfg.DeleteOn() {
 			return &writeRefusal{status: http.StatusForbidden, code: "disabled"}
 		}
-		if len(req.IDs) > maxWritePaths {
+		// An undo of nothing is refused, as a status of nothing is.
+		if len(req.IDs) == 0 || len(req.IDs) > maxWritePaths {
 			return &writeRefusal{status: http.StatusBadRequest, code: "invalid"}
 		}
 		// An undo touches no filesystem: its ids may be of any folder

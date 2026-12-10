@@ -157,6 +157,12 @@ func TestWriteStatusChecks(t *testing.T) {
 
 	a = postWrite(t, http.MethodGet, ts.URL+"/?write", "", "", nil)
 	assert.Equal(t, http.StatusBadRequest, a.status, "no ids")
+	// Nor is an undo of nothing (it would count as one that worked).
+	for _, body := range []string{`{"op":"undo"}`, `{"op":"undo","ids":[]}`} {
+		a = postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", body, nil)
+		assert.Equal(t, http.StatusBadRequest, a.status, body)
+		assert.Equal(t, map[string]string{"error": "invalid"}, writeError(t, a), body)
+	}
 
 	assert.Equal(t, []pendingStatus{{ID: "nope", State: "unknown"}}, writeStatus(t, ts, "/", "nope"))
 	assert.Equal(t, []pendingStatus{{ID: "nope", State: "unknown"}}, undoWrite(t, ts, "/", "nope"))

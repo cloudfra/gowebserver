@@ -15,7 +15,9 @@
 package gowebserver
 
 import (
+	"bytes"
 	"fmt"
+	"log/slog"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -283,7 +285,8 @@ func TestQueueClose(t *testing.T) {
 	assert.Equal(t, "committed", q.Status(a.ID).State)
 	assert.Equal(t, "committed", q.Status(b.ID).State)
 
-	// The timers no longer commit a second time.
+	// The timers no longer commit a second time. Advance also fires the
+	// forget timers (writeQueueKeep) of a and b: their states are gone.
 	clock.Advance(2 * time.Hour)
 	assert.Equal(t, int32(2), n.Load())
 
@@ -456,4 +459,111 @@ func TestQueueRealClock(t *testing.T) {
 	<-done
 	q.Close()
 	assert.Equal(t, "committed", q.Status(st.ID).State)
+}
+
+// shortWait sets *v, one of the queue's waits, to d for the test.
+func shortWait(t *testing.T, v *time.Duration, d time.Duration) {
+	t.Helper()
+	old := *v
+	*v = d
+	t.Cleanup(func() { *v = old })
+}
+
+// blocking is a commit that says when it starts and returns once
+// released (at the end of the test at the latest).
+func blocking(t *testing.T) (commit func() writeResult, started chan struct{}, release func()) {
+	t.Helper()
+	started, released := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	release = func() { once.Do(func() { close(released) }) }
+	t.Cleanup(release)
+	return func() writeResult {
+		close(started)
+		<-released
+		return writeResult{OK: true}
+	}, started, release
+}
+
+// An Undo of a commit that hangs answers pending, with no time left,
+// once writeQueueUndoWait is over.
+func TestQueueUndoWaitsAtMost(t *testing.T) {
+	shortWait(t, &writeQueueUndoWait, 20*time.Millisecond)
+	clock := newFakeClock()
+	q := newWriteQueue(clock)
+	commit, started, release := blocking(t)
+
+	st := q.Enqueue("", "a", "x", 15*time.Second, commit)
+	go clock.Advance(15 * time.Second)
+	<-started
+
+	undone := make(chan pendingStatus)
+	go func() { undone <- q.Undo(st.ID) }()
+	select {
+	case got := <-undone:
+		assert.Equal(t, pendingStatus{ID: st.ID, Name: "x", State: "pending"}, got)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Undo blocked on a commit that hangs")
+	}
+	assert.Equal(t, pendingStatus{ID: st.ID, Name: "x", State: "pending"}, q.Status(st.ID))
+
+	release()
+	assert.Eventually(t, func() bool { return q.Status(st.ID).State == "committed" }, 5*time.Second, time.Millisecond)
+}
+
+// Close commits what's pending before its time: while that runs, it has
+// no time left to undo.
+func TestQueueCloseRunningHasNoTimeLeft(t *testing.T) {
+	shortWait(t, &writeQueueCloseWait, 20*time.Millisecond)
+	q := newWriteQueue(newFakeClock())
+	commit, started, release := blocking(t)
+
+	st := q.Enqueue("", "a", "x", time.Hour, commit)
+	closed := make(chan struct{})
+	go func() {
+		q.Close()
+		close(closed)
+	}()
+	<-started
+	assert.Equal(t, pendingStatus{ID: st.ID, Name: "x", State: "pending"}, q.Status(st.ID))
+	release()
+	<-closed
+}
+
+// Close waits for a commit that hangs at most writeQueueCloseWait, then
+// says so in the log, naming nothing.
+func TestQueueCloseWaitsAtMost(t *testing.T) {
+	shortWait(t, &writeQueueCloseWait, 20*time.Millisecond)
+	var logged bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	clock := newFakeClock()
+	q := newWriteQueue(clock)
+	hung, started, release := blocking(t)
+	running := q.Enqueue("", "a", "secret-running", 15*time.Second, hung)
+	go clock.Advance(15 * time.Second)
+	<-started
+	quick, n := counted(writeResult{OK: true})
+	other := q.Enqueue("", "a", "secret-other", time.Hour, quick)
+
+	closed := make(chan struct{})
+	go func() {
+		q.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close blocked on a commit that hangs")
+	}
+	assert.Equal(t, int32(1), n.Load())
+	assert.Equal(t, "committed", q.Status(other.ID).State)
+	assert.Equal(t, "pending", q.Status(running.ID).State)
+	text := logged.String()
+	assert.Contains(t, text, "count=1")
+	assert.NotContains(t, text, "secret")
+
+	release()
+	assert.Eventually(t, func() bool { return q.Status(running.ID).State == "committed" }, 5*time.Second, time.Millisecond)
 }

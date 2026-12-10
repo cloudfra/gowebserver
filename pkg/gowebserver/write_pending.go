@@ -27,6 +27,17 @@ import (
 // Status, after which it answers unknown.
 const writeQueueKeep = 10 * time.Minute
 
+// How long the queue waits on a commit that is running, which can hang
+// (a stuck network mount). Variables, so that a test can shorten them.
+var (
+	// writeQueueCloseWait is the most Close waits for the commits to
+	// finish; the server then stops without them.
+	writeQueueCloseWait = 30 * time.Second
+	// writeQueueUndoWait is the most Undo waits for a running commit;
+	// it then answers pending, with no time left to undo it.
+	writeQueueUndoWait = 5 * time.Second
+)
+
 // The states of a queued item, as the page is told them.
 const (
 	pendingStatePending   = "pending"
@@ -122,7 +133,9 @@ func newPendingID() string {
 
 // Enqueue queues commit to run after d. scope is the writeSetup the
 // item belongs to (one per handler); a pending item with the same scope,
-// dir and name is returned instead of queuing a second.
+// dir and name is returned instead of queuing a second. scope is a map
+// key and compared with ==, so it must be comparable (a pointer, a
+// string): any other type panics.
 func (q *writeQueue) Enqueue(scope any, dir, name string,
 	d time.Duration, commit func() writeResult,
 ) pendingStatus {
@@ -217,7 +230,8 @@ func (q *writeQueue) finishLocked(it *pendingItem, state string,
 }
 
 // Undo cancels a pending item. An item whose commit is running answers
-// the commit's outcome once it's done; a finished one, its outcome.
+// the commit's outcome once it's done, or pending (with no time left)
+// when it isn't within writeQueueUndoWait; a finished one, its outcome.
 func (q *writeQueue) Undo(id string) pendingStatus {
 	q.mu.Lock()
 	it, ok := q.items[id]
@@ -234,9 +248,17 @@ func (q *writeQueue) Undo(id string) pendingStatus {
 		q.mu.Unlock()
 		return st
 	}
+	st := q.statusLocked(it)
 	q.mu.Unlock()
-	<-it.done
-	return q.Status(id)
+	wait := time.NewTimer(writeQueueUndoWait)
+	defer wait.Stop()
+	select {
+	case <-it.done:
+		return q.Status(id)
+	case <-wait.C:
+		// The commit hangs: the page keeps asking.
+		return st
+	}
 }
 
 // InScope reports whether id is an item (pending or finished) queued
@@ -264,7 +286,9 @@ func (q *writeQueue) statusLocked(it *pendingItem) pendingStatus {
 	st := pendingStatus{ID: it.id, Name: it.key.name, State: it.state}
 	switch it.state {
 	case pendingStatePending:
-		if left := it.due.Sub(q.clock.Now()); left > 0 {
+		// A running commit (Close runs them before their time) can no
+		// longer be undone.
+		if left := it.due.Sub(q.clock.Now()); left > 0 && !it.running {
 			st.Remaining = left.Milliseconds()
 		}
 	case pendingStateFailed:
@@ -299,8 +323,8 @@ func (q *writeQueue) Pending(scope any, dir string) []pendingStatus {
 	return out
 }
 
-// Close commits all pending now and waits for them; a later Enqueue is
-// refused (pendingStateStopping).
+// Close commits all pending now and waits for them, at most
+// writeQueueCloseWait; a later Enqueue is refused (pendingStateStopping).
 func (q *writeQueue) Close() {
 	q.mu.Lock()
 	q.closed = true
@@ -316,17 +340,26 @@ func (q *writeQueue) Close() {
 	}
 	q.mu.Unlock()
 
-	var wg sync.WaitGroup
 	for _, it := range claimed {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			q.run(it)
-		}()
+		go q.run(it)
 	}
-	wg.Wait()
-	// Wait for the commits that were already running.
+	// Wait for them, and for the commits that were already running.
+	wait := time.NewTimer(writeQueueCloseWait)
+	defer wait.Stop()
 	for _, it := range all {
-		<-it.done
+		select {
+		case <-it.done:
+		case <-wait.C:
+			left := 0
+			for _, it := range all {
+				select {
+				case <-it.done:
+				default:
+					left++
+				}
+			}
+			slog.Warn("Stopped without waiting for the deletes still running", "count", left, "waited", writeQueueCloseWait)
+			return
+		}
 	}
 }
