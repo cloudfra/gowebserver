@@ -607,3 +607,46 @@ test('reduced motion: no transform animations run', async () => {
   assert.deepEqual(moved.map((el) => el.className), [], 'nothing moves');
   assert.ok(t.made.some((el) => (el.animations || []).length), 'things fade');
 });
+
+test('an undo that fails after its delete came due: the poll still settles it', async () => {
+  let undoAnswer = null;
+  const server = queue({ remaining: 3000, states: { 'id:Trip #1': { state: 'committed' } } });
+  const t = setup((url, init) => {
+    if (init && init.method === 'POST' && JSON.parse(init.body).op === 'undo') return undoAnswer;
+    return server(url, init);
+  });
+  await t.d.trashItems(['Trip #1']);
+  // The undo goes out just before the end, and its answer is slow.
+  t.pg.tick(1900);
+  let fail;
+  undoAnswer = { status: 200, body: {} };
+  t.pg.fetch = ((orig) => (url, init) => (init && init.method === 'POST' && JSON.parse(init.body).op === 'undo' ?
+    new Promise((resolve, reject) => { fail = () => reject(new Error('offline')); t.sent.push({ url, init }); }) : orig(url, init)))(t.pg.fetch);
+  t.undoButton('Trip #1').click();
+  t.pg.tick(3250 - 1900 + 500);
+  assert.deepEqual(t.gets(), [], 'not asked while the undo is out');
+  fail();
+  await t.pg.settle();
+  assert.equal(t.toastText(), "Couldn't reach the server");
+  t.pg.tick(0);
+  await t.pg.settle();
+  assert.equal(t.gets().length, 1, 'asked once the undo failed');
+  t.pg.tick(1000);
+  assert.deepEqual(t.names(), ['a b.txt'], 'and settled');
+  assert.equal(t.d.tombstones.size, 0);
+});
+
+test('a lock timer that comes late: no undo once the time has passed', async () => {
+  const t = setup(queue({ remaining: 15000 }));
+  await t.d.trashItems(['Trip #1', 'a b.txt']);
+  // The clock moves on without the timers (a throttled tab).
+  const now = t.pg.performance.now();
+  t.pg.performance.now = () => now + 14000;
+  t.undoButton('Trip #1').click();
+  await t.pg.settle();
+  const e = t.doc.body.fire('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+  await t.pg.settle();
+  assert.ok(!e.defaultPrevented, 'Ctrl+Z has nothing to undo');
+  assert.equal(t.posts().length, 1, 'no undo sent');
+  assert.equal(t.undoButton('Trip #1').textContent, 'Moving to the trash…', 'locked then');
+});

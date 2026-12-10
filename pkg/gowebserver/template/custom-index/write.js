@@ -591,11 +591,18 @@ function ended(name, r) {
   }
 }
 
+// Whether t's window is over, by the clock: its lock timer can come
+// late (a throttled tab, a sleeping computer), and an undo mustn't.
+function lockedNow(t) {
+  if (!t.locked && performance.now() >= t.deadline - UNDO_MARGIN_MS) lock(t);
+  return t.locked;
+}
+
 // Undoes the queued delete id: the item comes back, unless the server
 // has trashed it already. Resolves to whether it came back.
 function undoDelete(id) {
   var name = nameOf(id), t = name === null ? null : tombstones.get(name);
-  if (!t || t.locked || t.undoing) return Promise.resolve(false);
+  if (!t || lockedNow(t) || t.undoing) return Promise.resolve(false);
   t.undoing = true;
   return writePost({ op: 'undo', ids: [id] }).then(function (body) {
     var r = (Array.isArray(body.results) && body.results[0]) || {};
@@ -619,7 +626,11 @@ function undoDelete(id) {
     }
     return false;
   }, function (err) {
-    if (tombstones.get(name) === t) t.undoing = false;
+    if (tombstones.get(name) === t) {
+      t.undoing = false;
+      // Its status may have come due while the undo was out.
+      scheduleCheck();
+    }
     toast(refusalWords(err || {}), 'error');
     return false;
   });
@@ -630,7 +641,7 @@ function undoDelete(id) {
 function undoLatest() {
   var best = null;
   tombstones.forEach(function (t) {
-    if (!t.locked && !t.undoing && (!best || t.deadline >= best.deadline)) best = t;
+    if (!lockedNow(t) && !t.undoing && (!best || t.deadline >= best.deadline)) best = t;
   });
   return best ? undoDelete(best.id) : null;
 }
