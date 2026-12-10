@@ -808,7 +808,6 @@ var slideshow = (function () {
   var pointers = new Map(), g = null, pinch = null, lastTap = null, tapTimer = 0;
 
   stage.addEventListener('pointerdown', function (e) {
-    if (e.target.tagName === 'VIDEO' && e.pointerType === 'mouse') return;
     if (e.target.closest && e.target.closest('.vdock')) return;
     if (e.button > 0) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -825,6 +824,9 @@ var slideshow = (function () {
     }
     if (pointers.size > 2) return;
     g = { mode: 'pending', x0: e.clientX, y0: e.clientY, t0: performance.now(), lx: e.clientX, ly: e.clientY, lt: performance.now(), vx: 0, vy: 0, zx: zoom.x, zy: zoom.y, type: e.pointerType };
+    // A mouse on a video only clicks it: dragging it pages or dismisses
+    // nothing.
+    if (e.target.tagName === 'VIDEO' && e.pointerType === 'mouse') g.still = true;
   });
 
   stage.addEventListener('pointermove', function (e) {
@@ -847,7 +849,8 @@ var slideshow = (function () {
     g.lx = e.clientX; g.ly = e.clientY; g.lt = now;
     var mx2 = e.clientX - g.x0, my2 = e.clientY - g.y0;
     if (g.mode === 'pending' && Math.hypot(mx2, my2) > 8) {
-      if (zoom.z > 1) g.mode = 'pan';
+      if (g.still) g.mode = 'none';
+      else if (zoom.z > 1) g.mode = 'pan';
       else if (Math.abs(mx2) >= Math.abs(my2)) g.mode = 'swipe';
       else if (my2 > 0) g.mode = 'dismiss';
       else g.mode = 'none';
@@ -873,6 +876,7 @@ var slideshow = (function () {
     }
   });
 
+  var DISMISS_FLICK = 48;
   function pointerEnd(e) {
     if (!pointers.has(e.pointerId)) return;
     pointers.delete(e.pointerId);
@@ -892,7 +896,9 @@ var slideshow = (function () {
       else if ((mx > W * 0.18 || gs.vx > 0.45) && idx > 0) go(idx - 1, durationFor(gs.vx));
       else { dx = 0; position(320); }
     } else if (gs.mode === 'dismiss') {
-      if (my > H * 0.18 || gs.vy > 0.6) requestClose();
+      // A flick counts only once it has gone somewhere: a finger
+      // that slides a little as it taps is still a tap's.
+      if (my > H * 0.18 || (gs.vy > 0.6 && my > DISMISS_FLICK)) requestClose();
       else {
         dlg.querySelector('.ss-bg').style.opacity = '';
         position(320);
@@ -907,28 +913,93 @@ var slideshow = (function () {
   stage.addEventListener('pointerup', pointerEnd);
   stage.addEventListener('pointercancel', pointerEnd);
 
+  // ---- Taps ----
+  // A tap waits out TAP_MS for a second one, which makes it a double
+  // tap: on a photo that zooms; on a video, on its left or right third,
+  // it skips back or on by SKIP_S seconds, and each tap more on that
+  // side within TAP_MS of the last skips as much again (three taps are
+  // twenty seconds). Its middle third, the dock's band and the room
+  // around the video skip nothing: a double tap there is one tap.
+  //
+  // A single tap is what's left once no second one came: on a touch
+  // screen it shows or hides the controls; a mouse plays or pauses a
+  // video, and closes the slideshow from the room around the slide,
+  // but only out of full screen and away from the controls (nearControl),
+  // so a click that misses a button never leaves. Full screen ends only
+  // when asked: its button, F, Escape, the browser's own way out, or a
+  // swipe down.
+  var TAP_MS = 300, SKIP_S = 10, NEAR_PX = 32;
+  var skipRun = null;
+
+  // Where a tap at (x, y) is on the current video: -1 or 1 on its left
+  // or right third, 0 anywhere else on a video's slide, null on a photo.
+  function tapZone(x, y) {
+    var m = currentMedia();
+    if (!m || m.tagName !== 'VIDEO' || dock.current() !== m) return null;
+    if (dock.covers(x, y)) return 0;
+    // Filling the screen, the video runs past its edges: its thirds
+    // are of the part that's seen.
+    var r = m.getBoundingClientRect(), f = frame.getBoundingClientRect();
+    var left = Math.max(r.left, f.left), right = Math.min(r.right, f.width ? f.right : r.right);
+    if (x < left || x > right || y < r.top || y > r.bottom || right <= left) return 0;
+    var at = (x - left) / (right - left);
+    return at < 1 / 3 ? -1 : at > 2 / 3 ? 1 : 0;
+  }
+
+  function skip(run, x, y) {
+    run.n++;
+    dock.skip(run.dir * SKIP_S, run.dir * SKIP_S * run.n, x, y);
+  }
+
+  // Whether (x, y) is on or near one of the slideshow's controls.
+  function nearControl(x, y) {
+    var els = dlg.querySelectorAll('.ss-top, .ss-nav, .ss-strip, .vd-panel');
+    for (var i = 0; i < els.length; i++) {
+      var r = els[i].getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      if (x >= r.left - NEAR_PX && x <= r.right + NEAR_PX && y >= r.top - NEAR_PX && y <= r.bottom + NEAR_PX) return true;
+    }
+    return false;
+  }
+
+  function singleTap(p) {
+    if (p.type !== 'mouse') { toggleChrome(); return; }
+    var m = currentMedia();
+    if (m && m.tagName === 'VIDEO' && p.target === m && dock.current() === m) { dock.act('toggle'); return; }
+    if (isFullscreen() || nearControl(p.x, p.y)) { showChrome(); return; }
+    if (p.target === stage || p.target.classList.contains('slide')) requestClose();
+  }
+
   function tap(x, y, type, target) {
-    var now = performance.now();
-    if (lastTap && now - lastTap.t < 300 && Math.hypot(x - lastTap.x, y - lastTap.y) < 30) {
-      clearTimeout(tapTimer);
-      lastTap = null;
-      // On a video, a double tap skips back or on by ten seconds,
-      // after the side it's on.
-      var m = currentMedia();
-      if (m && m.tagName === 'VIDEO' && dock.current() === m) {
-        var r = m.getBoundingClientRect();
-        dock.act(x < r.left + r.width / 2 ? 'seek:-10' : 'seek:10');
-        return;
-      }
-      if (zoom.z > 1) resetZoom(true); else zoomAt(2.5, x, y, null, true);
+    var now = performance.now(), zone = tapZone(x, y);
+    if (skipRun && now - skipRun.t < TAP_MS && zone === skipRun.dir) {
+      skipRun.t = now;
+      skip(skipRun, x, y);
       return;
     }
-    lastTap = { t: now, x: x, y: y };
+    skipRun = null;
+    var prev = lastTap;
+    var pair = prev && now - prev.t < TAP_MS && (zone === null
+      ? prev.zone === null && Math.hypot(x - prev.x, y - prev.y) < 30
+      : zone === prev.zone);
+    if (pair) {
+      clearTimeout(tapTimer);
+      lastTap = null;
+      if (zone) {
+        skipRun = { dir: zone, n: 0, t: now };
+        skip(skipRun, x, y);
+      } else if (zone === 0) {
+        singleTap(prev);
+      } else if (zoom.z > 1) resetZoom(true);
+      else zoomAt(2.5, x, y, null, true);
+      return;
+    }
+    var p = lastTap = { t: now, x: x, y: y, zone: zone, type: type, target: target };
     clearTimeout(tapTimer);
     tapTimer = setTimeout(function () {
-      if (type !== 'mouse') toggleChrome();
-      else if (target === stage || target.classList.contains('slide')) requestClose();
-    }, 300);
+      if (lastTap === p) lastTap = null;
+      singleTap(p);
+    }, TAP_MS);
   }
 
   // Wheel: pinch-zoom on trackpads (ctrlKey) and scroll-zoom on mice;
@@ -1352,11 +1423,17 @@ var slideshow = (function () {
     requestClose();
   });
 
-  $('ss-close').addEventListener('click', requestClose);
+  // A tap the browser moved onto these from beside them isn't theirs
+  // (tapMissed): leaving takes a tap on the button itself.
+  $('ss-close').addEventListener('click', function (e) {
+    if (!tapMissed(this, e)) requestClose();
+  });
   btnPrev.addEventListener('click', function () { step(-1); });
   btnNext.addEventListener('click', function () { step(1); });
   btnAuto.addEventListener('click', function () { setAuto(!auto); });
-  btnFull.addEventListener('click', toggleFullscreen);
+  btnFull.addEventListener('click', function (e) {
+    if (!tapMissed(btnFull, e)) toggleFullscreen();
+  });
 
   dlg.addEventListener('keydown', function (e) {
     if (!isOpen) return;
