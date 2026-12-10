@@ -6864,7 +6864,8 @@
     }
 
      
-    .item-menu {
+    .item-menu,
+    .swipe-panel {
        
       --danger: light-dark(#d93036, #ff5d63);
       --danger-ink: light-dark(#fff, #1a0607);
@@ -6921,6 +6922,170 @@
       stroke-width: 1.8;
       stroke-linecap: round;
       stroke-linejoin: round;
+    }
+
+     
+    .files-body .row.swiping {
+      clip-path: inset(0);
+    }
+
+    .files-body .row.swiping > *,
+    .media .tile.swiping > * {
+      transform: translateX(var(--swipe-x, 0));
+      transition: transform 0.32s cubic-bezier(0.34, 1.3, 0.64, 1);
+      will-change: transform;
+    }
+
+    .files-body .row.swiping.swipe-drag > *,
+    .media .tile.swiping.swipe-drag > * {
+      transition: none;
+    }
+
+    .swipe-panel {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      z-index: 2;
+      display: flex;
+      align-items: stretch;
+      font: 500 0.8125rem/1.25 var(--font-ui);
+    }
+
+    .swipe-actions {
+      right: 100%;
+    }
+
+    .swipe-details {
+      left: 100%;
+      width: 80%;
+      max-width: 220px;
+      align-items: center;
+      justify-content: center;
+      padding: 8px 10px;
+      color: var(--ink-2);
+      background: var(--raised);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .files-body .row .swipe-details {
+      width: auto;
+      max-width: 80%;
+    }
+
+     
+    .swipe-action {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-width: 88px;
+      padding: 0 14px;
+      border: 0;
+      background: var(--danger);
+      color: var(--danger-ink);
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .files-body .row .swipe-action {
+      flex-direction: row;
+      gap: 8px;
+    }
+
+    .swipe-action svg {
+      flex: none;
+      width: 20px;
+      height: 20px;
+      overflow: visible;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .swipe-lines {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      margin: 0;
+      padding: 0;
+      min-width: 0;
+      list-style: none;
+    }
+
+    .files-body .row .swipe-lines {
+      flex-direction: row;
+      gap: 10px;
+    }
+
+     
+    .swipe-lines li {
+      overflow-wrap: anywhere;
+    }
+
+    .files-body .row .swipe-lines li {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .swipe-lines li:first-child {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .swipe-spin {
+      width: 18px;
+      height: 18px;
+      border: 2px solid color-mix(in srgb, var(--ink) 15%, transparent);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: swipe-spin 0.8s linear infinite;
+    }
+
+    @keyframes swipe-spin {
+      to {
+        rotate: 1turn;
+      }
+    }
+
+     
+    .swiping.swipe-still > .swipe-panel {
+      inset: 0;
+      width: auto;
+      max-width: none;
+      justify-content: center;
+      transform: none;
+      animation: swipe-fade 0.16s ease-out;
+    }
+
+    .swiping.swipe-still > .swipe-actions {
+      background: color-mix(in srgb, var(--raised) 85%, transparent);
+    }
+
+    .swiping.swipe-still > .swipe-panel.closing {
+      opacity: 0;
+      transition: opacity 0.16s ease-out;
+    }
+
+    @keyframes swipe-fade {
+      from {
+        opacity: 0;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .swipe-spin {
+        animation: swipe-pulse 1.2s ease-in-out infinite alternate;
+      }
+    }
+
+    @keyframes swipe-pulse {
+      to {
+        opacity: 0.35;
+      }
     }
   </style>
 </head>
@@ -15815,12 +15980,26 @@
       
       
       
+      
+      
+      
 
       
       
       
       
-      var SWIPE_X = 40, SWIPE_Y = 20, SWIPE_NUDGE = 24, MENU_EDGE = 8;
+      
+      var SWIPE_X = 40, SWIPE_Y = 20, SWIPE_SLOP = 8, SWIPE_BAND = 12, MENU_EDGE = 8;
+      
+      
+      var SWIPE_ACTIONS_W = 96, SWIPE_DETAILS_SHARE = 0.8;
+      
+      var SWIPE_SPRING_MS = 320;
+      
+      
+      var SWIPE_CLICK_MS = 600;
+      
+      var SWIPE_DETAILS_KEEP = 200;
       
       var MENU_POP_MS = 180, MENU_OUT_MS = 110;
       
@@ -15845,14 +16024,28 @@
       
       function itemGesture(el, x, y) {
         if (tombstones.has(itemName(el))) return true;
-        var reason = CFG.write.readOnly;
-        if (reason) {
-          shake(el);
-          toast(refusalWords({ error: 'read-only', reason: reason }), 'info');
+        if (CFG.write.readOnly) {
+          refuseWrite(el);
           return false;
         }
         openItemMenu(el, itemName(el), x, y);
         return true;
+      }
+
+      
+      function refuseWrite(el) {
+        shake(el);
+        toast(refusalWords({ error: 'read-only', reason: CFG.write.readOnly }), 'info');
+      }
+
+      
+      
+      
+      
+      function itemActions(name) {
+        var ops = (CFG.write && CFG.write.ops) || {}, out = [];
+        if (ops.delete) out.push({ icon: 'ui-trash', label: 'Move to trash', short: 'Trash', run: function () { trashItems([name]); } });
+        return out;
       }
 
       
@@ -15885,8 +16078,11 @@
         menu.className = 'item-menu';
         menu.setAttribute('role', 'menu');
         menu.setAttribute('aria-label', name);
-        menu.innerHTML = '<button type="button" class="item-menu-item" role="menuitem" tabindex="-1">' +
-          svgUse('ui-trash') + '<span>Move to trash</span></button>';
+        var actions = itemActions(name);
+        menu.innerHTML = actions.map(function (a) {
+          return '<button type="button" class="item-menu-item" role="menuitem" tabindex="-1">' +
+            svgUse(a.icon) + '<span>' + escapeHTML(a.label) + '</span></button>';
+        }).join('');
         doc.body.appendChild(menu);
         
         
@@ -15902,10 +16098,11 @@
         itemMenu = { el: menu, from: el, name: name };
 
         var items = Array.prototype.slice.call(menu.querySelectorAll('[role=menuitem]'));
-        items[0].addEventListener('click', function () {
-          closeItemMenu(true);
-          
-          trashItems([name]);
+        items.forEach(function (it, i) {
+          it.addEventListener('click', function () {
+            closeItemMenu(true);
+            actions[i].run();
+          });
         });
         menu.addEventListener('keydown', function (e) {
           var i = items.indexOf(doc.activeElement), n = null;
@@ -15963,25 +16160,154 @@
 
       
       
-      function nudge(el, dir) {
-        var px = dir * SWIPE_NUDGE;
-        playMotion(el, [
-          { transform: 'translateX(0)' },
-          { transform: 'translateX(' + px + 'px)', offset: 0.35 },
-          { transform: 'translateX(' + (-px / 6) + 'px)', offset: 0.7 },
-          { transform: 'translateX(0)' }
-        ], { duration: 420, easing: 'ease-out' });
+      
+      
+      
+      
+      
+      var swipeOpen = null;
+      
+      var swipeDetails = new Map();
+
+      
+      function swipeShift(el, x) {
+        el.style.setProperty('--swipe-x', Math.round(x) + 'px');
+      }
+
+      
+      
+      function swipeRelease(el, panel) {
+        clearTimeout(el._swipeTimer);
+        el._swipeTimer = 0;
+        if (panel) panel.remove();
+        if (swipeOpen && swipeOpen.el === el) return;
+        el.classList.remove('swiping', 'swipe-drag', 'swipe-still');
+        el.style.removeProperty('--swipe-x');
+      }
+
+      
+      function swipeBack(el, panel) {
+        el.classList.remove('swipe-drag');
+        if (!el.classList.contains('swipe-still') && !reducedMotion.matches) swipeShift(el, 0);
+        clearTimeout(el._swipeTimer);
+        el._swipeTimer = setTimeout(function () { swipeRelease(el, panel); }, SWIPE_SPRING_MS);
+      }
+
+      
+      
+      function swipeDetailsFor(entry, name) {
+        var kept = swipeDetails.get(name);
+        if (kept) return kept.promise;
+        if (swipeDetails.size >= SWIPE_DETAILS_KEEP) swipeDetails.delete(swipeDetails.keys().next().value);
+        kept = { promise: null, lines: null };
+        var asked = typeof fetch === 'function' ? fetch(entry.url + '?info').then(function (r) {
+          if (!r.ok) throw new Error('status ' + r.status);
+          return r.json();
+        }) : Promise.reject(new Error('no fetch'));
+        kept.promise = asked.then(function (info) {
+          kept.lines = detailsFromInfo(info, entry);
+          return kept.lines;
+        }, function () {
+          if (swipeDetails.get(name) === kept) swipeDetails.delete(name);
+          return detailsFromInfo(null, entry);
+        });
+        swipeDetails.set(name, kept);
+        return kept.promise;
+      }
+
+      function swipeLines(panel, lines) {
+        panel.removeAttribute('aria-busy');
+        panel.innerHTML = '<ul class="swipe-lines">' + lines.map(function (l) {
+          return '<li>' + escapeHTML(l) + '</li>';
+        }).join('') + '</ul>';
+      }
+
+      
+      
+      function swipeMount(el, name, kind) {
+        closeSwipe();
+        closeItemMenu(false);
+        if (window.gowsHoverPanel) window.gowsHoverPanel.close();
+        
+        if (el._swipeTimer) swipeRelease(el, el.querySelector('.swipe-panel.closing'));
+        var panel = doc.createElement('div');
+        panel.className = 'swipe-panel swipe-' + kind;
+        panel.setAttribute('aria-label', name);
+        var entry = el._item || el._file;
+        if (kind === 'actions') {
+          var actions = itemActions(name);
+          panel.setAttribute('role', 'group');
+          panel.innerHTML = actions.map(function (a) {
+            return '<button type="button" class="swipe-action">' + svgUse(a.icon) + '<span>' + escapeHTML(a.short) + '</span></button>';
+          }).join('');
+          panel.querySelectorAll('button').forEach(function (b, i) {
+            b.addEventListener('click', function () {
+              
+              if (el._swipeClickUntil > performance.now()) return;
+              
+              closeSwipe(true);
+              actions[i].run();
+            });
+          });
+        } else {
+          var kept = swipeDetails.get(name);
+          if (kept && kept.lines) swipeLines(panel, kept.lines);
+          else {
+            panel.setAttribute('aria-busy', 'true');
+            panel.innerHTML = '<span class="swipe-spin" aria-hidden="true"></span>';
+            swipeDetailsFor(entry, name).then(function (lines) {
+              if (swipeOpen && swipeOpen.panel === panel) swipeLines(panel, lines);
+            });
+          }
+        }
+        
+        panel.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+        });
+        var still = reducedMotion.matches;
+        el.classList.add('swiping');
+        el.classList.toggle('swipe-still', still);
+        el.appendChild(panel);
+        var w = still ? 0 : panel.offsetWidth ||
+          (kind === 'actions' ? SWIPE_ACTIONS_W : Math.round(el.offsetWidth * SWIPE_DETAILS_SHARE) || SWIPE_ACTIONS_W);
+        swipeOpen = { el: el, name: name, kind: kind, panel: panel, w: kind === 'actions' ? w : -w };
+        return swipeOpen.w;
+      }
+
+      
+      
+      function openSwipe(el, name, kind) {
+        if (!(swipeOpen && swipeOpen.el === el && swipeOpen.kind === kind)) swipeMount(el, name, kind);
+        el.classList.remove('swipe-drag');
+        if (swipeOpen.w) swipeShift(el, swipeOpen.w);
+      }
+
+      
+      function closeSwipe(instant) {
+        if (!swipeOpen) return;
+        var s = swipeOpen;
+        swipeOpen = null;
+        s.panel.classList.add('closing');
+        if (instant || !s.el.isConnected) swipeRelease(s.el, s.panel);
+        else swipeBack(s.el, s.panel);
       }
 
       (function () {
         var w = CFG.write;
-        if (!w || !w.ops || !w.ops.delete) return;
+        if (!w) return;
         
         
         var keyed = null;
-        var swipe = null;
+        
+        
+        
+        
+        
+        var finger = null;
 
         function onContextMenu(e) {
+          if (!w.ops || !w.ops.delete) return;
           var el = itemElement(e.target);
           if (!el) return;
           if (keyed && keyed.el === el && performance.now() - keyed.at < KEY_MENU_MS) {
@@ -15993,6 +16319,7 @@
         }
 
         function onKey(e) {
+          if (!w.ops || !w.ops.delete) return;
           if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
           var el = itemElement(e.target);
           if (!el) return;
@@ -16002,19 +16329,107 @@
         }
 
         function onDown(e) {
-          var el = e.pointerType === 'touch' && e.isPrimary !== false ? itemElement(e.target) : null;
-          swipe = el ? { el: el, x: e.clientX, y: e.clientY } : null;
+          finger = null;
+          if (e.pointerType !== 'touch' || e.isPrimary === false) return;
+          
+          
+          var el = itemElement(e.target);
+          if (!el) return;
+          
+          el._swipeClickUntil = 0;
+          if (tombstones.has(itemName(el))) return;
+          var open = swipeOpen && swipeOpen.el === el;
+          finger = {
+            el: el, name: itemName(el), x: e.clientX, y: e.clientY, id: e.pointerId,
+            base: open ? swipeOpen.w : 0, dir: 0, mode: '', w: 0
+          };
+        }
+
+        
+        function begin(f) {
+          var el = f.el, still = reducedMotion.matches;
+          if (swipeOpen && swipeOpen.el === el) {
+            f.mode = (f.dir > 0) === (swipeOpen.kind === 'actions') ? swipeOpen.kind : 'back';
+            f.w = swipeOpen.w;
+          } else if (f.dir > 0) {
+            f.mode = !CFG.write.readOnly && itemActions(f.name).length ? 'actions' : 'band';
+          } else {
+            
+            f.mode = el._item ? 'details' : 'band';
+            if (f.mode === 'details') swipeDetailsFor(el._item, f.name);
+          }
+          if (f.mode === 'band') closeSwipe();
+          if (still) return;
+          if ((f.mode === 'actions' || f.mode === 'details') && !f.w) f.w = swipeMount(el, f.name, f.mode);
+          clearTimeout(el._swipeTimer);
+          el._swipeTimer = 0;
+          el.classList.add('swiping', 'swipe-drag');
+        }
+
+        
+        
+        
+        function place(f, dx) {
+          var x = f.base + dx;
+          if (f.mode === 'band') return (dx < 0 ? -1 : 1) * SWIPE_BAND * (1 - Math.exp(-Math.abs(dx) / (SWIPE_BAND * 4)));
+          var lo = Math.min(0, f.w), hi = Math.max(0, f.w);
+          if (x < lo) x = f.w < 0 ? lo + (x - lo) / 3 : lo;
+          if (x > hi) x = f.w > 0 ? hi + (x - hi) / 3 : hi;
+          return x;
+        }
+
+        function onMove(e) {
+          var f = finger;
+          if (!f || e.pointerId !== f.id) return;
+          var dx = e.clientX - f.x, dy = e.clientY - f.y;
+          if (!f.dir) {
+            if (Math.abs(dy) >= SWIPE_Y && Math.abs(dy) > Math.abs(dx)) { finger = null; return; }
+            if (Math.abs(dx) < SWIPE_SLOP || Math.abs(dx) <= Math.abs(dy)) return;
+            f.dir = dx > 0 ? 1 : -1;
+            begin(f);
+          }
+          if (!f.el.classList.contains('swipe-still') && !reducedMotion.matches) swipeShift(f.el, place(f, dx));
         }
 
         function onUp(e) {
-          var s = swipe;
-          swipe = null;
-          if (!s || e.pointerType !== 'touch') return;
-          var dx = e.clientX - s.x, dy = e.clientY - s.y;
-          if (Math.abs(dx) <= SWIPE_X || Math.abs(dy) >= SWIPE_Y) return;
-          if (!CFG.write.readOnly && !tombstones.has(itemName(s.el))) nudge(s.el, dx < 0 ? -1 : 1);
-          var r = s.el.getBoundingClientRect();
-          itemGesture(s.el, r.right, r.top + r.height / 2);
+          var f = finger;
+          finger = null;
+          if (!f || e.pointerType !== 'touch') return;
+          var dx = e.clientX - f.x, dy = e.clientY - f.y;
+          if (!f.dir) {
+            
+            if (Math.abs(dx) < SWIPE_SLOP || Math.abs(dx) <= Math.abs(dy) || Math.abs(dy) >= SWIPE_Y) return;
+            f.dir = dx > 0 ? 1 : -1;
+            begin(f);
+          }
+          
+          f.el._swipeClickUntil = performance.now() + SWIPE_CLICK_MS;
+          var far = Math.abs(dx) > SWIPE_X && Math.abs(dy) < SWIPE_Y;
+          var mine = swipeOpen && swipeOpen.el === f.el;
+          if (f.mode === 'band') {
+            swipeBack(f.el, null);
+            if (far && f.dir > 0 && CFG.write.readOnly) refuseWrite(f.el);
+          } else if (f.mode === 'back') {
+            if (far) closeSwipe();
+            else openSwipe(f.el, f.name, swipeOpen.kind);
+          } else if (far || (f.base && mine)) {
+            openSwipe(f.el, f.name, f.mode);
+          } else if (mine) {
+            closeSwipe();
+          } else {
+            swipeBack(f.el, null);
+          }
+        }
+
+        
+        
+        function onCancel() {
+          var f = finger;
+          finger = null;
+          if (!f || !f.dir) return;
+          if (f.base && swipeOpen && swipeOpen.el === f.el) openSwipe(f.el, f.name, swipeOpen.kind);
+          else if (swipeOpen && swipeOpen.el === f.el) closeSwipe();
+          else swipeBack(f.el, null);
         }
 
         [$('files-body'), $('media')].forEach(function (box) {
@@ -16022,21 +16437,171 @@
           box.addEventListener('contextmenu', onContextMenu);
           box.addEventListener('keydown', onKey);
           box.addEventListener('pointerdown', onDown);
+          box.addEventListener('pointermove', onMove);
           box.addEventListener('pointerup', onUp);
-          box.addEventListener('pointercancel', function () { swipe = null; });
+          box.addEventListener('pointercancel', onCancel);
+        });
+
+        
+        
+        doc.addEventListener('click', function (e) {
+          var t = e.target;
+          var el = itemElement(t);
+          if (!el) return;
+          var swiped = el._swipeClickUntil > performance.now();
+          var open = !(t.closest && t.closest('.swipe-panel')) && swipeOpen && swipeOpen.el === el;
+          if (!open && !swiped) return;
+          el._swipeClickUntil = 0;
+          e.preventDefault();
+          e.stopPropagation();
+          if (open) closeSwipe();
+        }, true);
+
+        doc.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && swipeOpen) {
+            closeSwipe();
+            e.preventDefault();
+          }
         });
 
         
         
         doc.addEventListener('pointerdown', function (e) {
           if (itemMenu && !itemMenu.el.contains(e.target)) closeItemMenu(false);
+          if (swipeOpen && !swipeOpen.el.contains(e.target)) closeSwipe();
         }, true);
-        addEventListener('scroll', function () { closeItemMenu(false); }, { passive: true });
-        addEventListener('resize', function () { closeItemMenu(false); });
+        function away() {
+          closeItemMenu(false);
+          if (finger && finger.dir) onCancel();
+          finger = null;
+          closeSwipe();
+        }
+        addEventListener('scroll', away, { passive: true });
+        addEventListener('resize', away);
       })();
 
       
-      function detailsFromInfo(info, entry) { return []; }
+      
+      
+      
+      
+      
+
+      
+      var SIZE_UNITS = ['B', 'K', 'M', 'G', 'T', 'P'];
+      
+      
+      var FRAME_NAMES = [[480, '480p'], [720, '720p'], [1080, '1080p'], [1440, '1440p'], [2160, '4K'], [4320, '8K']];
+      var FRAME_SLACK = 0.02;
+
+      
+      function shortNum(v) {
+        if (v < 10) {
+          var r = Math.round(v * 10) / 10;
+          if (r < 10) return String(r);
+        }
+        return String(Math.round(v));
+      }
+
+      function fmtSize(bytes) {
+        var v = Math.max(0, +bytes || 0), u = 0;
+        while (u < SIZE_UNITS.length - 1 && v >= 1024) {
+          v /= 1024;
+          u++;
+        }
+        
+        if (u && u < SIZE_UNITS.length - 1 && Math.round(v) >= 1024) {
+          v /= 1024;
+          u++;
+        }
+        return (u ? shortNum(v) : String(Math.round(v))) + SIZE_UNITS[u];
+      }
+
+      function fmtFrame(w, h) {
+        var side = Math.min(w, h);
+        for (var i = 0; i < FRAME_NAMES.length; i++) {
+          if (Math.abs(side - FRAME_NAMES[i][0]) <= FRAME_NAMES[i][0] * FRAME_SLACK) return FRAME_NAMES[i][1];
+        }
+        return w + '×' + h;
+      }
+
+      
+      function fmtLength(seconds) {
+        var s = Math.round(seconds), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+        s %= 60;
+        var two = function (n) { return (n < 10 ? '0' : '') + n; };
+        return h ? h + ':' + two(m) + ':' + two(s) : m + ':' + two(s);
+      }
+
+      
+      function fmtBitrate(bitsPerSecond) {
+        var v = +bitsPerSecond || 0;
+        if (v >= 1e9) return shortTenth(v / 1e9) + 'Gb/s';
+        if (v >= 1e6) return shortTenth(v / 1e6) + 'Mb/s';
+        if (v >= 1e3) return Math.round(v / 1e3) + 'Kb/s';
+        return Math.round(v) + 'b/s';
+      }
+
+      
+      function shortTenth(v) {
+        var r = Math.round(v * 10) / 10;
+        return r < 100 ? String(r) : String(Math.round(v));
+      }
+
+      
+      function infoField(info, title, label) {
+        var groups = (info && info.groups) || [];
+        for (var i = 0; i < groups.length; i++) {
+          if (groups[i].title !== title) continue;
+          var fields = groups[i].fields || [];
+          for (var j = 0; j < fields.length; j++) if (fields[j].label === label) return fields[j].value || '';
+        }
+        return '';
+      }
+
+      
+      
+      function parseBitrate(s) {
+        var m = /([\d.]+)\s*([kmg]?)b\/s/i.exec(s || '');
+        if (!m) return 0;
+        return parseFloat(m[1]) * ({ '': 1, k: 1e3, m: 1e6, g: 1e9 })[m[2].toLowerCase()];
+      }
+
+      
+      
+      var takenDay = null, takenWall = null, takenHere = null;
+      function fmtTakenShort(s) {
+        var m = /^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d)(?::(\d\d))?(?:\.\d+)?)?(Z|[+-]\d\d:?\d\d)?$/.exec(s);
+        if (!m || typeof Intl === 'undefined') return s;
+        if (m[4] === undefined) {
+          takenDay = takenDay || new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
+          return takenDay.format(new Date(Date.UTC(+m[1], m[2] - 1, +m[3])));
+        }
+        if (m[7] === 'Z') {
+          takenHere = takenHere || new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+          return takenHere.format(new Date(s));
+        }
+        takenWall = takenWall || new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
+        return takenWall.format(new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0))));
+      }
+
+      
+      
+      
+      function detailsFromInfo(info, entry) {
+        var out = [];
+        var d = info || {};
+        if (d.width && d.height) out.push(fmtFrame(d.width, d.height));
+        if (d.duration) out.push(fmtLength(d.duration));
+        var rate = parseBitrate(infoField(d, d.kind === 'audio' ? 'Audio' : 'Video', 'Bit rate'));
+        if (rate) out.push(fmtBitrate(rate));
+        var size = entry && entry.size != null ? entry.size : d.size;
+        if (size != null) out.push(fmtSize(size));
+        if (d.taken) out.push(fmtTakenShort(d.taken));
+        var camera = infoField(d, 'Camera', 'Camera');
+        if (camera) out.push(camera);
+        return out;
+      }
 
       
       (function () {
