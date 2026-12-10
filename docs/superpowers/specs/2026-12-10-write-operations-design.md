@@ -428,7 +428,9 @@ page can still undo.
   with `pending`.
 - **Shutdown:** a graceful stop commits the queued deletes at once (the
   person asked for them); a crash drops them, and the items stay.
-  Nothing is written to disk to recover them.
+  Nothing is written to disk to recover them. A delete asked for once
+  the stop has begun is refused whole, 503 `{"error":"stopping"}`,
+  and nothing is touched.
 - **Undo 0** trashes at once, as before, and the page shows no
   tombstone (only the fall).
 - The item is still served while queued (its URL, thumbnails, the

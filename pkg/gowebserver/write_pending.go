@@ -17,6 +17,7 @@ package gowebserver
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"log/slog"
 	"sort"
 	"sync"
 	"time"
@@ -33,6 +34,9 @@ const (
 	pendingStateCanceled  = "canceled"
 	pendingStateFailed    = "failed"
 	pendingStateUnknown   = "unknown"
+	// pendingStateStopping is Enqueue's answer once the queue is closed:
+	// nothing was queued or done. It's never an item's state.
+	pendingStateStopping = "stopping"
 )
 
 // writeClock is the queue's time, a fake one in tests.
@@ -124,6 +128,12 @@ func (q *writeQueue) Enqueue(scope any, dir, name string,
 ) pendingStatus {
 	key := pendingKey{scope: scope, dir: dir, name: name}
 	q.mu.Lock()
+	if q.closed {
+		// Stopping: nothing is committed now that Close has run, nor
+		// queued to be lost.
+		q.mu.Unlock()
+		return pendingStatus{State: pendingStateStopping}
+	}
 	if it, ok := q.pending[key]; ok {
 		st := q.statusLocked(it)
 		q.mu.Unlock()
@@ -139,13 +149,6 @@ func (q *writeQueue) Enqueue(scope any, dir, name string,
 	}
 	q.items[it.id] = it
 	q.pending[key] = it
-	if q.closed {
-		// Stopping: commit now, on the caller's goroutine.
-		it.running = true
-		q.mu.Unlock()
-		q.run(it)
-		return q.Status(it.id)
-	}
 	it.timer = q.clock.AfterFunc(d, func() { q.fire(it) })
 	st := q.statusLocked(it)
 	q.mu.Unlock()
@@ -166,15 +169,32 @@ func (q *writeQueue) fire(it *pendingItem) {
 }
 
 // run commits a claimed item, outside the lock, and records its outcome.
+// A commit that panics has failed (io): the item still finishes, so
+// that Undo and Close never wait on it for ever.
 func (q *writeQueue) run(it *pendingItem) {
-	res := it.commit()
-	state := pendingStateCommitted
-	if !res.OK {
-		state = pendingStateFailed
-	}
+	res := writeResult{Error: "io", Message: writeMessages["io"]}
+	defer func() {
+		v := recover()
+		if v != nil {
+			slog.Error("A queued commit panicked", "panic", panicCategory(v))
+		}
+		state := pendingStateCommitted
+		if !res.OK {
+			state = pendingStateFailed
+		}
+		q.mu.Lock()
+		q.finishLocked(it, state, res)
+		q.mu.Unlock()
+	}()
+	res = it.commit()
+}
+
+// Stopping reports whether Close has been called: Enqueue refuses from
+// then on.
+func (q *writeQueue) Stopping() bool {
 	q.mu.Lock()
-	q.finishLocked(it, state, res)
-	q.mu.Unlock()
+	defer q.mu.Unlock()
+	return q.closed
 }
 
 // finishLocked records an item's outcome and forgets it writeQueueKeep
@@ -279,8 +299,8 @@ func (q *writeQueue) Pending(scope any, dir string) []pendingStatus {
 	return out
 }
 
-// Close commits all pending now and waits for them; a later Enqueue
-// commits at once.
+// Close commits all pending now and waits for them; a later Enqueue is
+// refused (pendingStateStopping).
 func (q *writeQueue) Close() {
 	q.mu.Lock()
 	q.closed = true

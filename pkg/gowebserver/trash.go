@@ -79,9 +79,10 @@ func (h *writeHandler) queueItem(ctx context.Context, dir, name string) writeRes
 	})
 	span.SetAttributes(attribute.String("op", writeOpDelete), attribute.String("state", st.State))
 	switch st.State {
-	case pendingStateFailed:
-		// Queued while the server stops: committed at once, and failed.
-		return writeResult{Path: name, Error: st.Error, Message: st.Message}
+	case pendingStateStopping:
+		// The server stopped between the request's check and this item:
+		// it's left where it is.
+		return writeResult{Path: name, Error: pendingStateStopping, Message: writeMessages[pendingStateStopping]}
 	case pendingStatePending:
 		return writeResult{Path: name, OK: true, ID: st.ID, Remaining: st.Remaining}
 	}
@@ -99,7 +100,7 @@ func (h *writeHandler) commitDelete(link trace.Link, dir, name string) (result w
 		// A commit runs on a timer: what it can't do is its result, never
 		// the server's end.
 		if v := recover(); v != nil {
-			slog.Error("A queued delete failed", "file", anonPath(path.Join(dir, name)), "panic", fmt.Sprint(v))
+			slog.Error("A queued delete failed", "file", anonPath(path.Join(dir, name)), "panic", panicCategory(v))
 			result = h.itemDone(ctx, span, "write-commit", dir, name, "io", nil)
 		}
 	}()
@@ -111,6 +112,15 @@ func (h *writeHandler) commitDelete(link trace.Link, dir, name string) (result w
 		code, err = h.trash(dir, name)
 	}
 	return h.itemDone(ctx, span, "write-commit", dir, name, code, err)
+}
+
+// panicCategory is what a recovered panic value may be logged as: its
+// type, and an error's category, never its text, which may hold a path.
+func panicCategory(v any) string {
+	if err, ok := v.(error); ok {
+		return fmt.Sprintf("%T: %s", v, errCategory(err))
+	}
+	return fmt.Sprintf("%T", v)
 }
 
 // itemDone records what became of an item (code "" when done) on span,

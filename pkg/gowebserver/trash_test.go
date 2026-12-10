@@ -585,3 +585,37 @@ func TestWriteDiagnosticsCommit(t *testing.T) {
 	assert.Contains(t, text, "result=not-found")
 	assert.NotContains(t, text, "secret")
 }
+
+// Once the server is stopping, a delete with an undo window is refused
+// whole, and nothing is touched; one without a window still trashes.
+func TestDeleteStopping(t *testing.T) {
+	linuxTrash(t)
+	dir, data := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "a.txt"), "a")
+	writeFile(t, filepath.Join(dir, "b.txt"), "b")
+	ts, ws, _ := queuedTestServer(t, dir, 15*time.Second, nil)
+	ws.queue.Close()
+
+	got := postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", deleteBody(t, "a.txt", "b.txt"), nil)
+	assert.Equal(t, http.StatusServiceUnavailable, got.status)
+	assert.Equal(t, map[string]string{"error": "stopping"}, writeError(t, got))
+	assert.FileExists(t, filepath.Join(dir, "a.txt"))
+	assert.FileExists(t, filepath.Join(dir, "b.txt"))
+	assert.NoDirExists(t, filepath.Join(data, "Trash"))
+	assert.Empty(t, ws.queue.Pending(ws, ""))
+
+	// Undo 0 has no queue to stop.
+	zero, zws, _ := queuedTestServer(t, dir, 0, nil)
+	zws.queue.Close()
+	assert.Equal(t, ok("a.txt"), postDelete(t, zero, "/", "a.txt"))
+	assert.NoFileExists(t, filepath.Join(dir, "a.txt"))
+}
+
+// A panic is logged as its type and an error's category, never its text.
+func TestPanicCategory(t *testing.T) {
+	secret := "/home/someone/secret.txt"
+	assert.Equal(t, "string", panicCategory(secret))
+	got := panicCategory(&fs.PathError{Op: "rename", Path: secret, Err: fs.ErrPermission})
+	assert.NotContains(t, got, "secret")
+	assert.Contains(t, got, "*fs.PathError")
+}

@@ -15,6 +15,7 @@
 package gowebserver
 
 import (
+	"fmt"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -286,16 +287,100 @@ func TestQueueClose(t *testing.T) {
 	clock.Advance(2 * time.Hour)
 	assert.Equal(t, int32(2), n.Load())
 
+	// A delete asked for after Close is refused: nothing is committed
+	// without its window, nor queued to be lost.
+	assert.True(t, q.Stopping())
 	c := q.Enqueue("", "a", "z", 15*time.Second, commit)
-	assert.Equal(t, "committed", c.State)
-	assert.Equal(t, int32(3), n.Load())
-
-	fail, _ := counted(writeResult{OK: false, Error: "io", Message: "m"})
-	d := q.Enqueue("", "a", "w", 15*time.Second, fail)
-	assert.Equal(t, "failed", d.State)
-	assert.Equal(t, "io", d.Error)
+	assert.Equal(t, pendingStatus{State: "stopping"}, c)
+	assert.Equal(t, int32(2), n.Load())
+	assert.Empty(t, q.Pending("", "a"))
 
 	q.Close() // twice is fine
+}
+
+// A commit that panics has failed: Undo and Close don't wait on it.
+func TestQueueCommitPanics(t *testing.T) {
+	clock := newFakeClock()
+	q := newWriteQueue(clock)
+	commit := func() writeResult { panic("/home/someone/secret.txt") }
+
+	st := q.Enqueue("", "a", "x", 15*time.Second, commit)
+	clock.Advance(15 * time.Second)
+	got := q.Status(st.ID)
+	assert.Equal(t, "failed", got.State)
+	assert.Equal(t, "io", got.Error)
+
+	undone := make(chan pendingStatus)
+	go func() { undone <- q.Undo(st.ID) }()
+	select {
+	case u := <-undone:
+		assert.Equal(t, "failed", u.State)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Undo blocked on a commit that panicked")
+	}
+
+	// One Close commits (and panics) on its own goroutines.
+	other := q.Enqueue("", "a", "y", time.Hour, commit)
+	closed := make(chan struct{})
+	go func() {
+		q.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close blocked on a commit that panicked")
+	}
+	assert.Equal(t, "failed", q.Status(other.ID).State)
+	assert.Equal(t, "io", q.Status(other.ID).Error)
+}
+
+// With the real clock, an Undo racing its item's timer either cancels it
+// (the commit never runs) or answers it committed (it ran once).
+func TestQueueRealClockRace(t *testing.T) {
+	q := newWriteQueue(realClock{})
+	const items = 200
+	runs := make([]atomic.Int32, items)
+	ids := make([]string, items)
+	for i := range items {
+		st := q.Enqueue("", "a", fmt.Sprint(i), time.Millisecond, func() writeResult {
+			runs[i].Add(1)
+			return writeResult{OK: true}
+		})
+		require.Equal(t, "pending", st.State)
+		ids[i] = st.ID
+	}
+	states := make([]string, items)
+	var wg sync.WaitGroup
+	for i := range items {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if i%3 == 0 {
+				time.Sleep(time.Duration(i%5) * 300 * time.Microsecond)
+			}
+			states[i] = q.Undo(ids[i]).State
+		}()
+	}
+	wg.Wait()
+	q.Close()
+	count := map[string]int{}
+	for _, s := range states {
+		count[s]++
+	}
+	t.Logf("Undo answered %v", count)
+	for i := range items {
+		switch states[i] {
+		case "canceled":
+			assert.Equal(t, int32(0), runs[i].Load(), "item %d canceled", i)
+		case "committed":
+			assert.Equal(t, int32(1), runs[i].Load(), "item %d committed", i)
+		default:
+			t.Errorf("item %d: Undo answered %q", i, states[i])
+		}
+		// What Undo answered is what the item stays.
+		assert.Equal(t, states[i], q.Status(ids[i]).State, "item %d", i)
+	}
 }
 
 func TestQueueUndoDuringCommit(t *testing.T) {

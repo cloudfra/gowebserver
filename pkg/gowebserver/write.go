@@ -67,6 +67,7 @@ var writeMessages = map[string]string{
 	"read-only":  "It can't be changed from here.",
 	"invalid":    "That isn't a name in this folder.",
 	"io":         "It couldn't be moved to the trash.",
+	"stopping":   "The server is stopping; try again in a moment.",
 }
 
 type writeRequest struct {
@@ -322,6 +323,12 @@ func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http
 	}
 	if len(req.Paths) > maxWritePaths {
 		return &writeRefusal{status: http.StatusBadRequest, code: "invalid"}
+	}
+	// Once the server is stopping, a delete that would wait out its
+	// window is refused whole: nothing is queued to be lost, nor trashed
+	// without its window.
+	if h.ws.cfg.Delete.Undo > 0 && h.ws.queue != nil && h.ws.queue.Stopping() {
+		return &writeRefusal{status: http.StatusServiceUnavailable, code: "stopping"}
 	}
 	results := h.deleteItems(ctx, dir, req.Paths)
 	*out = writeOutcome{answer: writeResponse{Results: results}, result: operationResult(results), items: len(results)}
