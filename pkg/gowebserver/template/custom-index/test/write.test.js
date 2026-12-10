@@ -68,6 +68,8 @@ function setup(answer, opts) {
   pg.document.createElement = (tag) => { const el = create(tag); made.push(el); return el; };
   const filter = pg.document.getElementById('filter');
   filter.value = opts.filter || '';
+  // The page's scripts run this long after its load began.
+  if (opts.startAt) pg.tick(opts.startAt);
   const d = load(pg, ['custom-index/util.js', 'custom-index/data.js', 'custom-index/folders.js', 'custom-index/list.js', 'custom-index/write.js'],
     ['all', 'listEntries', 'vis', 'applyFilter', 'fileList', 'writeRequest', 'dropEntries', 'toast', 'shake', 'trashItems',
       'tombstone', 'tombstones', 'undoDelete', 'undoLatest', 'UNDO_MARGIN_MS', 'SHAKE_G', 'SHAKE_WINDOW_MS']);
@@ -82,18 +84,21 @@ function setup(answer, opts) {
     tomb: (name) => { const r = rowOf(name); return r && r.querySelector('.tomb'); },
     undoButton: (name) => { const r = rowOf(name); return r && r.querySelector('.tomb-undo'); },
     gets: () => sent.filter((s) => !s.init || !s.init.method || s.init.method === 'GET').map((s) => s.url),
+    heads: () => sent.filter((s) => s.init && s.init.method === 'HEAD').map((s) => s.url),
     posts: () => sent.filter((s) => s.init && s.init.method === 'POST').map((s) => JSON.parse(s.init.body)),
   };
 }
 
 // The server with an undo window: a delete is queued for remaining ms
 // (id "id:NAME"), undo cancels it, and a status is what states says for
-// its id (pending, else).
+// its id (pending, else). A HEAD of an entry's URL answers head(url):
+// 200, else.
 function queue(opts) {
   opts = opts || {};
   const states = opts.states || {};
   const undo = opts.undo || 'canceled';
   return (url, init) => {
+    if (init && init.method === 'HEAD') return opts.head ? opts.head(url) : { status: 200 };
     if (init && init.method === 'POST') {
       const b = JSON.parse(init.body);
       if (b.op === 'delete') {
@@ -180,6 +185,7 @@ test('the refusals each have their words', async () => {
     [{ status: 403, body: { error: 'read-only', reason: 'proxy' } }, 'Read-only: this folder is a proxied site'],
     [{ status: 403, body: { error: 'read-only', reason: 'unsupported' } }, "Read-only: deleting isn't available for this folder"],
     [{ status: 403, body: { error: 'disabled' } }, 'Deleting is turned off on this server'],
+    [{ status: 503, body: { error: 'stopping' } }, 'The server is stopping; try again in a moment'],
     [new Error('offline'), "Couldn't reach the server"],
   ];
   for (const [answer, words] of cases) {
@@ -448,16 +454,85 @@ test('undo answered committed: "Already in the trash"', async () => {
   assert.equal(t.toastText(), 'Already in the trash');
 });
 
-test('unknown at the poll: the item comes back, "The delete was canceled"', async () => {
-  for (const state of ['unknown', 'canceled']) {
-    const t = setup(queue({ remaining: 2000, states: { 'id:Trip #1': { state } } }));
+test('canceled at the poll: the item comes back, "The delete was canceled"', async () => {
+  const t = setup(queue({ remaining: 2000, states: { 'id:Trip #1': { state: 'canceled' } } }));
+  await t.d.trashItems(['Trip #1']);
+  t.pg.tick(2250);
+  await t.pg.settle();
+  assert.equal(t.rowOf('Trip #1').querySelector('.tomb:not(.sinking)'), null);
+  assert.deepEqual(t.names(), ['Trip #1', 'a b.txt']);
+  assert.equal(t.toastText(), 'The delete was canceled');
+  assert.deepEqual(t.heads(), [], 'nothing to look at');
+});
+
+// unknown: the server forgot the delete (it restarted, or long ago). A
+// graceful stop commits what's queued, so the item itself says which.
+test('unknown at the poll, the item gone: buried, "Moved to the trash"', async () => {
+  const t = setup(queue({ remaining: 2000, states: { 'id:Trip #1': { state: 'unknown' } }, head: () => ({ status: 404 }) }));
+  await t.d.trashItems(['Trip #1']);
+  t.pg.tick(2250);
+  await t.pg.settle();
+  assert.deepEqual(t.heads(), ['Trip%20%231/'], 'its own URL, once');
+  t.pg.tick(1000);
+  assert.deepEqual(t.names(), ['a b.txt']);
+  assert.equal(t.d.tombstones.size, 0);
+  assert.equal(t.toastText(), 'Moved to the trash');
+});
+
+test('unknown at the poll, the item still there: it comes back, "The delete was canceled"', async () => {
+  const t = setup(queue({ remaining: 2000, states: { 'id:a b.txt': { state: 'unknown' } } }));
+  await t.d.trashItems(['a b.txt']);
+  t.pg.tick(2250);
+  await t.pg.settle();
+  assert.deepEqual(t.heads(), ['a%20b.txt']);
+  assert.equal(t.rowOf('a b.txt').querySelector('.tomb:not(.sinking)'), null);
+  assert.deepEqual(t.names(), ['Trip #1', 'a b.txt']);
+  assert.equal(t.toastText(), 'The delete was canceled');
+});
+
+test('unknown at the poll, the look fails: locked, and asked again at the next poll', async () => {
+  let head = new Error('offline');
+  const t = setup(queue({ remaining: 2000, states: { 'id:a b.txt': { state: 'unknown' } }, head: () => head }));
+  await t.d.trashItems(['a b.txt']);
+  t.pg.tick(2250);
+  await t.pg.settle();
+  assert.equal(t.heads().length, 1);
+  assert.ok(t.tomb('a b.txt'), 'the tombstone stays');
+  assert.equal(t.undoButton('a b.txt').disabled, true, 'locked');
+  assert.equal(t.undoButton('a b.txt').textContent, 'Moving to the trash…');
+  assert.equal(t.d.tombstones.size, 1);
+  t.pg.tick(999);
+  assert.equal(t.gets().length, 1);
+  head = { status: 404 };
+  t.pg.tick(1);
+  await t.pg.settle();
+  assert.equal(t.gets().length, 2, 'the next poll');
+  assert.equal(t.heads().length, 2, 'and a second look');
+  t.pg.tick(1000);
+  assert.deepEqual(t.names(), ['Trip #1']);
+  assert.equal(t.toastText(), 'Moved to the trash');
+});
+
+test('undo answered unknown: the item is looked at, not taken as back', async () => {
+  for (const [status, back, words] of [[404, false, 'Already in the trash'], [200, true, '']]) {
+    const t = setup(queue({ undo: 'unknown', head: () => ({ status }) }));
     await t.d.trashItems(['Trip #1']);
-    t.pg.tick(2250);
+    const got = await t.d.undoDelete('id:Trip #1');
     await t.pg.settle();
-    assert.equal(t.rowOf('Trip #1').querySelector('.tomb:not(.sinking)'), null, state);
-    assert.deepEqual(t.names(), ['Trip #1', 'a b.txt'], state);
-    assert.equal(t.toastText(), 'The delete was canceled', state);
+    t.pg.tick(1000);
+    assert.equal(got, back, String(status));
+    assert.deepEqual(t.heads(), ['Trip%20%231/'], String(status));
+    assert.equal(t.d.tombstones.size, 0, String(status));
+    assert.deepEqual(t.names(), back ? ['Trip #1', 'a b.txt'] : ['a b.txt'], String(status));
+    if (words) assert.equal(t.toastText(), words);
   }
+  // The look fails: still locked, the poll asks again.
+  const t = setup(queue({ undo: 'unknown', head: () => new Error('offline') }));
+  await t.d.trashItems(['Trip #1']);
+  assert.equal(await t.d.undoDelete('id:Trip #1'), false);
+  await t.pg.settle();
+  assert.equal(t.undoButton('Trip #1').disabled, true);
+  assert.equal(t.d.tombstones.size, 1);
 });
 
 test('one status request for tombstones due together', async () => {
@@ -634,6 +709,99 @@ test('an undo that fails after its delete came due: the poll still settles it', 
   t.pg.tick(1000);
   assert.deepEqual(t.names(), ['a b.txt'], 'and settled');
   assert.equal(t.d.tombstones.size, 0);
+});
+
+// Holds t's delete requests until the test calls the function returned
+// (which answers the latest), the rest going to server.
+function holdDeletes(t, server) {
+  let answer = null;
+  t.pg.fetch = (url, init) => {
+    if (init && init.method === 'POST' && JSON.parse(init.body).op === 'delete') {
+      t.sent.push({ url, init });
+      return new Promise((resolve) => {
+        answer = () => resolve({ ok: true, status: 200, json: () => Promise.resolve(server(url, init).body) });
+      });
+    }
+    const a = server(url, init);
+    t.sent.push({ url, init });
+    return Promise.resolve({ ok: a.status === 200, status: a.status, json: () => Promise.resolve(a.body) });
+  };
+  return () => answer();
+}
+
+test('the window is counted from when the delete was sent, not answered', async () => {
+  const server = queue({ remaining: 15000 });
+  const t = setup(server);
+  const answer = holdDeletes(t, server);
+  const done = t.d.trashItems(['Trip #1']);
+  // The answer takes 4 s: the server counted its 15 s from about when
+  // it was sent.
+  t.pg.tick(4000);
+  answer();
+  await done;
+  await t.pg.settle();
+  assert.equal(t.d.tombstones.get('Trip #1').deadline, 15000, 'anchored at the send');
+  t.pg.tick(15000 - 4000 - 1000 - 1);
+  assert.ok(!t.undoButton('Trip #1').disabled);
+  t.pg.tick(1);
+  assert.equal(t.undoButton('Trip #1').disabled, true, 'locked 1 s before the server commits');
+
+  // An answer slower than the window: the tombstone is locked at once.
+  const slow = queue({ remaining: 3000 });
+  const late = setup(slow);
+  const answerLate = holdDeletes(late, slow);
+  const d2 = late.d.trashItems(['a b.txt']);
+  late.pg.tick(2500);
+  answerLate();
+  await d2;
+  await late.pg.settle();
+  assert.equal(late.undoButton('a b.txt').disabled, true);
+  assert.equal(late.undoButton('a b.txt').textContent, 'Moving to the trash…');
+});
+
+test('a reloaded page whose scripts start late counts from the load', async () => {
+  const pending = [{ id: 'p1', name: 'a b.txt', state: 'pending', remaining: 6000 }, { id: 'p2', name: 'Trip #1', state: 'pending', remaining: 2500 }];
+  const t = setup(queue(), { startAt: 3000, write: { pending } });
+  await t.pg.settle();
+  assert.equal(t.d.tombstones.get('a b.txt').deadline, 6000);
+  assert.ok(!t.undoButton('a b.txt').disabled);
+  t.pg.tick(6000 - 1000 - 3000 - 1);
+  assert.ok(!t.undoButton('a b.txt').disabled);
+  t.pg.tick(1);
+  assert.equal(t.undoButton('a b.txt').disabled, true, '1 s before 6 s from the load');
+  // One whose window had ended by the time the scripts ran starts locked.
+  const b = t.undoButton('Trip #1');
+  assert.equal(b.disabled, true);
+  assert.equal(b.textContent, 'Moving to the trash…');
+});
+
+test('a second Trash of the same item, while the first is out or tombstoned, is ignored', async () => {
+  const server = queue();
+  const t = setup(server);
+  const answer = holdDeletes(t, server);
+  const first = t.d.trashItems(['Trip #1']);
+  await t.d.trashItems(['Trip #1']);
+  assert.equal(t.posts().length, 1, 'not sent twice while out');
+  answer();
+  await first;
+  await t.pg.settle();
+  assert.equal(t.doc.querySelectorAll('.fall-ghost').length, 1, 'it falls');
+  await t.d.trashItems(['Trip #1']);
+  await t.pg.settle();
+  assert.equal(t.posts().length, 1, 'not sent while tombstoned');
+  assert.equal(t.doc.querySelectorAll('.fall-ghost').length, 1, 'it falls once');
+  // Another item still goes, and with it only what isn't on its way.
+  const other = t.d.trashItems(['Trip #1', 'a b.txt']);
+  answer();
+  await other;
+  assert.deepEqual(t.posts().map((p) => p.paths), [['Trip #1'], ['a b.txt']]);
+});
+
+test('a refused Trash can be tapped again', async () => {
+  const t = setup({ status: 403, body: { error: 'disabled' } });
+  await t.d.trashItems(['Trip #1']);
+  await t.d.trashItems(['Trip #1']);
+  assert.equal(t.posts().length, 2);
 });
 
 test('a lock timer that comes late: no undo once the time has passed', async () => {

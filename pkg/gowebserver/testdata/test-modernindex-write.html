@@ -15523,6 +15523,7 @@
         if (err.error === 'network') return "Couldn't reach the server";
         if (err.error === 'read-only') return READ_ONLY_WORDS[err.reason] || 'Read-only: nothing here can be deleted';
         if (err.error === 'disabled') return 'Deleting is turned off on this server';
+        if (err.error === 'stopping') return 'The server is stopping; try again in a moment';
         return "Couldn't delete: the server refused (" + (err.error || err.status) + ')';
       }
 
@@ -15535,10 +15536,22 @@
       
       
       
+      
+      
+      var deleting = new Set();
       function trashItems(names) {
         
         askMotion();
+        names = names.filter(function (n) { return !deleting.has(n) && !tombstones.has(n); });
+        if (!names.length) return Promise.resolve();
+        names.forEach(function (n) { deleting.add(n); });
+        function answered() { names.forEach(function (n) { deleting.delete(n); }); }
+        
+        
+        
+        var sent = performance.now();
         return writeRequest('delete', names).then(function (body) {
+          answered();
           var queued = [], gone = [], failed = [];
           (Array.isArray(body.results) ? body.results : []).forEach(function (r) {
             (!r.ok ? failed : r.id ? queued : gone).push(r);
@@ -15552,7 +15565,7 @@
           if (words.length) toast(words.join('. '), failed.length ? 'error' : 'ok');
           queued.forEach(function (r) {
             fall(r.path);
-            tombstone(r.path, r.id, r.remaining, true);
+            tombstone(r.path, r.id, r.remaining, true, sent);
           });
           if (queued.length) focusUndo(queued[0].path);
           if (gone.length) {
@@ -15561,6 +15574,7 @@
             closeUp(paths);
           }
         }, function (err) {
+          answered();
           names.forEach(function (n) { elementsFor(n).forEach(shake); });
           toast(refusalWords(err || {}), 'error');
         });
@@ -15578,16 +15592,20 @@
       
       
       
+      
       var tombstones = new Map();
 
       
       
       
-      function tombstone(name, id, remaining, rise) {
+      
+      
+      
+      function tombstone(name, id, remaining, rise, since) {
         var had = tombstones.get(name);
         if (had) { clearTimeout(had.lockTimer); clearTimeout(had.secTimer); }
-        var now = performance.now(), left = Math.max(0, +remaining || 0);
-        var t = { id: id, deadline: now + left, due: now + left + STATUS_LAG_MS, locked: left <= UNDO_MARGIN_MS, undoing: false, els: had ? had.els : [] };
+        var now = performance.now(), deadline = (+since || 0) + Math.max(0, +remaining || 0), left = deadline - now;
+        var t = { id: id, deadline: deadline, due: Math.max(now, deadline + STATUS_LAG_MS), locked: left <= UNDO_MARGIN_MS, undoing: false, probing: false, els: had ? had.els : [] };
         tombstones.set(name, t);
         elementsFor(name).forEach(function (el) { drawTomb(el, name, t, rise); });
         if (!t.locked) t.lockTimer = setTimeout(function () { lock(t); }, left - UNDO_MARGIN_MS);
@@ -15751,12 +15769,62 @@
         } else if (r.state === 'failed') {
           bringBack(name, { shake: true });
           toast(failedWords(name, r), 'error');
+        } else if (r.state === 'unknown') {
+          settleUnknown(name, false);
         } else {
-          
           
           bringBack(name, {});
           toast('The delete was canceled', 'info');
         }
+      }
+
+      
+      
+      function entryURL(name) {
+        for (var i = 0; i < listEntries.length; i++) {
+          var f = listEntries[i];
+          if (f.name === name) return f.url + (f.kind === 2 ? '/' : '');
+        }
+        return encodeURIComponent(name);
+      }
+
+      
+      
+      function stillThere(name) {
+        return fetch(entryURL(name), { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' }).then(function (res) {
+          if (res.status === 404 || res.status === 410) return false;
+          return res.ok ? true : null;
+        }, function () { return null; });
+      }
+
+      
+      
+      
+      
+      
+      
+      function settleUnknown(name, undo) {
+        var t = tombstones.get(name);
+        if (!t || t.probing) return Promise.resolve(false);
+        t.probing = true;
+        lock(t);
+        return stillThere(name).then(function (there) {
+          if (tombstones.get(name) !== t) return false;
+          t.probing = false;
+          if (there === true) {
+            bringBack(name, { focus: undo });
+            if (!undo) toast('The delete was canceled', 'info');
+            return true;
+          }
+          if (there === false) {
+            bury(name);
+            toast(undo ? 'Already in the trash' : 'Moved to the trash', undo ? 'info' : 'ok');
+            return false;
+          }
+          t.due = Math.max(t.due, performance.now() + POLL_MS);
+          scheduleCheck();
+          return false;
+        });
       }
 
       
@@ -15776,10 +15844,11 @@
           var r = (Array.isArray(body.results) && body.results[0]) || {};
           if (tombstones.get(name) !== t) return false;
           t.undoing = false;
-          if (r.state === 'canceled' || r.state === 'unknown') {
+          if (r.state === 'canceled') {
             bringBack(name, { focus: true });
             return true;
           }
+          if (r.state === 'unknown') return settleUnknown(name, true);
           if (r.state === 'committed') {
             bury(name);
             toast('Already in the trash', 'info');
@@ -15825,7 +15894,7 @@
         checkTimer = 0;
         if (checking) return; 
         var next = Infinity;
-        tombstones.forEach(function (t) { if (!t.undoing && t.due < next) next = t.due; });
+        tombstones.forEach(function (t) { if (!t.undoing && !t.probing && t.due < next) next = t.due; });
         if (next === Infinity) return;
         checkTimer = setTimeout(checkNow, Math.max(0, next - performance.now()));
       }
@@ -15834,7 +15903,7 @@
         checkTimer = 0;
         var now = performance.now(), ids = [];
         tombstones.forEach(function (t) {
-          if (t.undoing || t.due > now) return;
+          if (t.undoing || t.probing || t.due > now) return;
           ids.push(t.id);
           
           t.due = now + POLL_MS;
@@ -15845,7 +15914,8 @@
           checking = false;
           (Array.isArray(body.results) ? body.results : []).forEach(function (r) {
             var name = r && r.state !== 'pending' ? nameOf(r.id) : null;
-            if (name !== null && !tombstones.get(name).undoing) ended(name, r);
+            var t = name === null ? null : tombstones.get(name);
+            if (t && !t.undoing && !t.probing) ended(name, r);
           });
           scheduleCheck();
         }, function () {
@@ -15967,8 +16037,12 @@
         }
 
         
+        
+        
+        
+        
         ((CFG.write && CFG.write.pending) || []).forEach(function (p) {
-          if (!p.state || p.state === 'pending') tombstone(p.name, p.id, p.remaining, false);
+          if (!p.state || p.state === 'pending') tombstone(p.name, p.id, p.remaining, false, 0);
         });
       })();
 

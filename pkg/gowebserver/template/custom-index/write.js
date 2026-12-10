@@ -355,6 +355,7 @@ function refusalWords(err) {
   if (err.error === 'network') return "Couldn't reach the server";
   if (err.error === 'read-only') return READ_ONLY_WORDS[err.reason] || 'Read-only: nothing here can be deleted';
   if (err.error === 'disabled') return 'Deleting is turned off on this server';
+  if (err.error === 'stopping') return 'The server is stopping; try again in a moment';
   return "Couldn't delete: the server refused (" + (err.error || err.status) + ')';
 }
 
@@ -366,11 +367,23 @@ function failedWords(name, r) {
 // Moves the entries named to the trash. Those the server queued fall
 // out of their places and leave a tombstone to undo them; those it
 // trashed at once (no undo window) fall and the rest closes up; those
-// it refused shake, and a toast says why.
+// it refused shake, and a toast says why. A name already on its way (a
+// delete asked and not answered, or a tombstone) is left out, so that a
+// second tap doesn't play its fall again.
+var deleting = new Set();
 function trashItems(names) {
   // iOS asks for motion (shake to undo) only from within a tap.
   askMotion();
+  names = names.filter(function (n) { return !deleting.has(n) && !tombstones.has(n); });
+  if (!names.length) return Promise.resolve();
+  names.forEach(function (n) { deleting.add(n); });
+  function answered() { names.forEach(function (n) { deleting.delete(n); }); }
+  // The server's remaining is counted from when it got the request, which
+  // is after this: counted from here, the page's window ends no later
+  // than the server's, however slow the answer.
+  var sent = performance.now();
   return writeRequest('delete', names).then(function (body) {
+    answered();
     var queued = [], gone = [], failed = [];
     (Array.isArray(body.results) ? body.results : []).forEach(function (r) {
       (!r.ok ? failed : r.id ? queued : gone).push(r);
@@ -384,7 +397,7 @@ function trashItems(names) {
     if (words.length) toast(words.join('. '), failed.length ? 'error' : 'ok');
     queued.forEach(function (r) {
       fall(r.path);
-      tombstone(r.path, r.id, r.remaining, true);
+      tombstone(r.path, r.id, r.remaining, true, sent);
     });
     if (queued.length) focusUndo(queued[0].path);
     if (gone.length) {
@@ -393,6 +406,7 @@ function trashItems(names) {
       closeUp(paths);
     }
   }, function (err) {
+    answered();
     names.forEach(function (n) { elementsFor(n).forEach(shake); });
     toast(refusalWords(err || {}), 'error');
   });
@@ -406,20 +420,24 @@ function trashItems(names) {
 // scroll, so the tombstones are kept here by name and put back on any
 // row or tile built for one (watchBuilt).
 
-// name -> {id, deadline, due, locked, undoing, els, lockTimer, secTimer}:
-// deadline is when the server commits it (performance.now() time), due
-// when the page asks what became of it, els the rows and tiles it's
-// drawn on.
+// name -> {id, deadline, due, locked, undoing, probing, els, lockTimer,
+// secTimer}: deadline is when the server commits it (performance.now()
+// time; never later than the server's), due when the page asks what
+// became of it, probing while the page looks whether an item the server
+// forgot is still there, els the rows and tiles it's drawn on.
 var tombstones = new Map();
 
 // Puts a tombstone on the item named, for the queued delete id that the
-// server commits in remaining ms. rise: it rises into place (else it's
-// just there, as on a page reloaded).
-function tombstone(name, id, remaining, rise) {
+// server commits remaining ms after since (a performance.now() time from
+// before the server counted: when the request was sent, or 0, the start
+// of the page's load, for a page the server drew). rise: it rises into
+// place (else it's just there, as on a page reloaded). One already past
+// its window is drawn locked.
+function tombstone(name, id, remaining, rise, since) {
   var had = tombstones.get(name);
   if (had) { clearTimeout(had.lockTimer); clearTimeout(had.secTimer); }
-  var now = performance.now(), left = Math.max(0, +remaining || 0);
-  var t = { id: id, deadline: now + left, due: now + left + STATUS_LAG_MS, locked: left <= UNDO_MARGIN_MS, undoing: false, els: had ? had.els : [] };
+  var now = performance.now(), deadline = (+since || 0) + Math.max(0, +remaining || 0), left = deadline - now;
+  var t = { id: id, deadline: deadline, due: Math.max(now, deadline + STATUS_LAG_MS), locked: left <= UNDO_MARGIN_MS, undoing: false, probing: false, els: had ? had.els : [] };
   tombstones.set(name, t);
   elementsFor(name).forEach(function (el) { drawTomb(el, name, t, rise); });
   if (!t.locked) t.lockTimer = setTimeout(function () { lock(t); }, left - UNDO_MARGIN_MS);
@@ -583,12 +601,62 @@ function ended(name, r) {
   } else if (r.state === 'failed') {
     bringBack(name, { shake: true });
     toast(failedWords(name, r), 'error');
+  } else if (r.state === 'unknown') {
+    settleUnknown(name, false);
   } else {
-    // canceled (undone on another page) or unknown (the server forgot
-    // it: it restarted).
+    // canceled (undone on another page).
     bringBack(name, {});
     toast('The delete was canceled', 'info');
   }
+}
+
+// The URL of the entry named, as the page links it (a folder's with its
+// slash).
+function entryURL(name) {
+  for (var i = 0; i < listEntries.length; i++) {
+    var f = listEntries[i];
+    if (f.name === name) return f.url + (f.kind === 2 ? '/' : '');
+  }
+  return encodeURIComponent(name);
+}
+
+// Whether the item named is still served: true, false when it's gone
+// (404, 410), null when that can't be told now.
+function stillThere(name) {
+  return fetch(entryURL(name), { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' }).then(function (res) {
+    if (res.status === 404 || res.status === 410) return false;
+    return res.ok ? true : null;
+  }, function () { return null; });
+}
+
+// The server doesn't know the delete of the item named (it restarted, or
+// forgot it after a while): it may have been committed (a graceful stop
+// commits what's queued) or dropped (a crash). Whether the item is still
+// there says which. Until that's known, Undo is off; when it can't be
+// told, the next poll asks again. undo: the person asked for it back.
+// Resolves to whether it came back.
+function settleUnknown(name, undo) {
+  var t = tombstones.get(name);
+  if (!t || t.probing) return Promise.resolve(false);
+  t.probing = true;
+  lock(t);
+  return stillThere(name).then(function (there) {
+    if (tombstones.get(name) !== t) return false;
+    t.probing = false;
+    if (there === true) {
+      bringBack(name, { focus: undo });
+      if (!undo) toast('The delete was canceled', 'info');
+      return true;
+    }
+    if (there === false) {
+      bury(name);
+      toast(undo ? 'Already in the trash' : 'Moved to the trash', undo ? 'info' : 'ok');
+      return false;
+    }
+    t.due = Math.max(t.due, performance.now() + POLL_MS);
+    scheduleCheck();
+    return false;
+  });
 }
 
 // Whether t's window is over, by the clock: its lock timer can come
@@ -608,10 +676,11 @@ function undoDelete(id) {
     var r = (Array.isArray(body.results) && body.results[0]) || {};
     if (tombstones.get(name) !== t) return false;
     t.undoing = false;
-    if (r.state === 'canceled' || r.state === 'unknown') {
+    if (r.state === 'canceled') {
       bringBack(name, { focus: true });
       return true;
     }
+    if (r.state === 'unknown') return settleUnknown(name, true);
     if (r.state === 'committed') {
       bury(name);
       toast('Already in the trash', 'info');
@@ -657,7 +726,7 @@ function scheduleCheck() {
   checkTimer = 0;
   if (checking) return; // again when the answer's in
   var next = Infinity;
-  tombstones.forEach(function (t) { if (!t.undoing && t.due < next) next = t.due; });
+  tombstones.forEach(function (t) { if (!t.undoing && !t.probing && t.due < next) next = t.due; });
   if (next === Infinity) return;
   checkTimer = setTimeout(checkNow, Math.max(0, next - performance.now()));
 }
@@ -666,7 +735,7 @@ function checkNow() {
   checkTimer = 0;
   var now = performance.now(), ids = [];
   tombstones.forEach(function (t) {
-    if (t.undoing || t.due > now) return;
+    if (t.undoing || t.probing || t.due > now) return;
     ids.push(t.id);
     // Asked again in a while unless the answer settles it.
     t.due = now + POLL_MS;
@@ -677,7 +746,8 @@ function checkNow() {
     checking = false;
     (Array.isArray(body.results) ? body.results : []).forEach(function (r) {
       var name = r && r.state !== 'pending' ? nameOf(r.id) : null;
-      if (name !== null && !tombstones.get(name).undoing) ended(name, r);
+      var t = name === null ? null : tombstones.get(name);
+      if (t && !t.undoing && !t.probing) ended(name, r);
     });
     scheduleCheck();
   }, function () {
@@ -798,8 +868,12 @@ function onMotion(e) {
     [$('files-body'), $('media')].forEach(function (box) { if (box) watch.observe(box, { childList: true }); });
   }
 
-  // A page loaded while deletes are queued shows their tombstones.
+  // A page loaded while deletes are queued shows their tombstones. Their
+  // remaining was counted while the server drew the page, which is after
+  // the page's load began (performance's time 0): counted from then, the
+  // page's window ends no later than the server's, however late this
+  // runs.
   ((CFG.write && CFG.write.pending) || []).forEach(function (p) {
-    if (!p.state || p.state === 'pending') tombstone(p.name, p.id, p.remaining, false);
+    if (!p.state || p.state === 'pending') tombstone(p.name, p.id, p.remaining, false, 0);
   });
 })();

@@ -417,7 +417,14 @@ page can still undo.
   the person can restore it) or `failed`.
 - **Time is sent as `remaining` milliseconds,** never as a clock time,
   so a page whose clock is off counts down right. The page treats the
-  window as ending 1 s early, so an Undo it shows never arrives late.
+  window as ending 1 s early, so an Undo it shows never arrives late,
+  and counts `remaining` from before the server did: from when it sent
+  the delete, or, on a reloaded page, from the start of its load.
+- **`unknown`** (the server restarted, or forgot the item after 10
+  minutes) may mean committed, as a graceful stop commits: the page
+  asks `HEAD` of the item's URL. Gone: buried, "Moved to the trash";
+  there: it comes back; no answer: still locked, asked at the next
+  poll. An undo answered `unknown` does the same.
 - **A reloaded page:** the listing carries the folder's queued deletes
   in `GOWS.write.pending` (`[{id, name, remaining}]`), and the page
   draws their tombstones with the time left. Any page showing the
