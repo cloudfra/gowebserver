@@ -8209,7 +8209,7 @@
       
       media: [],
       
-      write: {"ops":{"delete":true},"readOnly":false}
+      write: {"ops":{"delete":true},"undo":15000,"pending":[],"readOnly":false}
     };
   </script>
   <script>
@@ -15727,6 +15727,9 @@
         addEventListener('scroll', function () { closeItemMenu(false); }, { passive: true });
         addEventListener('resize', function () { closeItemMenu(false); });
       })();
+
+      
+      function detailsFromInfo(info, entry) { return []; }
 
       
       (function () {

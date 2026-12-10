@@ -16,6 +16,7 @@ package gowebserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -34,6 +35,7 @@ import (
 	"github.com/cloudfra/ufs"
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDirEntryString(t *testing.T) {
@@ -411,7 +413,7 @@ func TestListingWriteOff(t *testing.T) {
 func TestListingWriteOn(t *testing.T) {
 	ws := &writeSetup{cfg: Write{Enabled: true, Delete: WriteDelete{Enabled: true}}, mounts: map[string]string{"": ""}}
 	body := writeListing(t, t.TempDir(), "/", ws)
-	assert.Contains(t, body, `write: {"ops":{"delete":true},"readOnly":false}`)
+	assert.Contains(t, body, `write: {"ops":{"delete":true},"undo":0,"pending":[],"readOnly":false}`)
 	assert.Contains(t, body, "function writeRequest(")
 	assert.Contains(t, body, "function openItemMenu(")
 	assert.Contains(t, body, `id="ui-trash"`)
@@ -430,4 +432,42 @@ func TestListingWriteReadOnlyArchive(t *testing.T) {
 	ws := &writeSetup{cfg: Write{Enabled: true, Delete: WriteDelete{Enabled: true}}, mounts: map[string]string{"": ""}}
 	body := writeListing(t, dir, "/x.zip.d/", ws)
 	assert.Contains(t, body, `"readOnly":"archive"`)
+}
+
+// pageWriteJSON parses GOWS.write out of a listing.
+func pageWriteJSON(t *testing.T, body string) pageWrite {
+	t.Helper()
+	const key = "write: "
+	i := strings.Index(body, key)
+	require.GreaterOrEqual(t, i, 0, "no write: in the page")
+	var pw pageWrite
+	dec := json.NewDecoder(strings.NewReader(body[i+len(key):]))
+	require.NoError(t, dec.Decode(&pw))
+	return pw
+}
+
+func TestListingWritePending(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o755))
+	writeFile(t, filepath.Join(dir, "Trip #1"), "a")
+	writeFile(t, filepath.Join(dir, `a&b "c".txt`), "b")
+	ts, ws, _ := queuedTestServer(t, dir, 15*time.Second, nil)
+	postDelete(t, ts, "/", "Trip #1")
+	postDelete(t, ts, "/", `a&b "c".txt`)
+
+	pw := pageWriteJSON(t, writeListing(t, dir, "/", ws))
+	assert.Equal(t, int64(15000), pw.Undo)
+	var names []string
+	for _, p := range pw.Pending {
+		names = append(names, p.Name)
+		assert.Equal(t, "pending", p.State)
+		assert.NotEmpty(t, p.ID)
+		assert.Positive(t, p.Remaining)
+		assert.LessOrEqual(t, p.Remaining, int64(15000))
+	}
+	assert.ElementsMatch(t, []string{"Trip #1", `a&b "c".txt`}, names)
+
+	sub := writeListing(t, dir, "/sub/", ws)
+	assert.Contains(t, sub, `"pending":[]`)
+	assert.Empty(t, pageWriteJSON(t, sub).Pending)
 }

@@ -261,8 +261,12 @@ type customIndexReport struct {
 // pageWrite is GOWS.write: the operations on and, for a folder that
 // can't be written, why ("archive", "git", "proxy", "unsupported").
 type pageWrite struct {
-	Ops      pageWriteOps `json:"ops"`
-	ReadOnly any          `json:"readOnly"` // false or the reason
+	Ops pageWriteOps `json:"ops"`
+	// Undo is the window of a queued delete in milliseconds; Pending the
+	// deletes of this folder still waiting in it (never null).
+	Undo     int64           `json:"undo"`
+	Pending  []pendingStatus `json:"pending"`
+	ReadOnly any             `json:"readOnly"` // false or the reason
 }
 
 type pageWriteOps struct {
@@ -462,10 +466,21 @@ func (c *customIndexHandler) serveListing(w http.ResponseWriter, r *http.Request
 		ApplicationBuildstamp: internal.Buildstamp(),
 	}
 	if c.ws != nil {
-		params.Write = &pageWrite{Ops: pageWriteOps{Delete: c.ws.cfg.DeleteOn()}, ReadOnly: false}
+		params.Write = &pageWrite{
+			Ops:      pageWriteOps{Delete: c.ws.cfg.DeleteOn()},
+			Undo:     c.ws.cfg.Delete.Undo.Milliseconds(),
+			Pending:  []pendingStatus{},
+			ReadOnly: false,
+		}
 		dir := path
 		if dir == "." {
 			dir = ""
+		}
+		if c.ws.queue != nil {
+			// The write handler keys its queue by the trimmed request path.
+			if p := c.ws.queue.Pending(c.ws, strings.Trim(dir, "/")); len(p) > 0 {
+				params.Write.Pending = p
+			}
 		}
 		if reason := folderReason(c.baseFS, c.ws, dir); reason != "" {
 			params.Write.ReadOnly = reason

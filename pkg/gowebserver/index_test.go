@@ -84,7 +84,7 @@ func TestIndexHTMLWrite(t *testing.T) {
 	const sourceFile = "pkg/gowebserver/testdata/test-modernindex-write.html"
 
 	params, _ := indexReport([]string{"/ok", "/abc"})
-	params.Write = &pageWrite{Ops: pageWriteOps{Delete: deleteOn.DeleteOn()}, ReadOnly: false}
+	params.Write = &pageWrite{Ops: pageWriteOps{Delete: deleteOn.DeleteOn()}, Undo: 15000, Pending: []pendingStatus{}, ReadOnly: false}
 	var buf bytes.Buffer
 	if err := executeTemplate(customIndexHTML, params, &buf); err != nil {
 		t.Fatal(err)
