@@ -287,9 +287,13 @@ function swipeMount(el, name, kind) {
     }
   }
   // What's tapped in the panel is the panel's: it doesn't open the item.
+  // With reduced motion the details cover the item: a tap on them is a
+  // tap on the open item, and closes it (not the click a swipe ends in).
   panel.addEventListener('click', function (e) {
     e.preventDefault();
     e.stopPropagation();
+    if (kind === 'details' && el.classList.contains('swipe-still') && swipeOpen && swipeOpen.panel === panel &&
+      !(el._swipeClickUntil > performance.now())) closeSwipe();
   });
   var still = reducedMotion.matches;
   el.classList.add('swiping');

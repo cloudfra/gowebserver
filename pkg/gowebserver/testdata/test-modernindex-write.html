@@ -15186,6 +15186,9 @@
       var STATUS_LAG_MS = 250, POLL_MS = 1000;
       
       
+      var POLL_BACKOFF_MAX_MS = 30000;
+      
+      
       var FALL_MS = 900, FLY_BACK_MS = 640, SINK_MS = 260, CRUMBLE_MS = 520, FADE_MS = 180;
       
       var LAND_EASE = 'cubic-bezier(.34,1.56,.64,1)';
@@ -15593,7 +15596,10 @@
       
       
       
+      
       var tombstones = new Map();
+      
+      var tombIds = new Map();
 
       
       
@@ -15603,10 +15609,16 @@
       
       function tombstone(name, id, remaining, rise, since) {
         var had = tombstones.get(name);
-        if (had) { clearTimeout(had.lockTimer); clearTimeout(had.secTimer); }
+        if (had) {
+          clearTimeout(had.lockTimer);
+          clearTimeout(had.secTimer);
+          if (tombIds.get(had.id) === name) tombIds.delete(had.id);
+        }
         var now = performance.now(), deadline = (+since || 0) + Math.max(0, +remaining || 0), left = deadline - now;
         var t = { id: id, deadline: deadline, due: Math.max(now, deadline + STATUS_LAG_MS), locked: left <= UNDO_MARGIN_MS, undoing: false, probing: false, els: had ? had.els : [] };
         tombstones.set(name, t);
+        tombIds.set(id, name);
+        syncWatch();
         elementsFor(name).forEach(function (el) { drawTomb(el, name, t, rise); });
         if (!t.locked) t.lockTimer = setTimeout(function () { lock(t); }, left - UNDO_MARGIN_MS);
         if (!t.locked && reducedMotion.matches) tickSecs(t);
@@ -15704,16 +15716,23 @@
         clearTimeout(t.lockTimer);
         clearTimeout(t.secTimer);
         tombstones.delete(name);
+        if (tombIds.get(t.id) === name) tombIds.delete(t.id);
         scheduleCheck();
         syncShake();
+        syncWatch();
         return t;
       }
 
       
       function nameOf(id) {
-        var name = null;
-        tombstones.forEach(function (t, n) { if (t.id === id) name = n; });
-        return name;
+        var name = tombIds.get(id);
+        return name === undefined ? null : name;
+      }
+
+      
+      
+      function backoffAfter(wait) {
+        return wait ? Math.min(wait * 2, POLL_BACKOFF_MAX_MS) : POLL_MS;
       }
 
       
@@ -15790,6 +15809,7 @@
 
       
       
+      
       function stillThere(name) {
         return fetch(entryURL(name), { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' }).then(function (res) {
           if (res.status === 404 || res.status === 410) return false;
@@ -15821,7 +15841,9 @@
             toast(undo ? 'Already in the trash' : 'Moved to the trash', undo ? 'info' : 'ok');
             return false;
           }
-          t.due = Math.max(t.due, performance.now() + POLL_MS);
+          
+          t.backoff = backoffAfter(t.backoff);
+          t.due = Math.max(t.due, performance.now() + t.backoff);
           scheduleCheck();
           return false;
         });
@@ -15887,7 +15909,9 @@
       
       
       
-      var checkTimer = 0, checking = false;
+      
+      
+      var checkTimer = 0, checking = false, checkBackoff = 0;
 
       function scheduleCheck() {
         clearTimeout(checkTimer);
@@ -15912,6 +15936,7 @@
         checking = true;
         writeAnswer(fetch('./?write&ids=' + ids.map(encodeURIComponent).join(','), { credentials: 'same-origin' })).then(function (body) {
           checking = false;
+          checkBackoff = 0;
           (Array.isArray(body.results) ? body.results : []).forEach(function (r) {
             var name = r && r.state !== 'pending' ? nameOf(r.id) : null;
             var t = name === null ? null : tombstones.get(name);
@@ -15920,8 +15945,50 @@
           scheduleCheck();
         }, function () {
           checking = false;
+          checkBackoff = backoffAfter(checkBackoff);
+          var later = performance.now() + checkBackoff;
+          ids.forEach(function (id) {
+            var name = nameOf(id), t = name === null ? null : tombstones.get(name);
+            if (!t) return;
+            lock(t);
+            t.due = Math.max(t.due, later);
+          });
           scheduleCheck();
         });
+      }
+
+      
+      
+      
+      
+      
+      var tombWatch = null, tombWatching = false;
+
+      function markBuilt(el, name) {
+        var t = tombstones.get(name);
+        if (t) drawTomb(el, name, t, false);
+      }
+
+      function tombsBuilt(records) {
+        if (!tombstones.size) return;
+        records.forEach(function (rec) {
+          for (var i = 0; i < rec.addedNodes.length; i++) {
+            var n = rec.addedNodes[i];
+            if (n._file) { markBuilt(n, n._file.name); continue; }
+            if (!n.classList || !n.classList.contains('m-row')) continue;
+            for (var c = n.firstChild; c; c = c.nextSibling) if (c._item) markBuilt(c, c._item.name);
+          }
+        });
+      }
+
+      
+      function syncWatch() {
+        var on = tombstones.size > 0;
+        if (on === tombWatching || !window.MutationObserver) return;
+        tombWatching = on;
+        if (!on) { tombWatch.disconnect(); return; }
+        tombWatch = tombWatch || new MutationObserver(tombsBuilt);
+        [$('files-body'), $('media')].forEach(function (box) { if (box) tombWatch.observe(box, { childList: true }); });
       }
 
       
@@ -16012,29 +16079,6 @@
           if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
           if (undoLatest()) e.preventDefault();
         });
-
-        
-        
-        
-        function mark(el, name) {
-          var t = tombstones.get(name);
-          if (t) drawTomb(el, name, t, false);
-        }
-        function built(records) {
-          if (!tombstones.size) return;
-          records.forEach(function (rec) {
-            for (var i = 0; i < rec.addedNodes.length; i++) {
-              var n = rec.addedNodes[i];
-              if (n._file) { mark(n, n._file.name); continue; }
-              if (!n.classList || !n.classList.contains('m-row')) continue;
-              for (var c = n.firstChild; c; c = c.nextSibling) if (c._item) mark(c, c._item.name);
-            }
-          });
-        }
-        if (window.MutationObserver) {
-          var watch = new MutationObserver(built);
-          [$('files-body'), $('media')].forEach(function (box) { if (box) watch.observe(box, { childList: true }); });
-        }
 
         
         
@@ -16335,9 +16379,13 @@
           }
         }
         
+        
+        
         panel.addEventListener('click', function (e) {
           e.preventDefault();
           e.stopPropagation();
+          if (kind === 'details' && el.classList.contains('swipe-still') && swipeOpen && swipeOpen.panel === panel &&
+            !(el._swipeClickUntil > performance.now())) closeSwipe();
         });
         var still = reducedMotion.matches;
         el.classList.add('swiping');

@@ -16,6 +16,9 @@ var UNDO_MARGIN_MS = 1000;
 // The page asks what became of a delete this long after the server's
 // time, and again every POLL_MS while it's still on its way.
 var STATUS_LAG_MS = 250, POLL_MS = 1000;
+// A status or a look that fails is asked again later each time, from
+// POLL_MS doubling up to POLL_BACKOFF_MAX_MS, until one is answered.
+var POLL_BACKOFF_MAX_MS = 30000;
 // The fall, the flight back up, the tombstone sinking away and
 // crumbling, and the fades that stand for them with reduced motion.
 var FALL_MS = 900, FLY_BACK_MS = 640, SINK_MS = 260, CRUMBLE_MS = 520, FADE_MS = 180;
@@ -420,12 +423,15 @@ function trashItems(names) {
 // scroll, so the tombstones are kept here by name and put back on any
 // row or tile built for one (watchBuilt).
 
-// name -> {id, deadline, due, locked, undoing, probing, els, lockTimer,
-// secTimer}: deadline is when the server commits it (performance.now()
-// time; never later than the server's), due when the page asks what
-// became of it, probing while the page looks whether an item the server
-// forgot is still there, els the rows and tiles it's drawn on.
+// name -> {id, deadline, due, locked, undoing, probing, backoff, els,
+// lockTimer, secTimer}: deadline is when the server commits it
+// (performance.now() time; never later than the server's), due when the
+// page asks what became of it, probing while the page looks whether an
+// item the server forgot is still there, backoff how long it waits after
+// a look that couldn't tell, els the rows and tiles it's drawn on.
 var tombstones = new Map();
+// id -> name, of each tombstone.
+var tombIds = new Map();
 
 // Puts a tombstone on the item named, for the queued delete id that the
 // server commits remaining ms after since (a performance.now() time from
@@ -435,10 +441,16 @@ var tombstones = new Map();
 // its window is drawn locked.
 function tombstone(name, id, remaining, rise, since) {
   var had = tombstones.get(name);
-  if (had) { clearTimeout(had.lockTimer); clearTimeout(had.secTimer); }
+  if (had) {
+    clearTimeout(had.lockTimer);
+    clearTimeout(had.secTimer);
+    if (tombIds.get(had.id) === name) tombIds.delete(had.id);
+  }
   var now = performance.now(), deadline = (+since || 0) + Math.max(0, +remaining || 0), left = deadline - now;
   var t = { id: id, deadline: deadline, due: Math.max(now, deadline + STATUS_LAG_MS), locked: left <= UNDO_MARGIN_MS, undoing: false, probing: false, els: had ? had.els : [] };
   tombstones.set(name, t);
+  tombIds.set(id, name);
+  syncWatch();
   elementsFor(name).forEach(function (el) { drawTomb(el, name, t, rise); });
   if (!t.locked) t.lockTimer = setTimeout(function () { lock(t); }, left - UNDO_MARGIN_MS);
   if (!t.locked && reducedMotion.matches) tickSecs(t);
@@ -536,16 +548,23 @@ function forget(name) {
   clearTimeout(t.lockTimer);
   clearTimeout(t.secTimer);
   tombstones.delete(name);
+  if (tombIds.get(t.id) === name) tombIds.delete(t.id);
   scheduleCheck();
   syncShake();
+  syncWatch();
   return t;
 }
 
 // The name of the item whose delete is id.
 function nameOf(id) {
-  var name = null;
-  tombstones.forEach(function (t, n) { if (t.id === id) name = n; });
-  return name;
+  var name = tombIds.get(id);
+  return name === undefined ? null : name;
+}
+
+// How long to wait after the failure that follows one waited for wait ms
+// (0: none yet).
+function backoffAfter(wait) {
+  return wait ? Math.min(wait * 2, POLL_BACKOFF_MAX_MS) : POLL_MS;
 }
 
 // Undo in el (a row or tile), or el's first, or the first of the item
@@ -620,8 +639,9 @@ function entryURL(name) {
   return encodeURIComponent(name);
 }
 
-// Whether the item named is still served: true, false when it's gone
-// (404, 410), null when that can't be told now.
+// Whether the item named is still served: true (2xx), false when it's
+// gone (404, 410), null when that can't be told now (no answer, or any
+// other).
 function stillThere(name) {
   return fetch(entryURL(name), { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' }).then(function (res) {
     if (res.status === 404 || res.status === 410) return false;
@@ -653,7 +673,9 @@ function settleUnknown(name, undo) {
       toast(undo ? 'Already in the trash' : 'Moved to the trash', undo ? 'info' : 'ok');
       return false;
     }
-    t.due = Math.max(t.due, performance.now() + POLL_MS);
+    // Asked again later each time it can't be told; locked meanwhile.
+    t.backoff = backoffAfter(t.backoff);
+    t.due = Math.max(t.due, performance.now() + t.backoff);
     scheduleCheck();
     return false;
   });
@@ -718,8 +740,10 @@ function undoLatest() {
 // ===== What became of a delete =====
 // STATUS_LAG_MS after a delete's time the page asks GET ./?write&ids=,
 // one request for every tombstone due by then, and again each POLL_MS
-// while any is still pending (its commit running).
-var checkTimer = 0, checking = false;
+// while any is still pending (its commit running). A request that fails
+// is asked again later each time (checkBackoff ms), the tombstones
+// locked meanwhile, until one is answered.
+var checkTimer = 0, checking = false, checkBackoff = 0;
 
 function scheduleCheck() {
   clearTimeout(checkTimer);
@@ -744,6 +768,7 @@ function checkNow() {
   checking = true;
   writeAnswer(fetch('./?write&ids=' + ids.map(encodeURIComponent).join(','), { credentials: 'same-origin' })).then(function (body) {
     checking = false;
+    checkBackoff = 0;
     (Array.isArray(body.results) ? body.results : []).forEach(function (r) {
       var name = r && r.state !== 'pending' ? nameOf(r.id) : null;
       var t = name === null ? null : tombstones.get(name);
@@ -752,8 +777,50 @@ function checkNow() {
     scheduleCheck();
   }, function () {
     checking = false;
+    checkBackoff = backoffAfter(checkBackoff);
+    var later = performance.now() + checkBackoff;
+    ids.forEach(function (id) {
+      var name = nameOf(id), t = name === null ? null : tombstones.get(name);
+      if (!t) return;
+      lock(t);
+      t.due = Math.max(t.due, later);
+    });
     scheduleCheck();
   });
+}
+
+// ===== The rows built =====
+// A row or a tile built for an item with a tombstone gets it back: one
+// lookup for each row added (each tile of a grid row), never a walk of
+// the entries. The page watches the list and the grid only while a
+// tombstone is up.
+var tombWatch = null, tombWatching = false;
+
+function markBuilt(el, name) {
+  var t = tombstones.get(name);
+  if (t) drawTomb(el, name, t, false);
+}
+
+function tombsBuilt(records) {
+  if (!tombstones.size) return;
+  records.forEach(function (rec) {
+    for (var i = 0; i < rec.addedNodes.length; i++) {
+      var n = rec.addedNodes[i];
+      if (n._file) { markBuilt(n, n._file.name); continue; }
+      if (!n.classList || !n.classList.contains('m-row')) continue;
+      for (var c = n.firstChild; c; c = c.nextSibling) if (c._item) markBuilt(c, c._item.name);
+    }
+  });
+}
+
+// Watches the rows built while there's a tombstone.
+function syncWatch() {
+  var on = tombstones.size > 0;
+  if (on === tombWatching || !window.MutationObserver) return;
+  tombWatching = on;
+  if (!on) { tombWatch.disconnect(); return; }
+  tombWatch = tombWatch || new MutationObserver(tombsBuilt);
+  [$('files-body'), $('media')].forEach(function (box) { if (box) tombWatch.observe(box, { childList: true }); });
 }
 
 // ===== Shake to undo =====
@@ -807,7 +874,7 @@ function onMotion(e) {
   undoLatest();
 }
 
-// ===== Keys, clicks, and the rows built =====
+// ===== Keys and clicks =====
 (function () {
   // The row or tile target is in, when it's a tombstone's.
   function tombedAt(target) {
@@ -844,29 +911,6 @@ function onMotion(e) {
     if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
     if (undoLatest()) e.preventDefault();
   });
-
-  // A row or a tile built for an item with a tombstone gets it back:
-  // one lookup for each row added (each tile of a grid row), never a
-  // walk of the entries.
-  function mark(el, name) {
-    var t = tombstones.get(name);
-    if (t) drawTomb(el, name, t, false);
-  }
-  function built(records) {
-    if (!tombstones.size) return;
-    records.forEach(function (rec) {
-      for (var i = 0; i < rec.addedNodes.length; i++) {
-        var n = rec.addedNodes[i];
-        if (n._file) { mark(n, n._file.name); continue; }
-        if (!n.classList || !n.classList.contains('m-row')) continue;
-        for (var c = n.firstChild; c; c = c.nextSibling) if (c._item) mark(c, c._item.name);
-      }
-    });
-  }
-  if (window.MutationObserver) {
-    var watch = new MutationObserver(built);
-    [$('files-body'), $('media')].forEach(function (box) { if (box) watch.observe(box, { childList: true }); });
-  }
 
   // A page loaded while deletes are queued shows their tombstones. Their
   // remaining was counted while the server drew the page, which is after

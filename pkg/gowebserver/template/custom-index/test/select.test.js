@@ -106,7 +106,7 @@ test('contextmenu on a row opens the menu', () => {
   assert.equal(items.length, 1);
   assert.equal(items[0].textContent, 'Move to trash');
   assert.ok(items[0].querySelector('svg'), 'with a trash glyph');
-  assert.equal(t.doc.activeElement, items[0], 'its item has the focus');
+  assert.ok(t.doc.activeElement === items[0], 'its item has the focus');
 });
 
 test('the menu stays in the window', () => {
@@ -128,12 +128,12 @@ test('the menu stays in the window', () => {
 test('menu Move to trash trashes at once', async () => {
   const t = setup({ queued: true });
   const row = chooseTrash(t, 'Trip #1');
-  assert.equal(t.menu(), null, 'the menu closes');
-  assert.equal(t.doc.querySelector('.trash-sheet'), null, 'nothing asks');
+  assert.ok(t.menu() === null, 'the menu closes');
+  assert.ok(t.doc.querySelector('.trash-sheet') === null, 'nothing asks');
   assert.deepEqual(t.paths(), [['Trip #1']], 'sent from the tap itself');
   await t.pg.settle();
   assert.ok(row.querySelector('.tomb'), 'and its tombstone is up');
-  assert.equal(t.doc.activeElement, row.querySelector('.tomb-undo'));
+  assert.ok(t.doc.activeElement === row.querySelector('.tomb-undo'));
 });
 
 test('a tombstone has no menu', async () => {
@@ -141,7 +141,7 @@ test('a tombstone has no menu', async () => {
   chooseTrash(t, 'Trip #1');
   await t.pg.settle();
   const e = rightClick(t.rowOf('Trip #1').querySelector('.tomb'));
-  assert.equal(t.menu(), null);
+  assert.ok(t.menu() === null);
   assert.ok(e.defaultPrevented, 'nor the browser\'s');
 });
 
@@ -153,13 +153,13 @@ test('the menu: Escape closes it and gives the focus back to the row', () => {
   const menu = t.menu();
   const item = menu.querySelector('[role=menuitem]');
   item.fire('keydown', { key: 'ArrowDown', cancelable: true });
-  assert.equal(t.doc.activeElement, item, 'arrows go round its items');
+  assert.ok(t.doc.activeElement === item, 'arrows go round its items');
   const e = item.fire('keydown', { key: 'Escape', cancelable: true });
   assert.ok(e.defaultPrevented);
-  assert.equal(t.menu(), null);
-  assert.equal(t.doc.activeElement, row.querySelector('.row-main'));
+  assert.ok(t.menu() === null);
+  assert.ok(t.doc.activeElement === row.querySelector('.row-main'));
   t.pg.tick(500);
-  assert.equal(t.doc.querySelector('.item-menu'), null, 'and it leaves the page');
+  assert.ok(t.doc.querySelector('.item-menu') === null, 'and it leaves the page');
 });
 
 test('the menu: Enter picks the item, a press elsewhere closes it', () => {
@@ -169,7 +169,7 @@ test('the menu: Enter picks the item, a press elsewhere closes it', () => {
   assert.deepEqual(t.paths(), [['a b.txt']], 'Enter trashes');
   rightClick(t.rowOf('a b.txt'));
   t.doc.getElementById('elsewhere').fire('pointerdown');
-  assert.equal(t.menu(), null);
+  assert.ok(t.menu() === null);
 });
 
 // A finger down on el, moving (dx, dy) in a few steps and lifting, as a
@@ -207,7 +207,7 @@ test('swipe right opens the actions in line, not the popover', () => {
   assert.equal(px(row), 25, 'the row follows the finger');
   assert.ok(row.classList.contains('swipe-drag'), 'with no transition while it does');
   drag(row, 60, 5);
-  assert.equal(t.menu(), null, 'no popover');
+  assert.ok(t.menu() === null, 'no popover');
   const panel = t.panel(row);
   assert.ok(panel, 'the actions, in the row');
   assert.equal(panel.parentNode, row);
@@ -227,7 +227,7 @@ test('Trash in the swipe actions queues the delete', async () => {
   const e = tap(t.panel(tile).querySelector('button'));
   assert.ok(e.stopped, 'the tile itself is not clicked');
   assert.deepEqual(t.paths(), [['p.jpg']], 'sent from the tap itself');
-  assert.equal(t.panel(tile), null, 'the actions close');
+  assert.ok(t.panel(tile) === null, 'the actions close');
   assert.equal(shift(tile), '', 'at once: the tile is back in its place');
   await t.pg.settle();
   assert.ok(tile.querySelector('.tomb'), 'and its tombstone is up');
@@ -246,9 +246,9 @@ test('swipe left on a photo fetches ?info once and shows the details', async () 
   assert.equal(panel.getAttribute('aria-busy'), 'true');
   await t.pg.settle();
   assert.deepEqual(plain(lines(t.panel(tile))), ['4032×3024', '10B', 'Apple iPhone 15 Pro']);
-  assert.equal(t.panel(tile).querySelector('.swipe-spin'), null);
+  assert.ok(t.panel(tile).querySelector('.swipe-spin') === null);
   t.doc.body.fire('keydown', { key: 'Escape', cancelable: true });
-  assert.equal(t.panel(tile), null, 'Escape closes it');
+  assert.ok(t.panel(tile) === null, 'Escape closes it');
   drag(tile, -60, 0);
   assert.deepEqual(t.infos, ['p.jpg?info'], 'kept: not asked again');
   assert.deepEqual(plain(lines(t.panel(tile))), ['4032×3024', '10B', 'Apple iPhone 15 Pro'], 'and shown at once');
@@ -260,7 +260,7 @@ test('the details of a photo that has none to give: its size', async () => {
   drag(tile, -60, 0);
   await t.pg.settle();
   assert.deepEqual(plain(lines(t.panel(tile))), ['10B']);
-  assert.equal(t.panel(tile).querySelector('.swipe-spin'), null);
+  assert.ok(t.panel(tile).querySelector('.swipe-spin') === null);
 });
 
 test('swipe left on a text file rubber-bands and fetches nothing', () => {
@@ -269,7 +269,7 @@ test('swipe left on a text file rubber-bands and fetches nothing', () => {
   drag(row, -100, 0, { hold: true });
   assert.ok(px(row) < 0 && px(row) >= -12, 'a few px at most: ' + shift(row));
   row.fire('pointerup', { pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: 0, clientY: 140 });
-  assert.equal(t.panel(row), null);
+  assert.ok(t.panel(row) === null);
   assert.equal(px(row), 0, 'and springs back');
   assert.deepEqual(t.infos, []);
   t.pg.tick(1000);
@@ -283,28 +283,28 @@ test('opening one closes the other', () => {
   drag(row, 60, 0);
   assert.ok(t.panel(row));
   drag(tile, -60, 0);
-  assert.equal(t.panel(row), null, 'the row closes');
+  assert.ok(t.panel(row) === null, 'the row closes');
   assert.equal(px(row), 0);
   assert.ok(t.panel(tile), 'the tile opens');
   t.d.openSwipe(row, 'a b.txt', 'actions');
-  assert.equal(t.panel(tile), null, 'and the other way round');
+  assert.ok(t.panel(tile) === null, 'and the other way round');
   assert.ok(t.panel(row));
   t.d.closeSwipe();
-  assert.equal(t.panel(row), null);
+  assert.ok(t.panel(row) === null);
 });
 
 test('a short swipe springs back', () => {
   const t = setup();
   const row = t.rowOf('a b.txt');
   drag(row, 30, 0);
-  assert.equal(t.panel(row), null, '30 px is not enough');
+  assert.ok(t.panel(row) === null, '30 px is not enough');
   assert.equal(px(row), 0);
   drag(row, 60, 25);
-  assert.equal(t.panel(row), null, 'too far down: a scroll');
+  assert.ok(t.panel(row) === null, 'too far down: a scroll');
   drag(row, 60, 0);
   assert.ok(t.panel(row));
   drag(row, -60, 0);
-  assert.equal(t.panel(row), null, 'a swipe back closes it');
+  assert.ok(t.panel(row) === null, 'a swipe back closes it');
   assert.equal(px(row), 0);
 });
 
@@ -313,10 +313,10 @@ test('a tap elsewhere or scrolling closes it', () => {
   const row = t.rowOf('a b.txt');
   drag(row, 60, 0);
   t.doc.getElementById('elsewhere').fire('pointerdown', { pointerType: 'touch' });
-  assert.equal(t.panel(row), null, 'a tap elsewhere');
+  assert.ok(t.panel(row) === null, 'a tap elsewhere');
   drag(row, 60, 0);
   t.pg.scroll(10);
-  assert.equal(t.panel(row), null, 'scrolling');
+  assert.ok(t.panel(row) === null, 'scrolling');
 });
 
 test('a swipe never clicks', () => {
@@ -334,7 +334,7 @@ test('a swipe never clicks', () => {
   t.pg.tick(1000);
   e = tile.fire('click', { cancelable: true });
   assert.ok(e.defaultPrevented && e.stopped, 'a tap on the open item closes it, and doesn\'t open it');
-  assert.equal(t.panel(tile), null);
+  assert.ok(t.panel(tile) === null);
   e = tap(tile);
   assert.ok(!e.defaultPrevented && !e.stopped, 'a tap is a click');
 });
@@ -343,8 +343,8 @@ test('read-only: swipe right shakes, swipe left shows details', async () => {
   const t = setup({ write: { ops: { delete: true }, readOnly: 'archive' }, info: PHOTO_INFO });
   const tile = t.tileFor('p.jpg');
   drag(tile, 60, 0);
-  assert.equal(t.panel(tile), null, 'no actions');
-  assert.equal(t.menu(), null);
+  assert.ok(t.panel(tile) === null, 'no actions');
+  assert.ok(t.menu() === null);
   assert.ok(tile.classList.contains('shake'));
   assert.equal(t.toastText(), 'Read-only: this folder is inside an archive');
   drag(tile, -60, 0);
@@ -357,7 +357,7 @@ test('a tombstone does not swipe', async () => {
   const row = chooseTrash(t, 'a b.txt');
   await t.pg.settle();
   drag(row, 60, 0);
-  assert.equal(t.panel(row), null);
+  assert.ok(t.panel(row) === null);
   assert.equal(shift(row), '');
 });
 
@@ -373,13 +373,37 @@ test('reduced motion: the item stays, the panel fades in over it', () => {
   assert.equal(shift(tile), '');
 });
 
+test('reduced motion: a tap on the details, which cover the item, closes them', async () => {
+  const t = setup({ media: { [REDUCE]: true }, info: PHOTO_INFO });
+  const tile = t.tileFor('p.jpg');
+  drag(tile, -60, 0);
+  await t.pg.settle();
+  const panel = t.panel(tile);
+  assert.ok(panel && tile.classList.contains('swipe-still'), 'the details, over the tile');
+  let e = panel.fire('click', { cancelable: true });
+  assert.ok(e.defaultPrevented && e.stopped, 'the click the swipe ends in is its own');
+  assert.ok(t.panel(tile) === panel, 'and leaves them open');
+  t.pg.tick(1000);
+  e = tap(panel.querySelector('li'));
+  assert.ok(e.defaultPrevented && e.stopped, 'a tap on them doesn\'t open the photo');
+  assert.ok(t.panel(tile) === null, 'it closes them');
+  // With motion the item slides aside: a tap on the details leaves them.
+  const m = setup({ info: PHOTO_INFO });
+  const mtile = m.tileFor('p.jpg');
+  drag(mtile, -60, 0);
+  await m.pg.settle();
+  m.pg.tick(1000);
+  tap(m.panel(mtile).querySelector('li'));
+  assert.ok(m.panel(mtile) !== null, 'with motion they stay');
+});
+
 test('a mouse drag is not a swipe', () => {
   const t = setup();
   const row = t.rowOf('Trip #1');
   row.fire('pointerdown', { pointerType: 'mouse', isPrimary: true, clientX: 100, clientY: 220 });
   row.fire('pointerup', { pointerType: 'mouse', isPrimary: true, clientX: 200, clientY: 220 });
-  assert.equal(t.menu(), null);
-  assert.equal(t.panel(row), null);
+  assert.ok(t.menu() === null);
+  assert.ok(t.panel(row) === null);
 });
 
 test('Shift+F10 on a focused tile opens the menu', async () => {
@@ -393,9 +417,9 @@ test('Shift+F10 on a focused tile opens the menu', async () => {
   assert.equal(menu.style.left, '40px', 'at the tile\'s bottom left');
   assert.equal(menu.style.top, '190px');
   menu.querySelector('[role=menuitem]').click();
-  assert.equal(t.doc.activeElement, tile, 'back on the tile');
+  assert.ok(t.doc.activeElement === tile, 'back on the tile');
   await t.pg.settle();
-  assert.equal(t.doc.activeElement, tile.querySelector('.tomb-undo'), 'then on its Undo');
+  assert.ok(t.doc.activeElement === tile.querySelector('.tomb-undo'), 'then on its Undo');
 });
 
 test('the ContextMenu key on a row opens its menu', () => {
@@ -410,7 +434,7 @@ test('read-only shakes and toasts', () => {
   const row = t.rowOf('Trip #1');
   const e = rightClick(row);
   assert.ok(!e.defaultPrevented, 'the browser\'s own menu shows');
-  assert.equal(t.menu(), null);
+  assert.ok(t.menu() === null);
   assert.ok(row.classList.contains('shake'));
   assert.equal(t.toastText(), 'Read-only: this folder is inside a git repository');
 });
@@ -420,7 +444,7 @@ test('with delete off the gestures do nothing', () => {
   const row = t.rowOf('Trip #1');
   const e = rightClick(row);
   assert.ok(!e.defaultPrevented);
-  assert.equal(t.menu(), null);
+  assert.ok(t.menu() === null);
   assert.ok(!row.classList.contains('shake'));
   assert.equal(t.toastText(), '');
 });
@@ -447,7 +471,7 @@ test('reduced motion', () => {
   assert.deepEqual(moves(menuEl), [], 'the menu doesn\'t pop');
   menuEl.querySelectorAll('*').forEach((el) => assert.deepEqual(moves(el), [], 'its items don\'t slide'));
   menuEl.querySelector('[role=menuitem]').click();
-  assert.equal(t.doc.querySelector('.item-menu'), null, 'and it goes at once');
+  assert.ok(t.doc.querySelector('.item-menu') === null, 'and it goes at once');
 });
 
 test('with motion, the menu pops', () => {
