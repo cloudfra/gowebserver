@@ -39,8 +39,9 @@
   initial-value: 0deg;
 }
 
+/* No position here: a row is relative and a tile absolute already,
+ * which z-index needs, and a tile must stay where its row placed it. */
 .trash-out {
-  position: relative;
   z-index: 15;
   pointer-events: none;
   transform: translate(var(--fx), var(--fy)) rotate(var(--fr)) scale(var(--fsx), var(--fsy));

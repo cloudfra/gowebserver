@@ -37,7 +37,7 @@ function setup(answer, opts) {
   const pg = page('<p id="summary"></p><p id="no-match" hidden></p><input id="filter"><div id="files-body"></div><div id="media"></div>', {
     media: opts.media,
     globals: {
-      GOWS: { sort: 'name', thumbs: false, videoThumbs: false, files: FILES, media: MEDIA, write: { ops: { delete: true }, readOnly: false } },
+      GOWS: { sort: 'name', thumbs: false, videoThumbs: false, files: opts.files || FILES, media: MEDIA, write: { ops: { delete: true }, readOnly: false } },
       fetch: (url, init) => {
         sent.push({ url, init });
         if (answer instanceof Error) return Promise.reject(answer);
@@ -217,4 +217,61 @@ test('reduced motion', async () => {
   row.fire('animationend', { animationName: 'trash-fade' });
   await done;
   assert.deepEqual(t.names(), ['a b.txt']);
+});
+
+test('a name with quotes, percent, question mark and accents is sent and dropped as it is', async () => {
+  const name = "It's 50% done? café.txt";
+  const t = setup(OK([name]), { files: FILES.concat([[0, "It's%2050%25%20done%3F%20caf%C3%A9.txt", name, 'text', 3, '2024-01-03']]) });
+  const row = t.rowOf(name);
+  assert.ok(row);
+  const done = t.d.trashItems([name]);
+  await t.pg.settle();
+  assert.equal(JSON.parse(t.sent[0].init.body).paths[0], name);
+  row.fire('animationend', { animationName: 'trash-squash' });
+  await done;
+  assert.deepEqual(t.names(), ['Trip #1', 'a b.txt']);
+  assert.equal(t.rowOf(name), null);
+  assert.equal(t.toastText(), 'Moved ' + name + ' to the trash');
+});
+
+test('a flying item keeps its own positioning (a tile stays absolute in its row)', () => {
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'write.css'), 'utf8');
+  const rule = css.match(/(^|\n)\.trash-out \{([^}]*)\}/);
+  assert.ok(rule, 'there is a .trash-out rule');
+  assert.doesNotMatch(rule[2], /position\s*:/);
+});
+
+test('trashing the focused row leaves no ghost and gives the focus to the next row', async () => {
+  const t = setup(OK(['Trip #1']));
+  const row = t.rowOf('Trip #1');
+  row.querySelector('.row-main').focus();
+  const done = t.d.trashItems(['Trip #1']);
+  await t.pg.settle();
+  row.fire('animationend', { animationName: 'trash-squash' });
+  await done;
+  assert.equal(t.d.fileList.parked(), null, 'no parked ghost');
+  assert.equal(row.isConnected, false);
+  const next = t.rowOf('a b.txt');
+  assert.ok(next.contains(t.pg.document.activeElement), 'the focus is on the next row');
+});
+
+test('trashing the focused last row gives the focus to the one before, and the only one to the filter', async () => {
+  const t = setup(OK(['a b.txt']));
+  t.rowOf('a b.txt').querySelector('.row-main').focus();
+  const done = t.d.trashItems(['a b.txt']);
+  await t.pg.settle();
+  t.pg.tick(1000);
+  await done;
+  assert.ok(t.rowOf('Trip #1').contains(t.pg.document.activeElement));
+  t.rowOf('Trip #1').querySelector('.row-main').focus();
+  t.d.dropEntries(['Trip #1']);
+  assert.equal(t.pg.document.activeElement, t.filter);
+});
+
+test('dropped entries no longer count as shown', () => {
+  const t = setup(OK([]));
+  const f = t.d.listEntries[0], m = t.d.all[0];
+  t.d.dropEntries(['Trip #1', 'v.mp4']);
+  assert.equal(f.pos, -1);
+  assert.equal(m.pos, -1);
 });

@@ -36,16 +36,42 @@ function writeRequest(op, paths) {
 // Takes the entries named (their names, not their URLs) out of the list
 // and the grid, as when they've been moved to the trash, and shows the
 // rest by the filter as it is.
+// A dropped entry no longer shows (pos -1), so list.js doesn't keep its
+// row for the keyboard focus; the focus goes to the row that takes its
+// place, else the one before, else the filter.
 function dropEntries(names) {
   var gone = new Set(names);
+  var focused = focusedEntry(), at = focused && gone.has(focused.name) ? focused.pos : -1;
   [listEntries, all].forEach(function (list) {
     var n = 0;
-    for (var i = 0; i < list.length; i++) if (!gone.has(list[i].name)) list[n++] = list[i];
+    for (var i = 0; i < list.length; i++) {
+      if (gone.has(list[i].name)) list[i].pos = -1; else list[n++] = list[i];
+    }
     list.length = n;
   });
   var input = $('filter');
   lastQuery = null;
   applyFilter(input ? input.value : '');
+  if (at >= 0) refocus(Math.min(at, vis.files.length - 1), input);
+}
+
+// The list entry whose row has the keyboard focus, if one has.
+function focusedEntry() {
+  if (!fileList) return null;
+  var active = doc.activeElement, rows = fileList.rows(), parked = fileList.parked && fileList.parked();
+  if (parked) rows.push(parked);
+  for (var i = 0; i < rows.length; i++) if (rows[i].contains(active)) return rows[i]._file;
+  return null;
+}
+
+// Focuses the row of the entry at place pos among what shows, or the
+// filter when there's none.
+function refocus(pos, input) {
+  var f = pos >= 0 ? vis.files[pos] : null;
+  var row = f && fileList.rows().filter(function (r) { return r._file === f; })[0];
+  var link = row && row.querySelector('.row-main');
+  if (link) link.focus({ preventScroll: true });
+  else if (input) input.focus({ preventScroll: true });
 }
 
 // ===== Toast =====
