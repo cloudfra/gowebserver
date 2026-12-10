@@ -36,7 +36,7 @@ const { serve, open } = require('../../browser.js');
 
 // The server's undo window, short so the tests needn't wait long; the
 // page ends it a second early.
-const UNDO = 3000;
+const UNDO = 5000;
 const WRITE = ['-write.enabled', '-write.delete.enabled', '-write.delete.undo=' + UNDO / 1000 + 's'];
 // Long enough for the window to be over, the page to ask what became
 // of the delete and the tombstone to crumble.
@@ -326,8 +326,8 @@ test('on a touch screen, a swipe right on a row shows its actions in line, and T
     assert.equal(await p.locator('.swipe-panel:not(.closing)').count(), 0, 'and they close');
     await row(p, 'swipe.txt').locator('.tomb-undo').tap();
     await tombed(p, 'swipe.txt', false);
+    await neverTrashed(p, 'swipe.txt');
   });
-  assert.ok(served('swipe.txt'));
 });
 
 test('on a touch screen, a swipe left on a photo shows its details in line', async (t) => {
