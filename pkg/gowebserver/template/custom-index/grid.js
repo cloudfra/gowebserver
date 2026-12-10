@@ -24,6 +24,8 @@ function createGrid(el) {
     rows = [];
     var y = 0;
     var narrow = width < 600;
+    // The listing's density makes tiles smaller or larger (util.js).
+    var scale = density().tile;
     var push = function (r) { r.y = y; y += r.h; rows.push(r); return rows.length - 1; };
 
     function section(kind, list, cols, gap, tileW, tileH) {
@@ -49,13 +51,13 @@ function createGrid(el) {
 
     if (vis.videos.length) {
       var vGap = narrow ? 6 : 12;
-      var vCols = Math.max(1, Math.round((width + vGap) / (narrow ? 360 : 400)));
+      var vCols = Math.max(1, Math.round((width + vGap) / ((narrow ? 360 : 400) * scale)));
       var vW = (width - vGap * (vCols - 1)) / vCols;
       section('video', vis.videos, vCols, vGap, vW, Math.round(vW * 9 / 16));
     }
     if (vis.photos.length) {
       var pGap = narrow ? 2 : 4;
-      var target = narrow ? 116 : width < 1100 ? 172 : 208;
+      var target = (narrow ? 116 : width < 1100 ? 172 : 208) * scale;
       var pCols = Math.max(3, Math.round((width + pGap) / (target + pGap)));
       var pW = (width - pGap * (pCols - 1)) / pCols;
       section('photo', vis.photos, pCols, pGap, pW, pW);
@@ -249,13 +251,21 @@ function createGrid(el) {
     accent.from('page', onScreen.map(function (el) { return { el: el, w: el === best ? 2 : 1 }; }));
   }
 
+  // The item of the row at the top of the window and how far into that
+  // row the window starts, for relayout to keep in place.
+  function anchorNow() {
+    if (!rows.length) return null;
+    var viewTop = scrollY - top();
+    var r = rows[rowAt(Math.max(0, viewTop))];
+    return r && r.items ? { item: r.items[0], offset: viewTop - r.y } : null;
+  }
+
+  // Lays the grid out again; keepAnchor true keeps the row at the top of
+  // the window there, and an anchor from anchorNow (read before something
+  // above the grid changed) keeps that one.
   function relayout(keepAnchor) {
-    var anchor = null, anchorOffset = 0;
-    if (keepAnchor && rows.length) {
-      var viewTop = scrollY - top();
-      var r = rows[rowAt(Math.max(0, viewTop))];
-      if (r && r.items) { anchor = r.items[0]; anchorOffset = viewTop - r.y; }
-    }
+    var at = keepAnchor === true ? anchorNow() : keepAnchor || null;
+    var anchor = at && at.item, anchorOffset = at ? at.offset : 0;
     mounted.forEach(unmountRow);
     mounted.clear();
     layout();
@@ -341,6 +351,7 @@ function createGrid(el) {
 
   return {
     relayout: relayout,
+    anchor: anchorNow,
     render: render,
     reveal: reveal,
     labelAt: labelAt,

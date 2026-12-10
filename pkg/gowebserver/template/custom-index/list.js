@@ -3,8 +3,8 @@
 // thousands, so the page is sent them as an array (CFG.files, see
 // data.js) and only the rows near the screen are built; the space of the
 // rest above and below them is padding. Every row is as tall as the next
-// (the stylesheet pins it), so where a row goes is its place times that
-// height, which is measured from a built row.
+// (the stylesheet pins it, by the listing's density), so where a row goes
+// is its place times that height, which is measured from a built row.
 if ($('files-body')) fileList = createFileList($('files-body'));
 
 function createFileList(body) {
@@ -13,9 +13,9 @@ function createFileList(body) {
   // the same rows again. A list of up to WHOLE rows is built whole, so
   // that find in page and Tab reach every row of an ordinary folder.
   var BUILD = 0.75, KEEP = 1.5, WHOLE = 200;
-  // A row's height until one is measured, as the stylesheet pins it (the
-  // stand-in browser of the tests has no layout, so there it stays this).
-  var ROW_H = 57;
+  // A row's height until one is measured is the density's, as the
+  // stylesheet pins it (density() in util.js; the stand-in browser of the
+  // tests has no layout, so there it stays that).
   var rowH = 0;
   var rows = [], first = 0; // rows built, for vis.files[first...]
   // A row with the keyboard focus that the screen has left: it stays in
@@ -25,7 +25,7 @@ function createFileList(body) {
   var frame = 0;
 
   function height() {
-    return rowH || ROW_H;
+    return rowH || density().row;
   }
 
   function buildRow(f) {
@@ -222,6 +222,37 @@ function createFileList(body) {
     body.style.paddingBottom = below * h + 'px';
   }
 
+  // How far down the window the sticky toolbar ends: the top of what
+  // shows of the list.
+  function under() {
+    return parseFloat(getComputedStyle(root).getPropertyValue('--toolbar-h')) || 60;
+  }
+
+  // Where the top of the window, under the toolbar, is in the list, in
+  // rows (2.5 is half way down the third), or null when the list doesn't
+  // reach it: what restyle keeps in place.
+  function anchor() {
+    var n = vis.files.length, top = look() + under(), h = height();
+    if (!n || top <= 0 || top >= n * h) return null;
+    return top / h;
+  }
+
+  // The rows' height changed (the density, density.js): the rows are
+  // placed by the new one, and the window is scrolled so the row at its
+  // top (at, from anchor) is there still.
+  function restyle(at) {
+    rowH = 0;
+    var h = rows.length ? rows[0].getBoundingClientRect().height : 0;
+    if (h > 0) rowH = h;
+    pad(first, Math.max(0, vis.files.length - first - rows.length));
+    place();
+    if (at !== null && at !== undefined) {
+      var top = under() - body.getBoundingClientRect().top;
+      scrollTo(scrollX, scrollY + at * height() - top);
+    }
+    render();
+  }
+
   function schedule() {
     if (!frame) frame = requestAnimationFrame(render);
   }
@@ -242,6 +273,8 @@ function createFileList(body) {
   return {
     relayout: relayout,
     render: render,
+    anchor: anchor,
+    restyle: restyle,
     // The rows built now, in order.
     rows: function () { return rows.slice(); },
     // The row kept for the focus, if there is one.

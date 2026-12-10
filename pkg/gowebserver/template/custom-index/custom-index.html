@@ -10,6 +10,9 @@
     try {
       var t = localStorage.getItem('gows-theme');
       if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      // The listing's density (density.js), before the first paint.
+      var d = localStorage.getItem('gows-density');
+      if (d === 'compact' || d === 'spacious') document.documentElement.dataset.density = d;
     } catch (e) { }
   </script>
   <style>
@@ -433,6 +436,11 @@
         {{if eq .SortBy "date-desc"}}<a href="?sort=date" aria-current="true">Date<svg><use href="#ui-down" /></svg></a>{{else if eq .SortBy "date"}}<a href="?sort=date-desc" aria-current="true">Date<svg><use href="#ui-up" /></svg></a>{{else}}<a href="?sort=date-desc">Date</a>{{end}}
         {{if eq .SortBy "size-desc"}}<a href="?sort=size" aria-current="true">Size<svg><use href="#ui-down" /></svg></a>{{else if eq .SortBy "size"}}<a href="?sort=size-desc" aria-current="true">Size<svg><use href="#ui-up" /></svg></a>{{else}}<a href="?sort=size-desc">Size</a>{{end}}
       </nav>
+      <div class="seg density" id="density" role="radiogroup" aria-label="Density">
+        <button type="button" role="radio" aria-checked="false" data-density="compact" aria-label="Compact" title="Compact"><svg viewBox="0 0 24 24"><path d="M5 5.5h14M5 9.8h14M5 14.2h14M5 18.5h14" /></svg></button>
+        <button type="button" role="radio" aria-checked="true" data-density="comfortable" aria-label="Comfortable" title="Comfortable"><svg viewBox="0 0 24 24"><path d="M5 6.5h14M5 12h14M5 17.5h14" /></svg></button>
+        <button type="button" role="radio" aria-checked="false" data-density="spacious" aria-label="Spacious" title="Spacious"><svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="6" rx="1.5" /><rect x="5" y="13.5" width="14" height="6" rx="1.5" /></svg></button>
+      </div>
       <button class="icon-btn" id="theme" type="button" aria-label="Theme: automatic">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 010 16z" fill="currentColor" /></svg>
       </button>
@@ -529,6 +537,8 @@
 
       {{include "util.js"}}
       {{include "diag.js"}}
+
+      {{include "density.js"}}
 
       {{include "thumbs.js"}}
 
