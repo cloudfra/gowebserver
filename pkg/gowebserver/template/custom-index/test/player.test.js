@@ -56,8 +56,8 @@ test('times are written and read the way people write them', () => {
   assert.equal(p.vpParseTime('3733.5'), 3733.5);
   assert.equal(p.vpParseTime('1h2m13s'), 3733);
   assert.equal(p.vpParseTime('90s'), 90);
-  assert.equal(p.vpParseTime('soon'), null);
-  assert.equal(p.vpParseTime(''), null);
+  assert.ok(p.vpParseTime('soon') === null);
+  assert.ok(p.vpParseTime('') === null);
 });
 
 test('the address names the video and the time, in the fragment only', () => {
@@ -66,9 +66,9 @@ test('the address names the video and the time, in the fragment only', () => {
   assert.equal(p.vpHash('talk.mp4', 0), '#v=talk.mp4');
   assert.deepEqual(plain(p.vpParseHash('#v=Game%20day%20%232.mp4&t=1:02:13')), { v: 'Game day #2.mp4', t: 3733 });
   assert.deepEqual(plain(p.vpParseHash('#t=95&v=talk.mp4')), { v: 'talk.mp4', t: 95 });
-  assert.equal(p.vpParseHash('#t=95'), null, 'a time with no video');
-  assert.equal(p.vpParseHash(''), null);
-  assert.equal(p.vpParseHash('#v=%E0%A4%A'), null, 'malformed');
+  assert.ok(p.vpParseHash('#t=95') === null, 'a time with no video');
+  assert.ok(p.vpParseHash('') === null);
+  assert.ok(p.vpParseHash('#v=%E0%A4%A') === null, 'malformed');
 });
 
 test('chapters are segments, with the time they leave out filled in', () => {
@@ -116,9 +116,9 @@ test('hovering finds the chapter and the nearest marker', () => {
   assert.equal(h.chapter.title, 'Part 2');
   assert.equal(h.marker.label, 'From the room');
   h = p.vpHover(l, 260, 3);
-  assert.equal(h.marker, null, 'too far from it');
+  assert.ok(h.marker === null, 'too far from it');
   assert.equal(p.vpHover(l, 330, 3).marker.label, 'Live demo', 'inside a stretch');
-  assert.equal(p.vpHover(l, 450, 3).chapter, null, 'between chapters');
+  assert.ok(p.vpHover(l, 450, 3).chapter === null, 'between chapters');
   assert.equal(p.vpHover(l, 599, 3).chapter.title, 'Q&A');
 });
 
@@ -129,8 +129,8 @@ test('the preview frame comes from the sprite, or the thumbnails track', () => {
   const t = p.vpThumbAt(sprite, null, 57);
   assert.deepEqual([t.x, t.y], [160, 90], 'the 12th frame: second column, second row');
   assert.deepEqual([p.vpThumbAt(sprite, null, 9999).x, p.vpThumbAt(sprite, null, 9999).y], [1440, 990], 'the last');
-  assert.equal(p.vpThumbAt(null, null, 3), null);
-  assert.equal(p.vpThumbAt({ vtt: './t.vtt' }, null, 3), null, 'the track not loaded yet');
+  assert.ok(p.vpThumbAt(null, null, 3) === null);
+  assert.ok(p.vpThumbAt({ vtt: './t.vtt' }, null, 3) === null, 'the track not loaded yet');
 
   const vtt = 'WEBVTT\n\n00:00.000 --> 00:05.000\nsheet.jpg#xywh=0,0,128,72\n\n' +
     '00:05.000 --> 00:10.000\nsheet.jpg#xywh=128,0,128,72\n\n00:00:10.000 --> 00:00:15.000\nother.jpg\n';
@@ -145,10 +145,10 @@ test('previous and next go between markers and chapters', () => {
   const times = [30, 250, 300];
   assert.equal(p.vpStop(times, 0, 1), 30);
   assert.equal(p.vpStop(times, 30, 1), 250, 'not the one it is on');
-  assert.equal(p.vpStop(times, 300, 1), null);
+  assert.ok(p.vpStop(times, 300, 1) === null);
   assert.equal(p.vpStop(times, 260, -1), 250);
   assert.equal(p.vpStop(times, 250.5, -1), 30, 'just past one goes to the one before');
-  assert.equal(p.vpStop(times, 10, -1), null);
+  assert.ok(p.vpStop(times, 10, -1) === null);
 });
 
 test('the keyboard model', () => {
@@ -174,9 +174,9 @@ test('the keyboard model', () => {
   assert.equal(k('f'), 'fullscreen');
   assert.equal(k('PageUp'), 'slide:-1');
   assert.equal(k('PageDown'), 'slide:1');
-  assert.equal(k('Escape'), null, 'the slideshow\'s');
-  assert.equal(k('Home'), null);
-  assert.equal(k('l', { ctrlKey: true }), null, 'the browser\'s');
+  assert.ok(k('Escape') === null, 'the slideshow\'s');
+  assert.ok(k('Home') === null);
+  assert.ok(k('l', { ctrlKey: true }) === null, 'the browser\'s');
 
   assert.equal(p.vpSliderKey({ key: 'ArrowRight' }, 100, 600), 105);
   assert.equal(p.vpSliderKey({ key: 'ArrowDown' }, 2, 600), 0);
@@ -184,7 +184,7 @@ test('the keyboard model', () => {
   assert.equal(p.vpSliderKey({ key: 'PageDown' }, 100, 600), 40);
   assert.equal(p.vpSliderKey({ key: 'End' }, 100, 600), 600);
   assert.equal(p.vpSliderKey({ key: 'Home' }, 100, 600), 0);
-  assert.equal(p.vpSliderKey({ key: 'x' }, 100, 600), null);
+  assert.ok(p.vpSliderKey({ key: 'x' }, 100, 600) === null);
 
   assert.equal(p.vpRateStep(1, 1), 1.25);
   assert.equal(p.vpRateStep(2, 1), 2);
@@ -510,17 +510,17 @@ test('the menus: a title, a check on the choice, keys to move, Escape to close',
   const items = menu.querySelector('.vd-menu-list').children;
   assert.equal(menu.querySelector('.vd-menu-title').textContent, 'Speed');
   assert.deepEqual(items.map((b) => b.textContent), ['0.25×', '0.5×', '0.75×', 'Normal', '1.25×', '1.5×', '1.75×', '2×']);
-  assert.equal(t.pg.document.activeElement, items[5], 'the focus starts on the choice');
+  assert.ok(t.pg.document.activeElement === items[5], 'the focus starts on the choice');
   menu.fire('keydown', { key: 'ArrowDown' });
-  assert.equal(t.pg.document.activeElement, items[6]);
+  assert.ok(t.pg.document.activeElement === items[6]);
   menu.fire('keydown', { key: 'End' });
-  assert.equal(t.pg.document.activeElement, items[7]);
+  assert.ok(t.pg.document.activeElement === items[7]);
   menu.fire('keydown', { key: 'ArrowDown' });
-  assert.equal(t.pg.document.activeElement, items[0], 'round to the top');
+  assert.ok(t.pg.document.activeElement === items[0], 'round to the top');
   assert.equal(t.s.slideshow.dock.holdsChrome(), true, 'an open menu keeps the controls');
   menu.fire('keydown', { key: 'Escape' });
   assert.equal(menu.classList.contains('open'), false);
-  assert.equal(t.pg.document.activeElement, rate, 'back on its button');
+  assert.ok(t.pg.document.activeElement === rate, 'back on its button');
   items[3].click();
   assert.equal(v.playbackRate, 1);
 });

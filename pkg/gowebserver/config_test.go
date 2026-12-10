@@ -448,22 +448,24 @@ func TestWriteDeleteUndoFlag(t *testing.T) {
 }
 
 func TestWriteDeleteUndoNegative(t *testing.T) {
-	old := *writeDeleteUndoFlag
-	t.Cleanup(func() { *writeDeleteUndoFlag = old })
-	*writeDeleteUndoFlag = -time.Second
-	_, err := loadFromFlags()
-	if err == nil || !strings.Contains(err.Error(), "write.delete.undo") {
-		t.Errorf("negative flag: err = %v, want one naming write.delete.undo", err)
-	}
-
-	*writeDeleteUndoFlag = old
-	oldFile := *configFileFlag
-	t.Cleanup(func() { *configFileFlag = oldFile })
-	filename := filepath.Join(t.TempDir(), "config.yaml")
-	gowsTesting.MustFile(t, filename, []byte("write:\n  delete:\n    undo: -1s\n"))
-	*configFileFlag = filename
-	_, err = Load()
-	if err == nil || !strings.Contains(err.Error(), "write.delete.undo") {
-		t.Errorf("negative YAML: err = %v, want one naming write.delete.undo", err)
-	}
+	t.Run("flag", func(t *testing.T) {
+		old := *writeDeleteUndoFlag
+		t.Cleanup(func() { *writeDeleteUndoFlag = old })
+		*writeDeleteUndoFlag = -time.Second
+		_, err := loadFromFlags()
+		if err == nil || !strings.Contains(err.Error(), "write.delete.undo") {
+			t.Errorf("negative flag: err = %v, want one naming write.delete.undo", err)
+		}
+	})
+	t.Run("yaml", func(t *testing.T) {
+		oldFile := *configFileFlag
+		t.Cleanup(func() { *configFileFlag = oldFile })
+		filename := filepath.Join(t.TempDir(), "config.yaml")
+		gowsTesting.MustFile(t, filename, []byte("write:\n  delete:\n    undo: -1s\n"))
+		*configFileFlag = filename
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "write.delete.undo") {
+			t.Errorf("negative YAML: err = %v, want one naming write.delete.undo", err)
+		}
+	})
 }

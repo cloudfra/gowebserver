@@ -109,6 +109,11 @@ test.after(async () => {
 });
 
 const trashed = (name) => fs.existsSync(path.join(home, 'Trash', 'files', name));
+// What's in the trash now, its files and their info, by name.
+const trashNow = () => ['files', 'info'].map((d) => {
+  const dir = path.join(home, 'Trash', d);
+  return fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
+});
 const served = (name) => fs.existsSync(path.join(srv.dir, name));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -196,11 +201,13 @@ async function inView(p, sel) {
 }
 
 // Waits out what was the window of a delete undone, and checks it never
-// happened.
-async function neverTrashed(p, name) {
+// happened: nothing came into the trash since before (trashNow, before
+// the delete).
+async function neverTrashed(p, name, before) {
   await sleep(UNDO + 500);
   assert.ok(served(name), name + ' never left');
   assert.ok(!trashed(name), name + ' is not in the trash');
+  assert.deepEqual(trashNow(), before, 'nothing went to the trash');
   assert.equal(await rowCount(p, name), 1, 'its row stays');
   assert.equal(await row(p, name).locator('.tomb').count(), 0);
 }
@@ -208,37 +215,41 @@ async function neverTrashed(p, name) {
 test('Undo: the row is back, and the file never left', async () => {
   const p = b.page;
   await p.goto(srv.url);
+  const before = trashNow();
   await trashRow(p, 'undo.txt');
   await row(p, 'undo.txt').locator('.tomb-undo').click();
   await tombed(p, 'undo.txt', false);
   assert.equal(await p.evaluate(() => document.activeElement.closest(".row")._file.name), "undo.txt", "the row has the focus");
-  await neverTrashed(p, 'undo.txt');
+  await neverTrashed(p, 'undo.txt', before);
 });
 
 test('Ctrl+Z undoes the latest delete', async () => {
   const p = b.page;
   await p.goto(srv.url);
+  const before = trashNow();
   await trashRow(p, 'ctrl-z.txt');
   await p.keyboard.press('Control+z');
   await tombed(p, 'ctrl-z.txt', false);
-  await neverTrashed(p, 'ctrl-z.txt');
+  await neverTrashed(p, 'ctrl-z.txt', before);
 });
 
 test('a page reloaded within the window shows the tombstone, and its Undo works', async () => {
   const p = b.page;
   await p.goto(srv.url);
+  const before = trashNow();
   await trashRow(p, 'reload.txt');
   await p.reload();
   await tombed(p, 'reload.txt', true);
   await checkTomb(p, 'reload.txt');
   await row(p, 'reload.txt').locator('.tomb-undo').click();
   await tombed(p, 'reload.txt', false);
-  await neverTrashed(p, 'reload.txt');
+  await neverTrashed(p, 'reload.txt', before);
 });
 
 test('in a subfolder, reloaded within the window: its tombstone, and Undo', async () => {
   const p = b.page;
   await p.goto(srv.url + encodeURIComponent('Trip #1') + '/');
+  const before = trashNow();
   await trashRow(p, 'notes.txt');
   await p.reload();
   await tombed(p, 'notes.txt', true);
@@ -248,6 +259,7 @@ test('in a subfolder, reloaded within the window: its tombstone, and Undo', asyn
   await sleep(UNDO + 500);
   assert.ok(served(path.join('Trip #1', 'notes.txt')), 'it never left');
   assert.ok(!trashed('notes.txt'));
+  assert.deepEqual(trashNow(), before, 'nothing went to the trash');
   assert.equal(await row(p, 'notes.txt').locator('.tomb').count(), 0);
 });
 
@@ -321,12 +333,13 @@ test('on a touch screen, a swipe right on a row shows its actions in line, and T
     assert.equal(await panel.count(), 1, 'the actions show');
     assert.equal(await panel.locator('.swipe-action').textContent(), 'Trash');
     assert.equal(await row(p, 'swipe.txt').locator('.swipe-panel').count(), 1, 'on the row swiped');
+    const before = trashNow();
     await panel.locator('.swipe-action').tap();
     await tombed(p, 'swipe.txt', true);
     assert.equal(await p.locator('.swipe-panel:not(.closing)').count(), 0, 'and they close');
     await row(p, 'swipe.txt').locator('.tomb-undo').tap();
     await tombed(p, 'swipe.txt', false);
-    await neverTrashed(p, 'swipe.txt');
+    await neverTrashed(p, 'swipe.txt', before);
   });
 });
 

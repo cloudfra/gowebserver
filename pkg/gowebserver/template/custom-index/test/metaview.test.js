@@ -102,7 +102,7 @@ test('the parts the detectors are made of', () => {
   assert.equal(s.mvEpoch(1741944600), 1741944600000);
   assert.equal(s.mvEpoch(1741944600123), 1741944600123);
   assert.equal(s.mvEpoch(1741944600123456), 1741944600123.456);
-  assert.equal(s.mvEpoch(12345), null);
+  assert.ok(s.mvEpoch(12345) === null);
   assert.equal(s.mvDuration(3725), '1:02:05');
   assert.equal(s.mvDuration(65), '1:05');
   assert.equal(s.mvDuration(1.5), '0:01.5');
@@ -112,7 +112,7 @@ test('the parts the detectors are made of', () => {
   assert.equal(s.mvLeaf('a.b[2]'), 'b');
   assert.equal(s.mvLeaf('Gps.Lat'), 'lat');
   assert.equal(s.mvNumber('12.5'), 12.5);
-  assert.equal(s.mvNumber('12 C'), null);
+  assert.ok(s.mvNumber('12 C') === null);
   assert.equal(s.mvType([1]), 'array');
   assert.equal(s.mvType(null), 'null');
   assert.deepEqual({ ...s.mvISO6709('-33.8688+151.2093/') }, { lat: -33.8688, lon: 151.2093 });

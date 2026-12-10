@@ -149,7 +149,7 @@ test('opening from a tile grows its picture from the tile into the slide', () =>
   assert.equal(t.current().classList.contains('landing'), false);
   assert.deepEqual(plain(t.fly().animations[1].keyframes), [{ opacity: 1 }, { opacity: 0 }], 'it fades into the slide\'s own photo');
   t.pg.tick(160);
-  assert.equal(t.fly(), null);
+  assert.ok(t.fly() === null);
 });
 
 test('a slide that comes out another size than the flight guessed is moved onto', () => {
@@ -162,7 +162,7 @@ test('a slide that comes out another size than the flight guessed is moved onto'
   assert.match(a.keyframes[1].transform, /^translate\(-?[\d.]+px,-?[\d.]+px\) scale\(0\.69/);
   assert.equal(t.current().classList.contains('landing'), true, 'until it\'s there');
   t.pg.tick(220);
-  assert.equal(t.fly(), null);
+  assert.ok(t.fly() === null);
   assert.equal(t.current().classList.contains('landing'), false);
 });
 
@@ -192,11 +192,11 @@ test('closing after moving on shrinks the current slide into its own tile, scrol
   assert.equal(tile.classList.contains('flying'), true);
   assert.equal(t.dlg.classList.contains('open'), false, 'the backdrop and the controls fade meanwhile');
   t.pg.tick(340);
-  assert.equal(t.fly(), null);
+  assert.ok(t.fly() === null);
   assert.equal(tile.classList.contains('flying'), false);
   t.pg.tick(200);
   assert.equal(t.dlg.open, false);
-  assert.equal(t.pg.document.activeElement, tile, 'focus goes back to the tile closed on');
+  assert.ok(t.pg.document.activeElement === tile, 'focus goes back to the tile closed on');
 });
 
 test('Back closes the same way', () => {
@@ -213,10 +213,10 @@ test('Back closes the same way', () => {
 test('with no tile to go back to, closing only fades', () => {
   const t = setup(20, { noTiles: true });
   t.slideshow.open(t.all, 3, null, false);
-  assert.equal(t.fly(), null, 'nothing to grow from');
+  assert.ok(t.fly() === null, 'nothing to grow from');
   t.arrive();
   t.$('ss-close').click();
-  assert.equal(t.fly(), null);
+  assert.ok(t.fly() === null);
   assert.equal(t.dlg.classList.contains('open'), false);
   assert.equal(t.dlg.open, true, 'still fading');
   t.pg.tick(200);
@@ -226,22 +226,22 @@ test('with no tile to go back to, closing only fades', () => {
 test('with reduced motion nothing grows or shrinks', () => {
   const t = setup(20, { reduced: true });
   t.slideshow.open(t.all, 3, t.tile(3), false);
-  assert.equal(t.fly(), null);
+  assert.ok(t.fly() === null);
   assert.equal(t.tile(3).classList.contains('flying'), false);
   assert.equal(t.current().classList.contains('landing'), false);
   t.arrive();
   t.$('ss-close').click();
-  assert.equal(t.fly(), null);
+  assert.ok(t.fly() === null);
   t.pg.tick(0);
   assert.equal(t.dlg.open, false, 'closed at once');
-  assert.equal(t.pg.document.activeElement, t.tile(3));
+  assert.ok(t.pg.document.activeElement === t.tile(3));
 });
 
 test('a tile still loading its picture opens without a flight', () => {
   const t = setup(20);
   t.tile(3).classList.remove('ready');
   t.slideshow.open(t.all, 3, t.tile(3), false);
-  assert.equal(t.fly(), null);
+  assert.ok(t.fly() === null);
 });
 
 test('a video\'s tile grows into its slide, the video hidden under it until it lands', () => {
@@ -267,7 +267,7 @@ test('closing while the picture is still growing drops that flight', () => {
   t.pg.tick(100);
   const first = t.fly();
   t.$('ss-close').click();
-  assert.equal(first.parentNode, null);
+  assert.ok(first.parentNode === null);
   assert.equal(first.animations[0].playState, 'idle');
 });
 
@@ -284,8 +284,8 @@ test('a phone opening full screen grows the picture there, and shrinks it back o
   t.pg.tick(1000);
 
   t.$('ss-close').click();
-  assert.equal(t.pg.document.fullscreenElement, null);
-  assert.equal(t.fly(), null, 'not until the window and the grid are laid out again');
+  assert.ok(t.pg.document.fullscreenElement === null);
+  assert.ok(t.fly() === null, 'not until the window and the grid are laid out again');
   t.pg.frame();
   t.pg.frame();
   assert.ok(t.fly(), 'then it shrinks into the tile');

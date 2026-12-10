@@ -215,19 +215,19 @@ test('a video tile is the server\'s thumbnail; the video comes on hover', async 
   const tile = g.el.querySelector('.tile.vid');
   // Nothing to preview until there's a picture to fade from.
   tile.fire('pointerover');
-  assert.equal(tile.querySelector('video'), null);
+  assert.ok(tile.querySelector('video') === null);
   g.arrive();
   assert.equal(tile.classList.contains('ready'), true);
 
   // A finger doesn't preview, even where a trackpad is attached too
   // (an iPad): its tap opens the video.
   tile.fire('pointerover', { pointerType: 'touch' });
-  assert.equal(tile.querySelector('video'), null);
+  assert.ok(tile.querySelector('video') === null);
 
   // A mouse does, once it stays on the tile.
   tile.fire('pointerover', { pointerType: 'mouse' });
   g.pg.tick(299);
-  assert.equal(tile.querySelector('video'), null);
+  assert.ok(tile.querySelector('video') === null);
   g.pg.tick(1);
   const v = tile.querySelector('video');
   assert.equal(v.src, 'v0.mp4');
@@ -287,7 +287,7 @@ test('only the last two previews are kept once the pointer leaves', async () => 
   hover(tiles[1]);
   assert.equal(g.el.querySelectorAll('video').length, 2);
   hover(tiles[2]);
-  assert.equal(tiles[0].querySelector('video'), null, 'the oldest is unloaded');
+  assert.ok(tiles[0].querySelector('video') === null, 'the oldest is unloaded');
   assert.ok(tiles[1].querySelector('video') && tiles[2].querySelector('video'));
   // Back to one still kept: the same video, at once.
   const kept = tiles[1].querySelector('video');
@@ -312,7 +312,7 @@ test('a video whose thumbnail fails shows the video alone', async () => {
   await g.pg.settle();
   g.arrive('error');
   const tile = g.el.querySelector('.tile.vid');
-  assert.equal(tile.querySelector('.vthumb'), null);
+  assert.ok(tile.querySelector('.vthumb') === null);
   assert.equal(tile.classList.contains('err'), false);
   // On screen, so it gets the video with the next frame.
   g.pg.frame();
@@ -361,7 +361,7 @@ test('a video tile scrolled off before its turn gives the turn up', async () => 
 test('without server frames a video tile is the video, a few loading at once', () => {
   const g = setup(folder(0, 9), { videoThumbs: false });
   assert.equal(g.el.querySelectorAll('video').length, 3);
-  assert.equal(g.el.querySelector('.vthumb'), null);
+  assert.ok(g.el.querySelector('.vthumb') === null);
   const v = g.el.querySelector('video');
   // A frame from just after the start, which the browser picks.
   assert.equal(v.src, 'v0.mp4#t=0.5');

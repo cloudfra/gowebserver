@@ -244,6 +244,7 @@ func TestErrCode(t *testing.T) {
 }
 
 func TestWriteMetrics(t *testing.T) {
+	linuxTrash(t)
 	dir, _ := writeTestDir(t)
 	writeFile(t, filepath.Join(dir, "a.txt"), "a")
 	mc, reader, spans := testMonitoring()
@@ -281,6 +282,7 @@ func TestWriteMetrics(t *testing.T) {
 // A queued delete: the commit is counted when it's done, with a span of
 // its own linked to its request's; an undo is an operation.
 func TestWriteMetricsQueued(t *testing.T) {
+	linuxTrash(t)
 	dir, _ := writeTestDir(t)
 	writeFile(t, filepath.Join(dir, "a.txt"), "a")
 	writeFile(t, filepath.Join(dir, "b.txt"), "b")
@@ -497,6 +499,7 @@ func TestDeleteUndo(t *testing.T) {
 }
 
 func TestDeleteUndoLate(t *testing.T) {
+	linuxTrash(t)
 	dir, _ := writeTestDir(t)
 	writeFile(t, filepath.Join(dir, "a.txt"), "a")
 	ts, _, clock := queuedTestServer(t, dir, 15*time.Second, nil)
