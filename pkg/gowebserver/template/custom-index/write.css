@@ -339,3 +339,166 @@
     scale: 1;
   }
 }
+
+/* ===== One item's menu and the trash sheet (select.js) =====
+ * The menu pops out of the pointer with a spring and the sheet bounces
+ * up from the bottom; select.js plays both (Web Animations), and plays
+ * nothing with reduced motion. Red is the color of what can't be
+ * undone from here (it can from the trash). */
+.item-menu,
+.trash-sheet {
+  /* By the theme's color-scheme (page-theme.css). */
+  --danger: light-dark(#d93036, #ff5d63);
+  --danger-ink: light-dark(#fff, #1a0607);
+}
+
+/* A finger swipes a row sideways for its menu; up and down still
+ * scroll, and two fingers still zoom. */
+.files-body .row {
+  touch-action: pan-y pinch-zoom;
+}
+
+.item-menu {
+  position: fixed;
+  z-index: 46;
+  min-width: 184px;
+  padding: 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  font: 500 0.875rem/1.2 var(--font-ui);
+}
+
+.item-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px 9px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--danger);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+
+.item-menu-item:hover,
+.item-menu-item:focus-visible {
+  /* The trash can's lid flips open (.t-lid, write.css above). */
+  --lid: ;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  outline: none;
+}
+
+.item-menu-item svg,
+.sheet-trash svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  background: rgba(10, 12, 16, 0.32);
+}
+
+.trash-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: max(16px, calc(env(safe-area-inset-bottom) + 12px));
+  z-index: 45;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 16px 14px;
+  width: min(420px, calc(100vw - 24px));
+  margin: 0 auto;
+  padding: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  font: 400 0.95rem/1.4 var(--font-ui);
+}
+
+/* Wiggles from its foot, as a thing about to be picked up. */
+.sheet-icon {
+  --chip: 48px;
+  display: grid;
+  transform-origin: 50% 90%;
+}
+
+.sheet-icon .chip svg {
+  width: 26px;
+  height: 26px;
+}
+
+.sheet-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.sheet-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sheet-text strong {
+  font-weight: 650;
+}
+
+.sheet-buttons {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.sheet-buttons button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  background: var(--hover);
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.15s var(--ease-out), background-color 0.15s, opacity 0.15s;
+}
+
+.sheet-buttons button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.sheet-buttons .sheet-trash {
+  border-color: transparent;
+  background: var(--danger);
+  color: var(--danger-ink);
+}
+
+.sheet-buttons .sheet-trash:hover:not(:disabled) {
+  --lid: ;
+  background: color-mix(in srgb, var(--danger) 88%, #000);
+}
+
+.sheet-buttons button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

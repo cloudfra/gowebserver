@@ -403,7 +403,7 @@ func TestListingWriteOff(t *testing.T) {
 	body := writeListing(t, t.TempDir(), "/", nil)
 	assert.NotContains(t, body, "write: {")
 	assert.NotContains(t, body, "function writeRequest(")
-	assert.NotContains(t, body, "select.js")
+	assert.NotContains(t, body, "function openItemMenu(")
 	assert.NotContains(t, body, `id="ui-trash"`)
 	assert.NotContains(t, body, ".trash-out")
 }
@@ -413,7 +413,7 @@ func TestListingWriteOn(t *testing.T) {
 	body := writeListing(t, t.TempDir(), "/", ws)
 	assert.Contains(t, body, `write: {"ops":{"delete":true},"readOnly":false}`)
 	assert.Contains(t, body, "function writeRequest(")
-	assert.Contains(t, body, "select.js")
+	assert.Contains(t, body, "function openItemMenu(")
 	assert.Contains(t, body, `id="ui-trash"`)
 	assert.Contains(t, body, ".trash-out")
 }
