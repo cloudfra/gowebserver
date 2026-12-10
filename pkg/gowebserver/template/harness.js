@@ -242,6 +242,10 @@ class Element extends Node {
 function matchChain(el, chain) {
   if (!matchCompound(el, chain[chain.length - 1])) return false;
   if (chain.length === 1) return true;
+  // A child combinator: the parent must match the rest.
+  if (chain[chain.length - 2] === '>') {
+    return el.parentNode instanceof Element && matchChain(el.parentNode, chain.slice(0, -2));
+  }
   const rest = chain.slice(0, -1);
   for (let n = el.parentNode; n instanceof Element; n = n.parentNode) {
     if (matchChain(n, rest)) return true;

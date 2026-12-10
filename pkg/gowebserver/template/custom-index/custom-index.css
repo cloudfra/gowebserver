@@ -493,6 +493,76 @@ main {
   opacity: 1;
 }
 
+/* A strip's pictures take the pointer, for their bubble (below), though
+   the strip doesn't: a click on one still lands on the row's link. While
+   the slideshow plays over the strip, only its pictures do. */
+.row-strip > img,
+.strip-track > img {
+  pointer-events: auto;
+}
+
+.row-strip:has(> .strip-show) > img {
+  pointer-events: none;
+}
+
+/* A strip's picture bubbling out (folders.js): a larger copy floating
+   over the list by it, placed by the script, growing out of the
+   thumbnail (--bubble-from, its size to the bubble's, from the
+   thumbnail's middle) with a little overshoot, and shrinking back into
+   it. The strip's thumbnail shows until the sharper picture (and a
+   video, playing) comes in over it. It takes no pointer. Under the
+   global reduced-motion rule it just appears. */
+.hover-panel.strip-bubble {
+  position: fixed;
+  z-index: 30;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  pointer-events: none;
+  transform: scale(var(--bubble-from, 0.2));
+  transition: opacity 0.18s, transform 0.22s var(--ease), visibility 0s 0.22s;
+}
+
+.hover-panel.strip-bubble.hp-open {
+  transform: none;
+  transition: opacity 0.12s, transform 0.42s cubic-bezier(0.34, 1.56, 0.64, 1), visibility 0s;
+}
+
+.strip-bubble img,
+.strip-bubble video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.strip-bubble img:not(.low),
+.strip-bubble video {
+  opacity: 0;
+  transition: opacity 0.25s var(--ease-out);
+}
+
+.strip-bubble img.ready,
+.strip-bubble video.ready {
+  opacity: 1;
+}
+
+.strip-bubble-name {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 18px 10px 7px;
+  overflow: hidden;
+  font-size: 0.75rem;
+  color: #fff;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+}
+
 /* On a phone a row stacks its name over its date, so the strip goes on
    the right, beside both, with as many as fit in its share. */
 @media (max-width: 640px) {
