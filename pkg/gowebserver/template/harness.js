@@ -323,8 +323,11 @@ class Document extends Node {
 //   page.settle()    lets promise callbacks run (await it)
 //   page.requests    every {el, url} given to an element's src
 //   page.stored      what's in localStorage
+//   page.media(q, on) makes media query q match (on) or not, telling
+//                    whoever listens for its changes
 function page(html, opts) {
   opts = opts || {};
+  const media = Object.assign({}, opts.media), mediaLists = {};
   const document = new Document();
   if (html) parseInto(document.body, html);
 
@@ -350,8 +353,20 @@ function page(html, opts) {
       setItem: (k, v) => { stored[k] = String(v); },
       removeItem: (k) => { delete stored[k]; },
     },
-    // media maps a query to whether it matches; the rest don't.
-    matchMedia: (q) => ({ matches: !!(opts.media && opts.media[q]), addEventListener() { } }),
+    // opts.media maps a query to whether it matches; the rest don't.
+    matchMedia: (q) => {
+      if (!mediaLists[q]) {
+        const fns = [];
+        mediaLists[q] = {
+          media: q,
+          get matches() { return !!media[q]; },
+          addEventListener(type, fn) { if (type === 'change') fns.push(fn); },
+          removeEventListener(type, fn) { const i = fns.indexOf(fn); if (i >= 0) fns.splice(i, 1); },
+          fns,
+        };
+      }
+      return mediaLists[q];
+    },
     getComputedStyle: (el) => Object.assign({ getPropertyValue: (n) => el.style.getPropertyValue(n) }, el.computed),
     performance: {
       now: () => now,
@@ -387,6 +402,11 @@ function page(html, opts) {
       return run.length;
     },
     settle: () => new Promise((resolve) => setImmediate(resolve)),
+    media(q, on) {
+      media[q] = !!on;
+      const list = mediaLists[q];
+      if (list) list.fns.slice().forEach((fn) => fn({ matches: !!on, media: q }));
+    },
     // Scrolls the window as a person would: a scroll event, then a frame.
     scroll(y) {
       win.scrollY = y;
