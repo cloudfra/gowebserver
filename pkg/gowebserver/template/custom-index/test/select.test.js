@@ -28,7 +28,8 @@ const MEDIA = [[1, 'v.mp4', 'v.mp4', 20, 200], [0, 'p.jpg', 'p.jpg', 10, 100]];
 const REDUCE = '(prefers-reduced-motion: reduce)';
 
 // A page showing FILES and MEDIA with write.js and select.js loaded, and
-// hover-panel.js, whose panels the menu closes. opts.write is CFG.write.
+// hover-panel.js, whose panels the menu closes. opts.write is CFG.write,
+// opts.answer the body of every answer to a write (else each name is ok).
 // The grid is a stand-in; a test puts tiles in #media (tileFor).
 function setup(opts) {
   opts = opts || {};
@@ -40,6 +41,7 @@ function setup(opts) {
       IntersectionObserver: class { observe() { } unobserve() { } },
       fetch: (url, init) => {
         sent.push({ url, init });
+        if (opts.answer) return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(opts.answer) });
         const paths = JSON.parse(init.body).paths;
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ results: paths.map((p) => ({ path: p, ok: true })) }) });
       },
@@ -161,6 +163,20 @@ test('Enter twice on Move to trash sends one request', async () => {
   assert.ok(again.defaultPrevented, 'the row\'s link doesn\'t open');
   await t.pg.settle();
   assert.equal(t.sent.length, 1);
+});
+
+// trashItems failing (here on an answer it can't read) mustn't leave
+// the item taken for one on its way to the trash.
+test('when trashing fails, Enter on the row works again', async () => {
+  const t = setup({ answer: { results: 'not a list' } });
+  chooseTrash(t, 'a b.txt');
+  t.trashButton().click();
+  await t.pg.settle();
+  assert.equal(t.sent.length, 1);
+  const row = t.rowOf('a b.txt');
+  assert.ok(row, 'the row stays');
+  const e = row.querySelector('.name').fire('keydown', { key: 'Enter', cancelable: true });
+  assert.ok(!e.defaultPrevented, 'Enter is the row\'s again');
 });
 
 test('Enter on the focused Cancel cancels', async () => {

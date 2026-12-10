@@ -104,7 +104,9 @@ function openItemMenu(el, name, x, y) {
     confirmTrash(name).then(function (ok) {
       if (!ok) return;
       trashing.add(name);
-      trashItems([name]).then(function () { trashing.delete(name); });
+      // Done or not, it's no longer on its way.
+      var done = function () { trashing.delete(name); };
+      trashItems([name]).then(done, done);
     });
   });
   menu.addEventListener('keydown', function (e) {
