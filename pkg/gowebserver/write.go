@@ -307,10 +307,13 @@ func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http
 			return &writeRefusal{status: http.StatusBadRequest, code: "invalid"}
 		}
 		// An undo touches no filesystem: its ids may be of any folder
-		// of this handler's.
+		// of this handler's. The request has one wait: commits that hang
+		// answer pending once it's over, however many there are.
+		deadline := time.Now().Add(writeQueueUndoWait)
+		undo := func(id string) pendingStatus { return h.ws.queue.UndoBy(id, deadline) }
 		results := make([]pendingStatus, len(req.IDs))
 		for i, id := range req.IDs {
-			results[i] = h.pending(id, h.ws.queue.Undo)
+			results[i] = h.pending(id, undo)
 		}
 		*out = writeOutcome{answer: pendingResponse{Results: results}, result: undoResult(results), items: len(results)}
 		return nil

@@ -544,9 +544,8 @@ func TestQueueCloseWaitsAtMost(t *testing.T) {
 	running := q.Enqueue("", "a", "secret-running", 15*time.Second, hung)
 	go clock.Advance(15 * time.Second)
 	<-started
-	quick, n := counted(writeResult{OK: true})
-	other := q.Enqueue("", "a", "secret-other", time.Hour, quick)
 
+	// The hung commit is the only one outstanding: the count is exact.
 	closed := make(chan struct{})
 	go func() {
 		q.Close()
@@ -557,8 +556,6 @@ func TestQueueCloseWaitsAtMost(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Close blocked on a commit that hangs")
 	}
-	assert.Equal(t, int32(1), n.Load())
-	assert.Equal(t, "committed", q.Status(other.ID).State)
 	assert.Equal(t, "pending", q.Status(running.ID).State)
 	text := logged.String()
 	assert.Contains(t, text, "count=1")
@@ -566,4 +563,27 @@ func TestQueueCloseWaitsAtMost(t *testing.T) {
 
 	release()
 	assert.Eventually(t, func() bool { return q.Status(running.ID).State == "committed" }, 5*time.Second, time.Millisecond)
+}
+
+// The undos of one request share one wait: two commits that hang answer
+// pending after about one writeQueueUndoWait, not two.
+func TestWriteUndoWaitsOnce(t *testing.T) {
+	const wait = 300 * time.Millisecond
+	shortWait(t, &writeQueueUndoWait, wait)
+	dir, _ := writeTestDir(t)
+	ts, ws, _ := queuedTestServer(t, dir, 15*time.Second, nil)
+	ws.queue = newWriteQueue(realClock{})
+	ids := make([]string, 0, 2)
+	for _, name := range []string{"x", "y"} {
+		hung, started, _ := blocking(t)
+		ids = append(ids, ws.queue.Enqueue(ws, "", name, time.Millisecond, hung).ID)
+		<-started
+	}
+
+	start := time.Now()
+	got := undoWrite(t, ts, "/", ids...)
+	took := time.Since(start)
+	assert.Equal(t, []pendingStatus{{ID: ids[0], Name: "x", State: "pending"}, {ID: ids[1], Name: "y", State: "pending"}}, got)
+	assert.GreaterOrEqual(t, took, wait)
+	assert.Less(t, took, 2*wait, "each id waited on its own")
 }

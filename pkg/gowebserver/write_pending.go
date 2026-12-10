@@ -233,6 +233,12 @@ func (q *writeQueue) finishLocked(it *pendingItem, state string,
 // the commit's outcome once it's done, or pending (with no time left)
 // when it isn't within writeQueueUndoWait; a finished one, its outcome.
 func (q *writeQueue) Undo(id string) pendingStatus {
+	return q.UndoBy(id, time.Now().Add(writeQueueUndoWait))
+}
+
+// UndoBy is Undo waiting for a running commit until deadline at most, so
+// that the undos of one request share one wait.
+func (q *writeQueue) UndoBy(id string, deadline time.Time) pendingStatus {
 	q.mu.Lock()
 	it, ok := q.items[id]
 	if !ok {
@@ -250,7 +256,12 @@ func (q *writeQueue) Undo(id string) pendingStatus {
 	}
 	st := q.statusLocked(it)
 	q.mu.Unlock()
-	wait := time.NewTimer(writeQueueUndoWait)
+	select {
+	case <-it.done:
+		return q.Status(id)
+	default:
+	}
+	wait := time.NewTimer(time.Until(deadline))
 	defer wait.Stop()
 	select {
 	case <-it.done:
@@ -351,9 +362,9 @@ func (q *writeQueue) Close() {
 		case <-it.done:
 		case <-wait.C:
 			left := 0
-			for _, it := range all {
+			for _, p := range all {
 				select {
-				case <-it.done:
+				case <-p.done:
 				default:
 					left++
 				}
