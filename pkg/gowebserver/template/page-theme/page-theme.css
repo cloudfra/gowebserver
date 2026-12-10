@@ -232,6 +232,20 @@
   }
 }
 
+/* The theme switching (page-theme.js): the new theme is revealed through
+   a circle growing from the theme button, which the script animates on
+   the new snapshot. The browser's own cross-fade is turned off, and the
+   new snapshot is drawn over the old one. */
+.theme-wipe::view-transition-old(root),
+.theme-wipe::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+.theme-wipe::view-transition-new(root) {
+  z-index: 1;
+}
+
 /* ===== Header ===== */
 .hero {
   padding: calc(28px + env(safe-area-inset-top)) max(var(--gutter), env(safe-area-inset-right)) 18px max(var(--gutter), env(safe-area-inset-left));

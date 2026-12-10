@@ -433,7 +433,7 @@
         {{if eq .SortBy "date-desc"}}<a href="?sort=date" aria-current="true">Date<svg><use href="#ui-down" /></svg></a>{{else if eq .SortBy "date"}}<a href="?sort=date-desc" aria-current="true">Date<svg><use href="#ui-up" /></svg></a>{{else}}<a href="?sort=date-desc">Date</a>{{end}}
         {{if eq .SortBy "size-desc"}}<a href="?sort=size" aria-current="true">Size<svg><use href="#ui-down" /></svg></a>{{else if eq .SortBy "size"}}<a href="?sort=size-desc" aria-current="true">Size<svg><use href="#ui-up" /></svg></a>{{else}}<a href="?sort=size-desc">Size</a>{{end}}
       </nav>
-      <button class="icon-btn" id="theme" type="button" aria-label="Theme: automatic">
+      <button class="icon-btn" id="theme" type="button" aria-label="Switch theme">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 010 16z" fill="currentColor" /></svg>
       </button>
     </div>
