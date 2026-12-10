@@ -112,11 +112,15 @@ write:
     enabled: false            # move files and folders to the trash (-write.delete.enabled)
 ```
 
-| Flag | YAML | Meaning |
-| --- | --- | --- |
-| `-write.enabled` | `write.enabled` | Master switch; nothing below works without it. |
+| Flag                    | YAML                   | Meaning                                                                                                                          |
+| ----------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `-write.enabled`        | `write.enabled`        | Master switch; nothing below works without it.                                                                                   |
 | `-write.allowedorigins` | `write.allowedOrigins` | Comma-separated origins (`scheme://host[:port]`) besides the server's own that may make write requests. Empty items are dropped. |
-| `-write.delete.enabled` | `write.delete.enabled` | Allow moving files and folders to the trash. Needs `-write.enabled`. |
+| `-write.delete.enabled` | `write.delete.enabled` | Allow moving files and folders to the trash. Needs `-write.enabled`.                                                             |
+
+With delete on, the file browser's item menu (right-click a row or a photo, swipe it sideways on a touch screen, or press the menu key) has "Move to trash", which asks first. Nothing is deleted for good: the item goes to the operating system's trash (the freedesktop trash on Linux), from which it can be put back. A video's subtitles, chapters and other files beside it go with it.
+
+Some folders can't be written, and the file browser says why when you try: folders inside an archive (`x.zip.d/`), git repositories, proxied sites, and served folders whose path has a `#` or `?`.
 
 Writes have no login. Anyone who can reach the server can make them, so turn them on only behind a proxy that controls access.
 

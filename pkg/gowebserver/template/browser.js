@@ -78,7 +78,8 @@ function freePort() {
 // else a new folder holding:
 //   opts.photos  that many PNGs, photo-00000.png onward
 //   opts.files   {name: content} for anything else
-// opts.args are more flags for the server.
+// opts.args are more flags for the server, and opts.env more variables
+// for its environment, over this process's own.
 // close() stops the server and removes what serve made.
 async function serve(opts) {
   opts = opts || {};
@@ -106,7 +107,9 @@ async function serve(opts) {
   const proc = spawn(bin, [
     '-path', dir, '-http.port', String(port), '-https.port', String(tlsPort),
     '-thumbnails.cachepath', 'memory:', '-upload.path', uploads,
-  ].concat(opts.args || []), { cwd: work, stdio: ['ignore', 'ignore', 'pipe'] });
+  ].concat(opts.args || []), {
+    cwd: work, stdio: ['ignore', 'ignore', 'pipe'], env: Object.assign({}, process.env, opts.env),
+  });
   let log = '';
   proc.stderr.on('data', (d) => { log = (log + d).slice(-4000); });
   const close = () => {
