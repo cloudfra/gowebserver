@@ -30,6 +30,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/metric/noop"
 )
 
 // linuxTrash skips a test that looks in the freedesktop trash.
@@ -333,4 +335,38 @@ func assertSymlink(t *testing.T, name, target string) {
 	got, err := os.Readlink(name)
 	require.NoError(t, err)
 	assert.Equal(t, target, got)
+}
+
+// failingMeterProvider's instruments can't be made: each returns an
+// error and no instrument.
+type failingMeterProvider struct{ noop.MeterProvider }
+
+func (failingMeterProvider) Meter(string, ...metric.MeterOption) metric.Meter {
+	return failingMeter{}
+}
+
+type failingMeter struct{ noop.Meter }
+
+var errNoInstrument = errors.New("no instrument")
+
+func (failingMeter) Int64Counter(string, ...metric.Int64CounterOption) (metric.Int64Counter, error) {
+	return nil, errNoInstrument
+}
+
+func (failingMeter) Float64Histogram(string, ...metric.Float64HistogramOption) (metric.Float64Histogram, error) {
+	return nil, errNoInstrument
+}
+
+// Without its metrics, a write still works.
+func TestWriteMetricsFail(t *testing.T) {
+	wm, err := newWriteMetrics(&monitoringContext{promProvider: failingMeterProvider{}})
+	require.ErrorIs(t, err, errNoInstrument)
+	require.NotNil(t, wm)
+
+	fsys := &removeFS{MapFS: fstest.MapFS{"a.txt": {Data: []byte("a")}}}
+	h := newWriteHandler(http.NotFoundHandler(), fsys, &writeSetup{cfg: deleteOn, mounts: map[string]string{"": ""}}, &monitoringContext{promProvider: failingMeterProvider{}})
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	assert.Equal(t, ok("a.txt"), postDelete(t, ts, "/", "a.txt"))
+	assert.Equal(t, []string{"a.txt"}, fsys.removed)
 }

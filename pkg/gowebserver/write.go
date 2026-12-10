@@ -17,6 +17,7 @@ package gowebserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"mime"
@@ -29,6 +30,7 @@ import (
 	"github.com/cloudfra/ufs/drivers/types"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -91,24 +93,27 @@ type writeMetrics struct {
 	duration   metric.Float64Histogram
 }
 
+// newWriteMetrics makes the write metrics. An instrument that can't be
+// made is a no-op one, so the metrics returned always work, with the
+// error too.
 func newWriteMetrics(mc *monitoringContext) (*writeMetrics, error) {
 	m := mc.getMeterProvider().Meter("write")
 	wm := &writeMetrics{tracer: mc.getTraceProvider().Tracer("write")}
-	var err error
+	var err, errs error
 	if wm.operations, err = m.Int64Counter("write_operations_total",
 		metric.WithDescription("Write requests (POST FOLDER/?write), by op (delete, or unknown when refused before it was read) and result (ok, partial, failed, rejected).")); err != nil {
-		return nil, err
+		wm.operations, errs = noop.Int64Counter{}, errors.Join(errs, err)
 	}
 	if wm.items, err = m.Int64Counter("write_items_total",
 		metric.WithDescription("Items of write requests, by op and result (ok, or the error code: not-found, exists, permission, locked, no-trash, read-only, invalid, io).")); err != nil {
-		return nil, err
+		wm.items, errs = noop.Int64Counter{}, errors.Join(errs, err)
 	}
 	if wm.duration, err = m.Float64Histogram("write_operation_duration_seconds",
 		metric.WithDescription("How long a write request took, by op."),
 		metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(durationSeconds...)); err != nil {
-		return nil, err
+		wm.duration, errs = noop.Float64Histogram{}, errors.Join(errs, err)
 	}
-	return wm, nil
+	return wm, errs
 }
 
 // writeHandler answers POST FOLDER/?write; everything else goes to base.
@@ -124,7 +129,7 @@ type writeHandler struct {
 func newWriteHandler(base http.Handler, fsys fs.FS, ws *writeSetup, mc *monitoringContext) http.Handler {
 	metrics, err := newWriteMetrics(mc)
 	if err != nil {
-		// The instruments still work; only their registration failed.
+		// Writes still work; what failed isn't counted.
 		slog.Warn("write metrics", "error", err)
 	}
 	return &writeHandler{base: base, fsys: fsys, ws: ws, metrics: metrics}
