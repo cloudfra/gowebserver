@@ -32,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -341,6 +342,8 @@ type mediaInfoHandler struct {
 
 	mu   sync.Mutex
 	docs map[string][]byte
+	// builds counts the files build has read, for tests.
+	builds atomic.Int64
 }
 
 func newMediaInfoHandler(base http.Handler, fsys fs.FS, vm *videoMetaHandler) *mediaInfoHandler {
@@ -372,32 +375,14 @@ func (h *mediaInfoHandler) serveInfo(w http.ResponseWriter, r *http.Request, nam
 		return
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	key := h.source + "/" + name + "@" + fileVersion(info) + fmt.Sprintf("|ffmpeg=%t", h.vm.ff != nil)
-	h.mu.Lock()
-	doc, cached := h.docs[key]
-	h.mu.Unlock()
-	var mi *mediaInfo
-	var err error
-	if !cached {
-		mi, err = h.build(r.Context(), name, kind, info)
-		if r.Context().Err() != nil {
-			return
-		}
-		if mi == nil {
-			slog.Warn("cannot read a file's details", "path", name, "error", err)
-			http.Error(w, "cannot read the file", http.StatusInternalServerError)
-			return
-		}
-		if doc, err = json.Marshal(mi); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		h.mu.Lock()
-		if len(h.docs) >= mediaInfoCacheMax {
-			h.docs = map[string][]byte{}
-		}
-		h.docs[key] = doc
-		h.mu.Unlock()
+	doc, mi, cached, err := h.document(r.Context(), name, kind, info)
+	if r.Context().Err() != nil {
+		return
+	}
+	if doc == nil {
+		slog.Warn("cannot read a file's details", "path", name, "error", err)
+		http.Error(w, "cannot read the file", http.StatusInternalServerError)
+		return
 	}
 	sum := sha256.Sum256(doc)
 	w.Header().Set("Content-Type", "application/json")
@@ -416,10 +401,38 @@ func (h *mediaInfoHandler) serveInfo(w http.ResponseWriter, r *http.Request, nam
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(doc))
 }
 
+// document is name's details as JSON, from the cache when it holds them
+// (cached), else read by build. mi is what build made, nil when cached.
+// doc is nil when the file can't be read at all; err is for the log.
+func (h *mediaInfoHandler) document(ctx context.Context, name, kind string, info fs.FileInfo) (doc []byte, mi *mediaInfo, cached bool, err error) {
+	key := h.source + "/" + name + "@" + fileVersion(info) + fmt.Sprintf("|ffmpeg=%t", h.vm.ff != nil)
+	h.mu.Lock()
+	doc, cached = h.docs[key]
+	h.mu.Unlock()
+	if cached {
+		return doc, nil, true, nil
+	}
+	mi, err = h.build(ctx, name, kind, info)
+	if mi == nil || ctx.Err() != nil {
+		return nil, mi, false, err
+	}
+	if doc, err = json.Marshal(mi); err != nil {
+		return nil, mi, false, err
+	}
+	h.mu.Lock()
+	if len(h.docs) >= mediaInfoCacheMax {
+		h.docs = map[string][]byte{}
+	}
+	h.docs[key] = doc
+	h.mu.Unlock()
+	return doc, mi, false, nil
+}
+
 // build reads name's details. A file whose metadata can't be read still
 // has a document, with what the filesystem says; the error is for the
 // log and diagnostics.
 func (h *mediaInfoHandler) build(ctx context.Context, name, kind string, info fs.FileInfo) (*mediaInfo, error) {
+	h.builds.Add(1)
 	doc := &mediaInfo{Kind: kind, Name: path.Base(name), Size: info.Size(), Modified: info.ModTime().UTC().Format(time.RFC3339)}
 	c := newMediaCollector(doc)
 	f, err := h.fsys.Open(name)

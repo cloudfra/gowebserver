@@ -59,7 +59,7 @@ groups:
       - alert: GowebserverSlowResponses
         expr: |
           histogram_quantile(0.95, sum by (instance, handler, le) (
-            rate(http_server_time_to_first_byte_seconds_bucket{job="gowebserver", handler!~"thumbnail|videometa|mediainfo|upload|proxy"}[5m])
+            rate(http_server_time_to_first_byte_seconds_bucket{job="gowebserver", handler!~"thumbnail|videometa|mediainfo|details|upload|proxy"}[5m])
           )) > 1
         for: 10m
         labels:
