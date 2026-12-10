@@ -156,7 +156,7 @@ func (h *writeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	op := writeOpUnknown
 	var results []writeResult
-	refusal := h.check(w, r, dir, &op, &results)
+	refusal := h.check(ctx, w, r, dir, &op, &results)
 	result := writeResultRejected
 	if refusal == nil {
 		result = operationResult(results)
@@ -188,7 +188,8 @@ func (h *writeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // check refuses the request, or does it: the checks in order, then the
 // operation, whose results it puts in results. op is set once it's known.
-func (h *writeHandler) check(w http.ResponseWriter, r *http.Request, dir string, op *string, results *[]writeResult) *writeRefusal {
+// ctx is the request's write span's.
+func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http.Request, dir string, op *string, results *[]writeResult) *writeRefusal {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		return &writeRefusal{status: http.StatusMethodNotAllowed, code: "method"}
@@ -224,7 +225,7 @@ func (h *writeHandler) check(w http.ResponseWriter, r *http.Request, dir string,
 	if len(req.Paths) > maxWritePaths {
 		return &writeRefusal{status: http.StatusBadRequest, code: "invalid"}
 	}
-	*results = h.deleteItems(r.Context(), dir, req.Paths)
+	*results = h.deleteItems(ctx, dir, req.Paths)
 	return nil
 }
 

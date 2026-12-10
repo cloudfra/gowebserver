@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/metric/noop"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // linuxTrash skips a test that looks in the freedesktop trash.
@@ -256,6 +257,18 @@ func TestWriteMetrics(t *testing.T) {
 	names := spanNames(spans)
 	assert.Equal(t, 2, names["write"], names)
 	assert.Equal(t, 2, names["write.item"], names)
+	// Each item's span is a child of its request's.
+	writeSpans := map[trace.SpanID]bool{}
+	for _, s := range spans.Ended() {
+		if s.Name() == "write" {
+			writeSpans[s.SpanContext().SpanID()] = true
+		}
+	}
+	for _, s := range spans.Ended() {
+		if s.Name() == "write.item" {
+			assert.True(t, writeSpans[s.Parent().SpanID()], "write.item's parent isn't a write span")
+		}
+	}
 	for _, s := range spans.Ended() {
 		for _, kv := range s.Attributes() {
 			assert.False(t, strings.Contains(kv.Value.String(), "a.txt"), "a span names a file: %v", kv)
