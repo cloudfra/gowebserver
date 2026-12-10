@@ -15,6 +15,7 @@
 package gowebserver
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -111,6 +112,8 @@ func (ws *webServerImpl) getPorts() (int, int) {
 	return httpPort, httpsPort
 }
 
+// killHTTPServerHandler is the -debug.shutdown endpoint: it asks
+// webServerImpl.Serve to stop, leaving the process exit to its caller.
 type killHTTPServerHandler struct {
 	killFunc func()
 }
@@ -118,7 +121,9 @@ type killHTTPServerHandler struct {
 func (k *killHTTPServerHandler) ServeHTTP(http.ResponseWriter, *http.Request) {
 	if k.killFunc != nil {
 		k.killFunc()
-		os.Exit(0)
+		// The request gets no response, because the server is going away.
+		// net/http recovers this error silently and closes the connection.
+		panic(http.ErrAbortHandler)
 	}
 }
 
@@ -226,45 +231,49 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		serverMux.Handle("/"+diagEndpoint, diagHandler)
 	}
 
+	// stopCh ends the wait at the end of Serve, which is how /diediedie
+	// stops the server without ending the process.
+	stopCh := make(chan struct{})
+	stopWait := sync.OnceFunc(func() { close(stopCh) })
+
 	httpSocket, err := net.Listen("tcp", ws.httpAddr)
 	if err != nil {
 		return err
 	}
 
-	defer func() {
-		if err := httpSocket.Close(); err != nil {
+	// Each socket is closed once, whether /diediedie got there first or
+	// Serve is returning on its own.
+	closeHTTPSocket := sync.OnceFunc(func() {
+		if err := httpSocket.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 			slog.Error("failed to close HTTP listener socket", "addr", ws.httpAddr, "error", err)
 		}
-	}()
+	})
+
+	defer closeHTTPSocket()
 
 	httpsSocket, err := net.Listen("tcp", ws.httpsAddr)
 	if err != nil {
 		return err
 	}
 
+	closeHTTPSSocket := sync.OnceFunc(func() {
+		if err := httpsSocket.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			slog.Error("failed to close HTTPS listener socket", "addr", ws.httpsAddr, "error", err)
+		}
+	})
+
 	if ws.enableDebugMethods {
 		killFunc := func() {
-			if httpsSocket != nil {
-				if err := httpsSocket.Close(); err != nil {
-					slog.Error("failed to close HTTPS listener socket from /diediedie handler", "addr", ws.httpsAddr, "error", err)
-				}
-			}
-			if httpSocket != nil {
-				if err := httpSocket.Close(); err != nil {
-					slog.Error("failed to close HTTP listener socket from /diediedie handler", "addr", ws.httpAddr, "error", err)
-				}
-			}
+			closeHTTPSSocket()
+			closeHTTPSocket()
+			stopWait()
 		}
 
 		slog.Info("Endpoint", "http", "/diediedie")
 		ws.addHandler(serverMux, "/diediedie", &killHTTPServerHandler{killFunc: killFunc}, handlerDebug)
 	}
 
-	defer func() {
-		if err := httpsSocket.Close(); err != nil {
-			slog.Error("failed to close HTTPS listener socket", "addr", ws.httpsAddr, "error", err)
-		}
-	}()
+	defer closeHTTPSSocket()
 
 	httpHandler := cors.Default().Handler(gzipHandler(serverMux))
 
@@ -281,21 +290,44 @@ func (ws *webServerImpl) Serve(wait func()) error {
 
 	ws.setPorts(httpPort, httpsPort)
 
+	servers := []*http.Server{}
+	defer func() {
+		for _, server := range servers {
+			if err := server.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+				slog.Error("failed to close HTTP server", "error", err)
+			}
+		}
+	}()
+
 	if ws.certificateFilePath != "" {
 		// A plain HTTP request to the HTTPS port is redirected to https://.
 		httpsListener, err := newHTTPSRedirectListener(httpsSocket, ws.monitoringCtx, httpsFirstByteTimeout, httpsRedirectTimeout)
 		if err != nil {
 			return err
 		}
+		httpsServer := newHTTPServer(httpHandler)
+		servers = append(servers, httpsServer)
 		go func() {
-			checkError(newHTTPServer(httpHandler).ServeTLS(httpsListener, ws.certificateFilePath, ws.privateKeyFilePath))
+			checkError(httpsServer.ServeTLS(httpsListener, ws.certificateFilePath, ws.privateKeyFilePath))
 		}()
 	}
+	httpServer := newHTTPServer(httpHandler)
+	servers = append(servers, httpServer)
 	go func() {
-		checkError(newHTTPServer(httpHandler).Serve(httpSocket))
+		checkError(httpServer.Serve(httpSocket))
 	}()
 
-	wait()
+	// wait() returns when the caller asks the server to stop; stopCh closes
+	// when /diediedie does. Either way Serve returns and cleans up.
+	waitDone := make(chan struct{})
+	go func() {
+		defer close(waitDone)
+		wait()
+	}()
+	select {
+	case <-waitDone:
+	case <-stopCh:
+	}
 	return nil
 }
 
