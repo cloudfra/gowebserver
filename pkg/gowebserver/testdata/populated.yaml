@@ -41,3 +41,4 @@ write:
     - https://files.example.com
   delete:
     enabled: true
+    undo: 0s

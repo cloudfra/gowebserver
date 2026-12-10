@@ -78,6 +78,7 @@ var (
 	writeEnabledFlag        = flag.Bool("write.enabled", false, "Allow changes to served folders (the master switch for -write.delete.enabled). There is no login: put the server behind a proxy that controls access.")
 	writeAllowedOriginsFlag = flag.String("write.allowedorigins", "", "Comma-separated origins (scheme://host[:port]) besides the server's own that may make write requests.")
 	writeDeleteEnabledFlag  = flag.Bool("write.delete.enabled", false, "Allow moving files and folders to the trash. Requires -write.enabled.")
+	writeDeleteUndoFlag     = flag.Duration("write.delete.undo", defaultDeleteUndo, "How long a delete waits, undoable, before it goes to the trash; 0: at once.")
 )
 
 // HTTP holds the configuration for HTTP serving.
@@ -164,6 +165,20 @@ type Write struct {
 // WriteDelete configures deleting to the trash.
 type WriteDelete struct {
 	Enabled bool `yaml:"enabled"`
+	// Undo is how long a delete waits, undoable, before it goes to the
+	// trash. 0 trashes at once; negative is an error.
+	Undo time.Duration `yaml:"undo"`
+}
+
+// defaultDeleteUndo is WriteDelete.Undo when none is set.
+const defaultDeleteUndo = 15 * time.Second
+
+// validate is an error for a setting that can't be used.
+func (c *Config) validate() error {
+	if c.Write.Delete.Undo < 0 {
+		return fmt.Errorf("write.delete.undo is %v, but can't be negative", c.Write.Delete.Undo)
+	}
+	return nil
 }
 
 // DeleteOn is whether deleting is allowed: Enabled and Delete.Enabled.
@@ -242,6 +257,9 @@ func Load() (*Config, error) {
 			slog.Warn("Error Loading File", "error", err, "configFile", *configFileFlag)
 		}
 	}
+	if err := conf.validate(); err != nil {
+		return nil, err
+	}
 	return conf, nil
 }
 
@@ -316,7 +334,7 @@ func loadFromFlags() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Config{
+	conf := &Config{
 		Verbose:           *verboseFlag,
 		Serve:             sl,
 		ConfigurationFile: *configFileFlag,
@@ -367,9 +385,13 @@ func loadFromFlags() (*Config, error) {
 		Write: Write{
 			Enabled:        *writeEnabledFlag,
 			AllowedOrigins: splitList(*writeAllowedOriginsFlag),
-			Delete:         WriteDelete{Enabled: *writeDeleteEnabledFlag},
+			Delete:         WriteDelete{Enabled: *writeDeleteEnabledFlag, Undo: *writeDeleteUndoFlag},
 		},
-	}, nil
+	}
+	if err := conf.validate(); err != nil {
+		return nil, err
+	}
+	return conf, nil
 }
 
 func serveList(paths string, servePaths string) ([]Serve, error) {

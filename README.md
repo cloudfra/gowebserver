@@ -110,6 +110,7 @@ write:
   allowedOrigins: []          # other origins that may make write requests, e.g. https://files.example.com (-write.allowedorigins, comma-separated)
   delete:
     enabled: false            # move files and folders to the trash (-write.delete.enabled)
+    undo: 15s                 # how long a delete can be undone before it goes to the trash; 0: at once (-write.delete.undo)
 ```
 
 | Flag                    | YAML                   | Meaning                                                                                                                          |
@@ -117,8 +118,9 @@ write:
 | `-write.enabled`        | `write.enabled`        | Master switch; nothing below works without it.                                                                                   |
 | `-write.allowedorigins` | `write.allowedOrigins` | Comma-separated origins (`scheme://host[:port]`) besides the server's own that may make write requests. Empty items are dropped. |
 | `-write.delete.enabled` | `write.delete.enabled` | Allow moving files and folders to the trash. Needs `-write.enabled`.                                                             |
+| `-write.delete.undo`    | `write.delete.undo`    | How long a delete waits, undoable, before it goes to the trash (default `15s`); `0` trashes at once. Can't be negative.          |
 
-With delete on, the file browser's item menu (right-click a row or a photo, swipe it sideways on a touch screen, or press the menu key) has "Move to trash", which asks first. Nothing is deleted for good: the item goes to the operating system's trash (the freedesktop trash on Linux), from which it can be put back. An item the trash can't take (on Windows, one too big for the Recycle Bin, or on a drive with the bin turned off) isn't deleted: the file browser says so. A video's subtitles, chapters and other files beside it go with it.
+With delete on, the file browser's item menu (right-click a row or a photo, swipe it sideways on a touch screen, or press the menu key) has "Move to trash". There is no confirmation: the item waits `write.delete.undo` (15 seconds by default) on the server, where it can still be undone, and is then moved. Nothing is deleted for good: the item goes to the operating system's trash (the freedesktop trash on Linux), from which it can be put back. An item the trash can't take (on Windows, one too big for the Recycle Bin, or on a drive with the bin turned off) isn't deleted: the file browser says so. A video's subtitles, chapters and other files beside it go with it.
 
 Some folders can't be written, and the file browser says why when you try: folders inside an archive (`x.zip.d/`), git repositories, proxied sites, and served folders whose path has a `#` or `?`.
 

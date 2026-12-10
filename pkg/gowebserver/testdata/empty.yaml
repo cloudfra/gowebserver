@@ -38,3 +38,4 @@ write:
   allowedOrigins: []
   delete:
     enabled: false
+    undo: 0s
