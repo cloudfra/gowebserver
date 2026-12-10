@@ -8306,10 +8306,15 @@
             if (ok) img.classList.add('ready');
           }, true);
           if (item.video) {
+            
+            
             var v = b.video = doc.createElement('video');
             v.muted = true;
+            v.defaultMuted = true;
+            v.autoplay = true;
             v.loop = true;
             v.playsInline = true;
+            v.disablePictureInPicture = true;
             v.setAttribute('muted', '');
             v.setAttribute('playsinline', '');
             v.preload = 'auto';

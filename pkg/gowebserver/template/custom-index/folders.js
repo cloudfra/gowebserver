@@ -380,10 +380,15 @@ function stripBubble(slides) {
       if (ok) img.classList.add('ready');
     }, true);
     if (item.video) {
+      // As a video tile's hover preview (tileVideo, grid.js): muted, so
+      // the browser lets it play on its own, looping, in place.
       var v = b.video = doc.createElement('video');
       v.muted = true;
+      v.defaultMuted = true;
+      v.autoplay = true;
       v.loop = true;
       v.playsInline = true;
+      v.disablePictureInPicture = true;
       v.setAttribute('muted', '');
       v.setAttribute('playsinline', '');
       v.preload = 'auto';

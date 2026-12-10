@@ -668,7 +668,8 @@ test('a video bubbles out playing, muted, and lets go of it when it closes', asy
   const v = bubbles(t)[0].querySelector('video');
   assert.ok(v);
   assert.equal(v.src, 'Mixed/v.mp4');
-  assert.ok(v.muted && v.loop);
+  assert.ok(v.muted && v.loop && v.autoplay && v.playsInline, 'muted, so it plays on its own, looping, in place');
+  assert.ok(v.hasAttribute('muted'), 'muted before it loads');
   assert.equal(v.paused, false);
   hover(t.pg.document.body);
   t.pg.tick(BUBBLE_GRACE);
