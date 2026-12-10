@@ -19,6 +19,9 @@
     {{template "page-style"}}
 
     {{include "custom-index.css"}}
+{{- if .Write}}
+    {{include "write.css"}}
+{{- end}}
   </style>
 </head>
 
@@ -413,6 +416,18 @@
       <symbol id="vd-check" viewBox="0 0 24 24">
         <path d="M5.5 12.5l4.2 4.2L18.5 7.8" />
       </symbol>
+{{- if .Write}}
+      <!-- A trash can (write.js); its lid (.t-lid) flips open as an item
+           drops in. -->
+      <symbol id="ui-trash" viewBox="0 0 24 24" overflow="visible">
+        <g class="t-lid">
+          <path d="M3.5 6.5h17" />
+          <path d="M9.5 6.5v-2a1 1 0 011-1h3a1 1 0 011 1v2" />
+        </g>
+        <path d="M5.5 6.5l1.1 12.6a2 2 0 002 1.9h6.8a2 2 0 002-1.9l1.1-12.6" />
+        <path d="M10 10.5v6M14 10.5v6" />
+      </symbol>
+{{- end}}
     </defs>
   </svg>
 
