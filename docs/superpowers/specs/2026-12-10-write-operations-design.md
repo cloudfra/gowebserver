@@ -1,7 +1,7 @@
 # Write Operations Design
 
 **Date:** 2026-12-10
-**Status:** Draft, for review
+**Status:** Draft, for review (updated for the PR #533 review)
 **Issue:** [#528](https://github.com/cloudfra/gowebserver/issues/528) and its comments
 
 ## Intent
@@ -12,7 +12,9 @@ and duplicate encodes, tidying names, grouping files, adding new ones)
 have to leave the browser for a file manager to do any of it. This adds
 opt-in writes to the file browser:
 
-- **Trash:** move files and folders to the OS trash, never delete them.
+- **Trash:** move files and folders to the OS trash, never delete them,
+  after a 15 second wait in which the delete can be undone, even from a
+  reloaded page.
 - **Rename:** rename files to a deterministic name made from their own
   metadata, with a scheme per kind of file (image, video, audio).
 - **New folder from a selection:** sweep selected items into a new
@@ -23,7 +25,9 @@ opt-in writes to the file browser:
 
 Multi-select mode, entered by a long press, shows a compact line of
 details under each item (size, frame size, length, bitrate), so
-near-identical files can be told apart before acting on them.
+near-identical files can be told apart before acting on them. On touch,
+swiping an item right shows its actions in line with it, and swiping a
+photo or video left shows its details.
 
 ### Access control
 
@@ -45,8 +49,13 @@ write request is checked for same origin (as `upload.go`'s
   YAML, CLI flags and `gowebserver.Config`.
 - Trash and rename for single items and batches through one code path,
   with a result per item, and continuing past failures.
+- **Undo is critical** (PR #533 review): a delete is queued on the
+  server for 15 seconds before it's committed, and can be undone until
+  then, from the page that asked or from any page showing the folder,
+  reloaded or not. No confirmation before a delete: undo replaces it.
 - Multi-select with a playful entrance (spring, settle, checkboxes
-  popping in, the batch bar springing up) and compact per-item details.
+  popping in, the title bar turning into the actions) and compact
+  per-item details.
 - New folder from a selection, upload by drag and drop with optional
   delayed commit.
 - Writes only where the files are real: a folder on the local disk.
@@ -75,9 +84,14 @@ write request is checked for same origin (as `upload.go`'s
   files for a canceled upload.
 - **Anything is overwritten.** Rename, new folder, upload and trash
   never replace an existing file. Collisions get a suffix.
-- **Writes leak when off.** With `write.enabled: false`, or the specific
-  operation off, the endpoints answer 403, the page carries no write
-  configuration, and no write listeners are attached.
+- **Writes leak when off.** With `write.enabled: false` there's no
+  write handler (`POST ?write` gets the folder's listing, as any unknown
+  query does); with a specific operation off, `?write` answers 403 for
+  it. Either way the page carries no write configuration and no write
+  listeners are attached.
+- **A delete can't be taken back in its window.** Anything that makes
+  an undo arrive too late while the page still shows Undo (a page clock
+  that runs fast, a commit before the window ends) is a failure.
 - **A write escapes its mount,** through `..`, an absolute path, a
   symlink, or a name that differs only on a case-insensitive disk.
 - **Writes reach virtual content:** files inside an archive (`NAME.zip`
@@ -163,6 +177,7 @@ write:
   allowedOrigins: []      # extra origins for browsers that send no Sec-Fetch-Site
   delete:
     enabled: false        # move to trash
+    undo: 15s             # wait before a delete is committed, undoable; 0: at once
   upload:
     enabled: false
     delay: 0s             # wait before committing an upload; 0: at once
@@ -184,6 +199,7 @@ write:
 | `-write.enabled` | `Config.Write.Enabled bool` |
 | `-write.allowedorigins` (a,b) | `Config.Write.AllowedOrigins []string` |
 | `-write.delete.enabled` | `Config.Write.Delete.Enabled bool` |
+| `-write.delete.undo` | `Config.Write.Delete.Undo time.Duration` |
 | `-write.upload.enabled` | `Config.Write.Upload.Enabled bool` |
 | `-write.upload.delay` | `Config.Write.Upload.Delay time.Duration` |
 | `-write.upload.maxbytes` | `Config.Write.Upload.MaxBytes int64` |
@@ -275,11 +291,11 @@ needs the first):
 ### `POST FOLDER/?write`
 
 ```json
-{"op": "delete" | "rename" | "mkdir" | "cancelUpload",
+{"op": "delete" | "rename" | "mkdir" | "undo",
  "paths": ["IMG_0001.jpg", "Clips"],
  "dryRun": false,
  "name": "optional, mkdir only",
- "ids": ["optional, cancelUpload only"]}
+ "ids": ["optional, undo only"]}
 ```
 
 `paths` are names in this folder (the page only selects within one
@@ -300,12 +316,21 @@ Answer, always 200 when the request itself was valid:
 - `entry` is the new or changed item in `DirEntry.ListJS`'s format (and,
   for media, also its media-array form), so the page patches its lists.
   Trashed items have no entry: the page drops them.
+- A queued delete (see [Undo](#undo)) answers
+  `{"path", "ok": true, "id", "remaining": 15000}` instead: queued, not
+  yet trashed. `undo` takes `ids` and answers per id its state after
+  the undo (`canceled`, or `committed` / `failed` when it came too
+  late). `GET FOLDER/?write&ids=ID,ID` answers each id's state:
+  `pending` (with `remaining`), `committed`, `canceled`, or `failed`
+  (with `error` and `message`). The same ids, `undo` and states serve
+  uploads waiting for their commit.
 - Error codes are a small fixed set (`not-found`, `exists`,
   `permission`, `locked`, `no-trash`, `no-metadata`, `read-only`,
-  `invalid`, `io`) plus a human message. Messages never carry absolute
-  disk paths.
+  `invalid`, `io`, `pending`) plus a human message. Messages never carry
+  absolute disk paths. `pending`: the item is waiting to be trashed, so
+  it can't be renamed or moved until it's undone.
 - `dryRun: true` (rename, mkdir) computes the same answer, changing
-  nothing, for the confirmation sheet.
+  nothing, for the preview sheet.
 
 ### `POST FOLDER/?details`
 
@@ -331,15 +356,16 @@ Multipart, one or more files (field `file`). Each file:
   `commitAt` (a timer, and on startup for any manifest whose time has
   passed; a manifest whose target folder is gone is left and logged).
 - Commit is a rename into the folder; on a name collision, a suffix
-  (below). The answer per file: `{"id", "name", "ok", "commitAt"}`.
-- `GET FOLDER/?upload&ids=ID,ID` answers each upload's state:
-  `staged` (with `commitAt`), `committed` (with the final name and its
-  `entry`), `canceled` or `failed`. The page polls it, every couple of
-  seconds while it has uploads waiting, to learn of commits.
-- `cancelUpload` with `ids` before `commitAt` removes the staging files
-  (the one place the server deletes: its own staging, never a user's
-  file). After commit, cancel answers `committed` and the page offers to
-  trash it instead.
+  (below). The answer per file: `{"id", "name", "ok", "remaining"}`.
+- `GET FOLDER/?write&ids=ID,ID` answers each upload's state, as for a
+  queued delete: `pending` (with `remaining`), `committed` (with the
+  final name and its `entry`), `canceled` or `failed`. The page polls
+  it, every couple of seconds while it has uploads waiting, to learn of
+  commits.
+- `undo` with `ids` before the commit removes the staging files (the
+  one place the server deletes: its own staging, never a user's file).
+  After commit, undo answers `committed` and the page offers to trash
+  it instead.
 
 ## Trash
 
@@ -355,6 +381,10 @@ mode on.
 - Where the trash goes is ufs's business: the freedesktop trash on
   Linux, `~/.Trash` or the volume's `.Trashes` on macOS, the Recycle Bin
   on a fixed drive on Windows.
+- The trash URI spells out `ufs.localfs.trashUnavailable=error`: an
+  item the trash can't take (on Windows, one too big for the Recycle
+  Bin, a full bin, or a drive with the bin turned off) is refused as
+  `no-trash`, never deleted, whatever ufs's default (ufs #819, #820).
 - gowebserver has **no trash code of its own** and no fallback. When
   `Remove` fails, the item fails and stays: `no-trash` when the error
   wraps `errors.ErrUnsupported` (no trash on that OS or volume),
@@ -362,7 +392,47 @@ mode on.
 - The server hides nothing: trash folders ufs makes inside a served
   tree (`.Trash-$uid`, `.Trashes`) are listed like any other folder
   (review decision).
-- Needs a ufs release that includes #813 (anything after v0.18.1).
+- Needs ufs with #813 and #820 (`c3ac4ba`, until a release after
+  v0.18.2 has it).
+- With `delete.undo` above 0, `Remove` runs when the delete is
+  committed, not when it's asked for (next section).
+
+## Undo
+
+PR #533 review: "We need to support undo. This is critical. Undo
+basically queue the operation for 15 second and then commit the
+change." The person chose the queue on the server, so that a reloaded
+page can still undo.
+
+- **The queue** (`write_pending.go`) is the server's, one for the
+  whole process, shared with uploads waiting for their commit. A delete
+  is checked as now (exists, writable, not a mount point), then queued
+  with an id and a commit time `undo` from now; nothing on disk
+  changes. The answer is immediate.
+- **Commit:** at its time, the item is checked again and trashed as in
+  [Trash](#trash). Its result is kept for 10 minutes, for `GET
+  ?write&ids=` and a late `undo`.
+- **Undo** before the commit takes it off the queue; nothing happened.
+  After it, undo answers `committed` (the item is in the trash, where
+  the person can restore it) or `failed`.
+- **Time is sent as `remaining` milliseconds,** never as a clock time,
+  so a page whose clock is off counts down right. The page treats the
+  window as ending 1 s early, so an Undo it shows never arrives late.
+- **A reloaded page:** the listing carries the folder's queued deletes
+  in `GOWS.write.pending` (`[{id, name, remaining}]`), and the page
+  draws their tombstones with the time left. Any page showing the
+  folder does: the queue isn't per visitor (there are no visitors, only
+  the proxy's access).
+- **Asked twice:** a delete for an item already queued answers the
+  existing id and time. Rename or new folder of a queued item fails
+  with `pending`.
+- **Shutdown:** a graceful stop commits the queued deletes at once (the
+  person asked for them); a crash drops them, and the items stay.
+  Nothing is written to disk to recover them.
+- **Undo 0** trashes at once, as before, and the page shows no
+  tombstone (only the fall).
+- The item is still served while queued (its URL, thumbnails, the
+  folder preview); only the listing shows it as a tombstone.
 
 ## Rename
 
@@ -465,7 +535,7 @@ Rules:
   3. With no common prefix, the date or range alone; with no dates
      either, `New folder`.
   4. A collision gets a suffix.
-- The confirmation sheet shows the proposed name, which can be edited
+- The preview sheet shows the proposed name, which can be edited
   before confirming. (Designer's call: an editable folder name is
   harmless and saves a rename later. It's sanitized like an upload's
   name.)
@@ -491,7 +561,9 @@ condition, so a read-only page carries no write code.
 ```js
 { ops: {delete: true, rename: ["images", ".xlsx", ".xls"], mkdir: true,
         upload: true},
-  uploadDelay: 30, readOnly: false | "archive" | "git" | "proxy" }
+  undo: 15000, uploadDelay: 30,
+  pending: [{id: "...", name: "IMG_0001.jpg", remaining: 12400}],
+  readOnly: false | "archive" | "git" | "proxy" | "unsupported" }
 ```
 
 `rename` lists what the rules match (kinds and extensions), so the menu
@@ -500,29 +572,54 @@ are on but this folder isn't writable.
 
 ### Gestures
 
-| Gesture | Where | Does |
-| --- | --- | --- |
-| Long press (500 ms, < 10 px) | row or tile | multi-select, item selected |
-| Right-click (`contextmenu`) | row or tile | the single-item menu |
-| Sideways swipe (> 40 px) | row or tile, touch | the single-item menu |
-| Context-menu key, Shift+F10 | focused row or tile | the single-item menu |
-| "Select" button | toolbar | enters multi-select |
-| Escape | anywhere in the mode | closes the menu, else leaves the mode |
+PR #533 review:
 
-(Issue comment: "Long press activates multi-select mode. Swipe or right
-click activates the single selection mode with the right options.")
+> With mouse: 1. Right click bring up context menu 2. Long press
+> activate multi select. The title bar houses the context items.
+>
+> With touch: 1. Swipe right brings up context menu in line with the
+> object. 2. Long press activate multi select. The title bar houses the
+> context items.
+>
+> Also swipe left to reveal metadata about the file that's only
+> available for preview media.
+
+| Gesture | Input | Does |
+| --- | --- | --- |
+| Right-click | mouse | the item's menu, at the pointer |
+| Long press (500 ms, < 10 px) | mouse, touch | multi-select |
+| Swipe right (> 40 px) | touch | the item's actions, in line |
+| Swipe left (> 40 px) | touch, media | the item's details, in line |
+| Context-menu key, Shift+F10 | keyboard | the item's menu, at the item |
+| Ctrl/Cmd+Z | keyboard | undo the latest queued delete |
+| "Select" button | toolbar | multi-select (for keyboards) |
+| Escape | anywhere | close a menu or open item, else leave the mode |
 
 - The long press cancels the click it would end in, and the hover
   previews and hover panels (video tile previews, the row's strip
   slideshow, the strip bubble) are suppressed while in the mode.
 - With writes on, rows and tiles get `-webkit-touch-callout: none` and
   `user-select: none` so the OS menu doesn't fight the long press.
-- **The single-item menu:** a small popover at the item: the operations
-  on for that item's kind (Trash, Rename), and Select. An operation
-  that doesn't apply (rename on a folder) isn't shown.
-- **Read-only folder** (issue comment: micro feedback): the long press
-  or right-click plays a short shake on the item and a toast at the
-  bottom: "Read-only: this folder is inside an archive" (or a git
+- **The item's menu** (right-click, keys): a small popover that
+  springs in: the operations on for that item's kind (Trash, Rename),
+  and Select. An operation that doesn't apply (rename on a folder)
+  isn't shown. Trash acts at once: no confirmation (undo replaces it).
+- **Swipe right** (touch): the row or tile follows the finger; past
+  40 px it springs open, showing the same actions in line, under the
+  item, at its left edge. Short of it, it springs back. Tapping an
+  action runs it; a tap elsewhere, a swipe back, or scrolling closes it.
+  Only one item is open at a time.
+- **Swipe left** (touch, photos and videos, the items that have a
+  preview): the item opens the other way, showing its details in line:
+  frame size, length, bitrate, size, date taken, camera, as the
+  [details line](#the-details-line) formats them, from the item's
+  `?info` (asked when the swipe starts, cached). Any other item
+  rubber-bands a few pixels and springs back: there's nothing to show.
+  With writes off, swipes do nothing (the page carries no write code).
+- **Read-only folder** (issue comment: micro feedback): the long press,
+  right-click or swipe right plays a short shake on the item and a
+  toast at the bottom (swipe left still shows details): "Read-only:
+  this folder is inside an archive" (or a git
   repository / proxied site / the server's own folder). The browser's
   own context menu then isn't suppressed. With writes off, none of this
   exists.
@@ -533,14 +630,18 @@ click activates the single selection mode with the right options.")
   line under each (issue comment: "the items need to spread out a
   little bit"). Checkboxes pop in with a spring and a short stagger,
   only for items on screen. The details fade up into the new room, and
-  the batch bar springs up from the bottom. Leaving reverses it.
+  the title bar becomes the action bar: the title gives way to "3
+  selected", and the actions spring in beside it. Leaving reverses it.
 - **Selecting:** tap or click toggles. Shift+click selects a range,
   Ctrl/Cmd+click toggles. Each toggle gets a small scale bounce and an
   animated checkmark. Space toggles the focused item.
-- **The batch bar,** sticky at the bottom: "3 selected", Select all (in
-  this folder, as filtered), Clear, the operations that apply to every
-  selected item, and Done. Operations that apply to only some are shown
-  disabled with a reason in their tooltip.
+- **The title bar holds the actions** (review: "The title bar houses
+  the context items"): the page's header, where the folder's title is
+  (and the toolbar, once the title has traveled into it on scrolling),
+  shows "3 selected", Select all (in this folder, as filtered), Clear,
+  the operations that apply to every selected item, and Done.
+  Operations that apply to only some are shown disabled with a reason
+  in their tooltip. There's no separate bar at the bottom.
 - **Reduced motion:** every spring, wiggle, stagger and bounce is
   replaced by an instant change.
 - **Virtualization stays.** The list's rows become one taller height in
@@ -572,10 +673,23 @@ Formats (issue comment on compactness):
 
 ### Running an operation
 
-- **Trash:** a confirmation sheet with the count ("Move 3 items to the
-  trash"). On success the items shrink and fade out and the list closes
-  up. Failures stay selected, marked, and the toast says how many
-  failed and why.
+- **Trash, no confirmation** (review: undo replaces it): the item
+  **falls out of its place**: it lifts, tips and drops off the bottom
+  of the screen under gravity. In its slot a **tombstone** rises: the
+  slot's size, a small headstone, the name struck through, a ring
+  counting down the undo window, and **Undo**. Focus moves to Undo.
+  - **Undo:** the item flies back up into its slot, lands with a
+    bounce, and the tombstone sinks away.
+  - **Committed:** the tombstone crumbles and its slot closes, the list
+    and grid springing together.
+  - **Failed at commit** (`no-trash`, `permission`...): the item comes
+    back as for undo, shakes with a red ring, and the toast says why.
+  - **Many items:** each gets its tombstone; a toast offers "Undo all".
+  - A tombstone is a row or tile like any other to the virtualized list
+    and grid (the list's rows keep one height), so it survives
+    scrolling away and back. It can't be opened in the slideshow.
+  - With `undo: 0` there's no tombstone: the item falls and its slot
+    closes.
 - **Rename:** the sheet shows a dry run, before → after, with the
   no-ops greyed. On confirm, names morph to their new text and the
   list re-sorts.
@@ -600,7 +714,7 @@ No select mode needed (issue comment).
   the list or grid with a small pop. The panel collapses to a chip when
   everything is done, and goes on its own a little later.
 - Cancel during the transfer aborts it; during the delay it sends
-  `cancelUpload`; after commit it's replaced by "Undo", which trashes
+  `undo`; after commit it's replaced by "Undo", which trashes
   the file (when trash is on).
 - With upload off, or a read-only folder, a drop shows the read-only
   toast (when writes are on) or the browser's default behavior (when
@@ -691,9 +805,22 @@ same PR:
   all, details batching, formatting rules, patches after each
   operation, read-only feedback, nothing attached when writes are off,
   reduced motion.
+- **Undo:** with the clock behind an interface: queued, not on disk
+  changed; undo before the commit leaves the item; commit trashes it;
+  undo after answers `committed`; a failed commit answers `failed` with
+  its code; asking twice gives the same id; rename of a queued item is
+  `pending`; graceful shutdown commits; the listing's `pending` carries
+  `remaining`; a page reloaded mid-window draws the tombstone and its
+  Undo works.
 - **Browser tests:** the full flows in Chromium and Firefox against a
-  temporary folder: trash (and the trash's contents), rename, new
+  temporary folder: trash (and the trash's contents), undo, the
+  tombstone after a reload, swipe right and left on touch, rename, new
   folder, upload with and without delay, read-only archive folder.
+- **The PR shows the animations as GIFs** (review: "I want a gif of
+  the animations in the pr description"): recorded from the browser
+  tests' flows (Playwright's frames, made into a GIF with ffmpeg), one
+  per animation: the menu, the fall and tombstone, undo, the commit,
+  swipe right, swipe left, the mode's entrance.
 - **Golden:** `testdata/test-modernindex.html` (writes off) shouldn't
   change; add a second golden with writes on.
 
@@ -702,14 +829,15 @@ same PR:
 Review comment: **delete first, then upload, then the rest; every
 delete PR is merged before upload starts.**
 
-1. **Delete, one item.** The `write` config block (all sections),
-   writability through ufs, the request checks, `?write` with
-   `op: "delete"`, ufs's trash and the server's own, the read-only
-   feedback, and the single-item menu (right-click, swipe, keys) with
-   Trash. Needs a ufs release with #813.
+1. **Delete, one item** (PR #533). The `write` config block's delete
+   switches, writability through ufs, the request checks, `?write` with
+   `op: "delete"` and `undo`, the server's queue and the tombstone, the
+   read-only feedback, the item's menu (right-click, keys), swipe right
+   (actions in line) and swipe left (details in line), with GIFs of
+   each in the PR. Needs ufs with #813 and #820.
 2. **Delete, many items.** Multi-select mode (long press, the toolbar
-   button, the batch bar, the entrance), `?details` and the details
-   line, batch delete.
+   button, the title bar's actions, the entrance), `?details` and the
+   details line, batch delete with "Undo all".
 3. **Upload,** after 1 and 2 are merged: drag and drop, staging,
    delayed commit, cancel and undo, and the old upload page removed.
 4. **Rename:** rules, patterns, `$original`, collisions, the dry-run
@@ -723,8 +851,8 @@ every one.
 
 - Animation curves and timings within the descriptions above (use the
   page's `--ease`, `--ease-out` tokens), exact spacing and the look of
-  the batch bar, menu, sheets, toast and upload panel (from the
-  existing design tokens).
+  the title bar's actions, menu, tombstone, sheets, toast and upload
+  panel (from the existing design tokens).
 - Internal type and function names, batch sizes, poll intervals.
 - Whether to delete old thumbnail cache entries after a write.
 
@@ -746,7 +874,23 @@ every one.
 - A new folder's proposed name is editable before confirming.
 - Uploads wait in `TOP/.gowebserver/staging/` (on the target's device)
   with server-side timers; pending ones commit after a restart.
-- Windows uses the Recycle Bin only on fixed drives.
+- Windows uses the Recycle Bin only on fixed drives, and an item the bin
+  can't take is refused, not deleted (`trashUnavailable=error`).
+- The undo queue is in memory: a graceful stop commits what's queued, a
+  crash drops it (the items stay, nothing lost). Nothing is written to
+  disk for it.
+- Times cross the wire as `remaining` milliseconds; the page ends the
+  window 1 s early.
+- The queue is the folder's, not the visitor's: every page showing the
+  folder sees a queued delete's tombstone and can undo it.
+- Ctrl/Cmd+Z undoes the latest delete; "Undo all" for a batch.
+- Swipe left uses the item's `?info`, so it needs no new endpoint; like
+  every gesture here it exists only with writes on.
+- Rename and new folder keep their preview sheets: they show what will
+  happen, unlike a delete's "are you sure".
+- One queue (`undo`, `GET ?write&ids=`) for queued deletes and uploads
+  waiting for their commit, replacing `cancelUpload` and
+  `GET ?upload&ids=`.
 - `?details` exists only while writes are on.
 - Same origin by `Sec-Fetch-Site` first, then `Origin` against `Host` or
   `write.allowedOrigins`; `X-Forwarded-Host` isn't trusted.
