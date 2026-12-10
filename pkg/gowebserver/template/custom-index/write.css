@@ -1,133 +1,29 @@
-/* ===== Writing: the trash (write.js) =====
- * A trashed row or tile squashes, hops back, and is tossed into a can
- * that pops up in the window's corner (--tx, --ty, set by write.js,
- * point at it), shrinking as it flies. Across and down are animated
- * apart (--fx, --fy) so the flight is an arc: it goes sideways early
- * and falls faster as it goes, as a thrown thing does. The can's lid
- * (.t-lid, inside the ui-trash symbol, so it's animated through --lid
- * as the icons are through --hov) flips open as the item arrives and
- * shuts with a bounce; then the can sinks away. The item leaves its
- * place empty until it's gone, and the list closes up after
- * (closeGap). */
-@property --fx {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --fy {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --fsx {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 1;
-}
-
-@property --fsy {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 1;
-}
-
-@property --fr {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-
-/* No position here: a row is relative and a tile absolute already,
- * which z-index needs, and a tile must stay where its row placed it. */
-.trash-out {
-  z-index: 15;
+/* ===== Writing: the fall, the tombstone, undo (write.js) =====
+ * A trashed row or tile falls out of its place: a copy of it (.ghost,
+ * .fall-ghost) is put over the page where it is, and write.js drops it
+ * off the bottom of the window (Web Animations). The item itself stays
+ * where it is, so the virtualized list and grid don't move, and shows
+ * its tombstone (.tomb) instead of itself (.tombed) until the delete is
+ * done or undone. Undone, a copy (.fly-back) flies back up into the
+ * place, where the item shows again once it has landed (.landing). */
+.ghost {
+  position: fixed;
+  z-index: 50;
+  margin: 0;
   pointer-events: none;
-  transform: translate(var(--fx), var(--fy)) rotate(var(--fr)) scale(var(--fsx), var(--fsy));
-  animation: trash-squash 0.42s both, trash-x 0.42s both, trash-y 0.42s both;
+  will-change: transform, opacity;
 }
 
 /* A row picked up is a card: it has the surface the list's box gave it. */
-.row.trash-out {
+.row.ghost {
   border-top-color: transparent;
   border-radius: 12px;
   background: var(--raised);
   box-shadow: var(--shadow-pop);
 }
 
-/* The flight is out of the list's box and over the rows below. */
-.files:has(.trash-out) {
-  overflow: visible;
-}
-
-.m-row:has(.trash-out) {
-  z-index: 15;
-}
-
-@keyframes trash-squash {
-  0% {
-    animation-timing-function: cubic-bezier(0.3, 0, 0.5, 1);
-  }
-
-  18% {
-    --fsx: 1.05;
-    --fsy: 0.9;
-    animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1);
-  }
-
-  36% {
-    --fsx: 0.97;
-    --fsy: 1.02;
-    --fr: -3deg;
-    /* Small soon, so a wide row doesn't sweep across the page. */
-    animation-timing-function: cubic-bezier(0.25, 0.6, 0.45, 1);
-  }
-
-  85% {
-    opacity: 1;
-  }
-
-  100% {
-    --fsx: 0.2;
-    --fsy: 0.2;
-    --fr: 14deg;
-    opacity: 0;
-  }
-}
-
-@keyframes trash-x {
-  0%,
-  30% {
-    --fx: 0px;
-    animation-timing-function: cubic-bezier(0.3, 0, 0.55, 1);
-  }
-
-  100% {
-    --fx: var(--tx, 0px);
-  }
-}
-
-/* Down a little with the squash, up with the hop, then a fall that
- * gathers speed (overshooting into the can). */
-@keyframes trash-y {
-  0% {
-    animation-timing-function: cubic-bezier(0.3, 0, 0.5, 1);
-  }
-
-  18% {
-    --fy: 2px;
-    animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1);
-  }
-
-  36% {
-    --fy: -16px;
-    animation-timing-function: cubic-bezier(0.55, 0, 0.85, 0.45);
-  }
-
-  100% {
-    --fy: var(--ty, 40vh);
-  }
+.tile.ghost {
+  box-shadow: var(--shadow-pop);
 }
 
 /* Tiles built again once the item's gone show their pictures at once
@@ -137,80 +33,174 @@
   transition: none;
 }
 
-.trash-fade {
+/* The item under its tombstone is there, but not to be seen, clicked or
+ * tabbed to; as its copy lands it's there to take the focus. */
+.tombed > :not(.tomb) {
+  visibility: hidden;
+}
+
+.landing > :not(.tomb) {
+  opacity: 0;
+}
+
+.tombed {
+  cursor: default;
+}
+
+/* The tombstone: in a row, a line (headstone, name struck through, the
+ * ring, Undo); in a tile, the same stacked in its middle. */
+.tomb {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* The headstone in the middle of the row's 72 px icon column, the
+   * name where the row's name was. */
+  padding: 0 14px 0 25px;
+  color: var(--ink-3);
+  font: 500 0.875rem/1.2 var(--font-ui);
+  background:
+    repeating-linear-gradient(-45deg, transparent 0 10px, color-mix(in srgb, var(--ink) 3%, transparent) 10px 20px);
+}
+
+.tomb.sinking {
   pointer-events: none;
-  animation: trash-fade 0.12s linear both;
 }
 
-@keyframes trash-fade {
-  to {
-    opacity: 0;
-  }
-}
-
-.trash-can {
-  --lid: ;
-  position: fixed;
-  right: max(24px, calc(env(safe-area-inset-right) + 12px));
-  bottom: max(24px, calc(env(safe-area-inset-bottom) + 12px));
-  z-index: 40;
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background: var(--raised);
-  border: 1px solid var(--line-strong);
-  box-shadow: var(--shadow-pop);
-  color: var(--ink);
-  pointer-events: none;
-  transform-origin: 50% 100%;
-  animation: trash-can 1s both;
-}
-
-.trash-can svg {
-  width: 28px;
-  height: 28px;
+.tomb-icon {
+  flex: none;
+  margin-right: 13px;
+  width: 22px;
+  height: 22px;
   overflow: visible;
-  fill: none;
+  fill: color-mix(in srgb, var(--ink) 8%, transparent);
   stroke: currentColor;
-  stroke-width: 1.8;
+  stroke-width: 1.6;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-@keyframes trash-can {
-  0% {
-    transform: translateY(0) scale(0);
-    animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1.2);
-  }
+.tomb-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-decoration-thickness: 1.5px;
+}
 
-  14% {
-    transform: translateY(0) scale(1.15);
-    animation-timing-function: ease-in-out;
-  }
+/* The ring runs down the undo window; with reduced motion it's the
+ * seconds left, as text (.counting). */
+.tomb-ring {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
 
-  22%,
-  40% {
-    transform: translateY(0) scale(1);
-  }
+.tomb-dial {
+  width: 24px;
+  height: 24px;
+  transform: rotate(-90deg) scaleY(-1);
+  fill: none;
+  stroke-width: 2.4;
+}
 
-  /* The item lands: a gulp. */
-  46% {
-    transform: translateY(0) scale(1.08, 0.9);
-  }
+.tomb-track {
+  stroke: color-mix(in srgb, var(--ink) 12%, transparent);
+}
 
-  56%,
-  76% {
-    transform: translateY(0) scale(1);
-    opacity: 1;
-    animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0);
-  }
+.tomb-arc {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
 
-  100% {
-    transform: translateY(36px) scale(0.6);
-    opacity: 0;
-  }
+.tomb-secs {
+  position: absolute;
+  font: 650 0.6875rem/1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.tomb.counting .tomb-dial {
+  display: none;
+}
+
+.tomb.locked .tomb-ring {
+  display: none;
+}
+
+.tomb-undo {
+  flex: none;
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--raised);
+  color: var(--ink);
+  font: 650 0.8125rem/1 var(--font-ui);
+  cursor: pointer;
+  box-shadow: var(--shadow);
+  transition: transform 0.15s var(--ease-out), background-color 0.15s;
+}
+
+.tomb-undo:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 10%, var(--raised));
+}
+
+.tomb-undo:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.tomb-undo:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tomb-undo:disabled {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-3);
+  font-weight: 500;
+  cursor: default;
+}
+
+.tile > .tomb {
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+  text-align: center;
+  background-color: var(--tile);
+}
+
+.tile > .tomb .tomb-icon {
+  margin: 0;
+  width: 34px;
+  height: 34px;
+}
+
+.tile > .tomb .tomb-name {
+  flex: none;
+  max-width: 100%;
+}
+
+/* What's left of a tombstone as it crumbles. */
+.tomb-bit {
+  position: fixed;
+  z-index: 50;
+  width: 8px;
+  height: 6px;
+  border-radius: 1px 3px;
+  background: var(--ink-3);
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* Hinged at its right end, so it opens toward what's coming. */
@@ -340,13 +330,11 @@
   }
 }
 
-/* ===== One item's menu and the trash sheet (select.js) =====
- * The menu pops out of the pointer with a spring and the sheet bounces
- * up from the bottom; select.js plays both (Web Animations), and plays
- * nothing with reduced motion. Red is the color of what can't be
- * undone from here (it can from the trash). */
-.item-menu,
-.trash-sheet {
+/* ===== One item's menu (select.js) =====
+ * The menu pops out of the pointer with a spring; select.js plays it
+ * (Web Animations), and plays nothing with reduced motion. Red is the
+ * color of what moves to the trash. */
+.item-menu {
   /* By the theme's color-scheme (page-theme.css). */
   --danger: light-dark(#d93036, #ff5d63);
   --danger-ink: light-dark(#fff, #1a0607);
@@ -394,8 +382,7 @@
   outline: none;
 }
 
-.item-menu-item svg,
-.sheet-trash svg {
+.item-menu-item svg {
   flex: none;
   width: 18px;
   height: 18px;
@@ -405,101 +392,4 @@
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-.sheet-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 44;
-  background: rgba(10, 12, 16, 0.32);
-}
-
-.trash-sheet {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: max(16px, calc(env(safe-area-inset-bottom) + 12px));
-  z-index: 45;
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  gap: 16px 14px;
-  width: min(420px, calc(100vw - 24px));
-  margin: 0 auto;
-  padding: 18px;
-  border: 1px solid var(--line-strong);
-  border-radius: 20px;
-  background: var(--raised);
-  box-shadow: var(--shadow-pop);
-  color: var(--ink);
-  font: 400 0.95rem/1.4 var(--font-ui);
-}
-
-/* Wiggles from its foot, as a thing about to be picked up. */
-.sheet-icon {
-  --chip: 48px;
-  display: grid;
-  transform-origin: 50% 90%;
-}
-
-.sheet-icon .chip svg {
-  width: 26px;
-  height: 26px;
-}
-
-.sheet-thumb {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
-  object-fit: cover;
-}
-
-.sheet-text {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.sheet-text strong {
-  font-weight: 650;
-}
-
-.sheet-buttons {
-  grid-column: 1 / -1;
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.sheet-buttons button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 16px;
-  border: 1px solid var(--line-strong);
-  border-radius: 11px;
-  background: var(--hover);
-  font-weight: 600;
-  cursor: pointer;
-  transition: transform 0.15s var(--ease-out), background-color 0.15s, opacity 0.15s;
-}
-
-.sheet-buttons button:active:not(:disabled) {
-  transform: scale(0.96);
-}
-
-.sheet-buttons .sheet-trash {
-  border-color: transparent;
-  background: var(--danger);
-  color: var(--danger-ink);
-}
-
-.sheet-buttons .sheet-trash:hover:not(:disabled) {
-  --lid: ;
-  background: color-mix(in srgb, var(--danger) 88%, #000);
-}
-
-.sheet-buttons button:disabled {
-  opacity: 0.6;
-  cursor: default;
 }

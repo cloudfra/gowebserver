@@ -407,7 +407,8 @@ func TestListingWriteOff(t *testing.T) {
 	assert.NotContains(t, body, "function writeRequest(")
 	assert.NotContains(t, body, "function openItemMenu(")
 	assert.NotContains(t, body, `id="ui-trash"`)
-	assert.NotContains(t, body, ".trash-out")
+	assert.NotContains(t, body, `id="ui-tomb"`)
+	assert.NotContains(t, body, ".tomb-undo")
 }
 
 func TestListingWriteOn(t *testing.T) {
@@ -417,7 +418,8 @@ func TestListingWriteOn(t *testing.T) {
 	assert.Contains(t, body, "function writeRequest(")
 	assert.Contains(t, body, "function openItemMenu(")
 	assert.Contains(t, body, `id="ui-trash"`)
-	assert.Contains(t, body, ".trash-out")
+	assert.Contains(t, body, `id="ui-tomb"`)
+	assert.Contains(t, body, ".tomb-undo")
 }
 
 func TestListingWriteReadOnlyArchive(t *testing.T) {

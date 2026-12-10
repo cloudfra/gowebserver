@@ -27,23 +27,26 @@ const FILES = [
 const MEDIA = [[1, 'v.mp4', 'v.mp4', 20, 200], [0, 'p.jpg', 'p.jpg', 10, 100]];
 
 // A page showing FILES and MEDIA with write.js loaded. answer is what the
-// stand-in fetch answers: {status, body}, or an Error for a network
-// failure. The grid is a stand-in; a test puts tiles in #media.
+// stand-in fetch answers: {status, body}, an Error for a network
+// failure, or a function of (url, init) that returns one of those. The
+// grid is a stand-in; a test puts tiles in #media.
 function setup(answer, opts) {
   opts = opts || {};
   const sent = [];
   const tiles = new Map();
   const relayouts = [];
+  const write = Object.assign({ ops: { delete: true }, undo: 15000, pending: [], readOnly: false }, opts.write);
   const pg = page('<p id="summary"></p><p id="no-match" hidden></p><input id="filter"><div id="files-body"></div><div id="media"></div>', {
     media: opts.media,
-    globals: {
-      GOWS: { sort: 'name', thumbs: false, videoThumbs: false, files: opts.files || FILES, media: MEDIA, write: { ops: { delete: true }, readOnly: false } },
+    globals: Object.assign({
+      GOWS: { sort: 'name', thumbs: false, videoThumbs: false, files: opts.files || FILES, media: MEDIA, write },
       fetch: (url, init) => {
         sent.push({ url, init });
-        if (answer instanceof Error) return Promise.reject(answer);
-        return Promise.resolve({ ok: answer.status === 200, status: answer.status, json: () => Promise.resolve(answer.body) });
+        const a = typeof answer === 'function' ? answer(url, init) : answer;
+        if (a instanceof Error) return Promise.reject(a);
+        return Promise.resolve({ ok: a.status === 200, status: a.status, json: () => Promise.resolve(a.body) });
       },
-    },
+    }, opts.globals),
   });
   const media = pg.document.getElementById('media');
   pg.grid = { relayout: (keep) => relayouts.push(keep) };
@@ -58,17 +61,48 @@ function setup(answer, opts) {
     }
     return tiles.get(it);
   };
+  // Every element made, so a test can look at what's left the page too
+  // (a falling copy goes once it's down).
+  const made = [];
+  const create = pg.document.createElement.bind(pg.document);
+  pg.document.createElement = (tag) => { const el = create(tag); made.push(el); return el; };
   const filter = pg.document.getElementById('filter');
   filter.value = opts.filter || '';
   const d = load(pg, ['custom-index/util.js', 'custom-index/data.js', 'custom-index/folders.js', 'custom-index/list.js', 'custom-index/write.js'],
-    ['all', 'listEntries', 'vis', 'applyFilter', 'fileList', 'writeRequest', 'dropEntries', 'toast', 'animateTrash', 'shake', 'trashItems']);
+    ['all', 'listEntries', 'vis', 'applyFilter', 'fileList', 'writeRequest', 'dropEntries', 'toast', 'shake', 'trashItems',
+      'tombstone', 'tombstones', 'undoDelete', 'undoLatest', 'UNDO_MARGIN_MS', 'SHAKE_G', 'SHAKE_WINDOW_MS']);
   d.applyFilter(filter.value);
   const rowOf = (name) => d.fileList.rows().find((r) => r._file.name === name) || null;
+  const doc = pg.document;
   return {
-    pg, d, sent, filter, relayouts, rowOf,
+    pg, d, sent, filter, relayouts, rowOf, doc, made,
     names: () => plain(d.listEntries.map((f) => f.name)),
-    summary: () => pg.document.getElementById('summary').textContent,
-    toastText: () => (pg.document.querySelector('.toast') || { textContent: '' }).textContent,
+    summary: () => doc.getElementById('summary').textContent,
+    toastText: () => (doc.querySelector('.toast') || { textContent: '' }).textContent,
+    tomb: (name) => { const r = rowOf(name); return r && r.querySelector('.tomb'); },
+    undoButton: (name) => { const r = rowOf(name); return r && r.querySelector('.tomb-undo'); },
+    gets: () => sent.filter((s) => !s.init || !s.init.method || s.init.method === 'GET').map((s) => s.url),
+    posts: () => sent.filter((s) => s.init && s.init.method === 'POST').map((s) => JSON.parse(s.init.body)),
+  };
+}
+
+// The server with an undo window: a delete is queued for remaining ms
+// (id "id:NAME"), undo cancels it, and a status is what states says for
+// its id (pending, else).
+function queue(opts) {
+  opts = opts || {};
+  const states = opts.states || {};
+  const undo = opts.undo || 'canceled';
+  return (url, init) => {
+    if (init && init.method === 'POST') {
+      const b = JSON.parse(init.body);
+      if (b.op === 'delete') {
+        return { status: 200, body: { results: b.paths.map((p) => ({ path: p, ok: true, id: 'id:' + p, remaining: opts.remaining === undefined ? 15000 : opts.remaining })) } };
+      }
+      return { status: 200, body: { results: b.ids.map((id) => ({ id, state: undo })) } };
+    }
+    const ids = decodeURIComponent(url.split('ids=')[1]).split(',');
+    return { status: 200, body: { results: ids.map((id) => Object.assign({ id, state: 'pending' }, states[id])) } };
   };
 }
 
@@ -112,38 +146,6 @@ test('dropEntries removes media', () => {
   assert.equal(t.d.vis.videos.length, 0);
   assert.equal(t.d.vis.photos[0].name, 'p.jpg');
   assert.ok(t.relayouts.length >= 2, 'the grid is laid out again');
-});
-
-test('trashItems ok', async () => {
-  const t = setup(OK(['Trip #1']));
-  const row = t.rowOf('Trip #1');
-  const done = t.d.trashItems(['Trip #1']);
-  await t.pg.settle();
-  assert.ok(row.classList.contains('trash-out'));
-  assert.equal(t.pg.document.querySelectorAll('.trash-can').length, 1, 'the can pops up');
-  assert.deepEqual(t.names(), ['Trip #1', 'a b.txt'], 'the entry stays while it flies');
-  row.fire('animationend', { animationName: 'trash-out' });
-  await done;
-  assert.deepEqual(t.names(), ['a b.txt']);
-  assert.equal(t.toastText(), 'Moved Trip #1 to the trash');
-  assert.equal(t.pg.document.querySelector('.toast').getAttribute('role'), 'status');
-});
-
-test('trashItems flies a tile, and an entry with no element just goes', async () => {
-  const t = setup(OK(['v.mp4', 'a b.txt']));
-  const tile = t.pg.tileFor(t.d.all[0]);
-  // a b.txt's row isn't built (a virtualized list): nothing to animate.
-  const trip = t.rowOf('Trip #1');
-  t.rowOf('a b.txt').remove();
-  t.d.fileList.rows = () => [trip];
-  const done = t.d.trashItems(['v.mp4', 'a b.txt']);
-  await t.pg.settle();
-  assert.ok(tile.classList.contains('trash-out'));
-  t.pg.tick(1000);
-  await done;
-  assert.deepEqual(plain(t.d.all.map((it) => it.name)), ['p.jpg']);
-  assert.deepEqual(t.names(), ['Trip #1']);
-  assert.equal(t.toastText(), 'Moved 2 items to the trash');
 });
 
 test('trashItems failure', async () => {
@@ -206,19 +208,6 @@ test('a toast replaces the last, and goes after 4 s or on a click', () => {
   assert.ok(!el[0].classList.contains('show'));
 });
 
-test('reduced motion', async () => {
-  const t = setup(OK(['Trip #1']), { media: { '(prefers-reduced-motion: reduce)': true } });
-  const row = t.rowOf('Trip #1');
-  const done = t.d.trashItems(['Trip #1']);
-  await t.pg.settle();
-  assert.ok(row.classList.contains('trash-fade'));
-  assert.ok(!row.classList.contains('trash-out'));
-  assert.equal(t.pg.document.querySelector('.trash-can'), null);
-  row.fire('animationend', { animationName: 'trash-fade' });
-  await done;
-  assert.deepEqual(t.names(), ['a b.txt']);
-});
-
 test('a name with quotes, percent, question mark and accents is sent and dropped as it is', async () => {
   const name = "It's 50% done? café.txt";
   const t = setup(OK([name]), { files: FILES.concat([[0, "It's%2050%25%20done%3F%20caf%C3%A9.txt", name, 'text', 3, '2024-01-03']]) });
@@ -227,18 +216,10 @@ test('a name with quotes, percent, question mark and accents is sent and dropped
   const done = t.d.trashItems([name]);
   await t.pg.settle();
   assert.equal(JSON.parse(t.sent[0].init.body).paths[0], name);
-  row.fire('animationend', { animationName: 'trash-squash' });
   await done;
   assert.deepEqual(t.names(), ['Trip #1', 'a b.txt']);
   assert.equal(t.rowOf(name), null);
   assert.equal(t.toastText(), 'Moved ' + name + ' to the trash');
-});
-
-test('a flying item keeps its own positioning (a tile stays absolute in its row)', () => {
-  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'write.css'), 'utf8');
-  const rule = css.match(/(^|\n)\.trash-out \{([^}]*)\}/);
-  assert.ok(rule, 'there is a .trash-out rule');
-  assert.doesNotMatch(rule[2], /position\s*:/);
 });
 
 test('trashing the focused row leaves no ghost and gives the focus to the next row', async () => {
@@ -247,7 +228,6 @@ test('trashing the focused row leaves no ghost and gives the focus to the next r
   row.querySelector('.row-main').focus();
   const done = t.d.trashItems(['Trip #1']);
   await t.pg.settle();
-  row.fire('animationend', { animationName: 'trash-squash' });
   await done;
   assert.equal(t.d.fileList.parked(), null, 'no parked ghost');
   assert.equal(row.isConnected, false);
@@ -274,4 +254,356 @@ test('dropped entries no longer count as shown', () => {
   t.d.dropEntries(['Trip #1', 'v.mp4']);
   assert.equal(f.pos, -1);
   assert.equal(m.pos, -1);
+});
+
+// ===== Undo: the fall, the tombstone, and what becomes of it =====
+
+const ANIMS = (el) => (el.animations || []).map((a) => JSON.stringify(a.keyframes)).join(' ');
+const MOVES = /transform|translate|rotate|scale/;
+
+test('trash queues: the item falls and a tombstone with Undo takes its place', async () => {
+  const t = setup(queue());
+  const row = t.rowOf('Trip #1');
+  row.rect = { top: 200, left: 0, width: 600, height: 41 };
+  const done = t.d.trashItems(['Trip #1']);
+  await t.pg.settle();
+  await done;
+  assert.equal(t.sent.length, 1, 'one request, the delete');
+  assert.deepEqual(t.posts(), [{ op: 'delete', paths: ['Trip #1'] }]);
+  assert.equal(t.doc.querySelector('.trash-sheet'), null, 'no confirmation');
+  // A copy of the row falls, from where the row is.
+  const ghost = t.doc.querySelector('.fall-ghost');
+  assert.ok(ghost, 'a copy of the row falls');
+  assert.equal(ghost.parentNode, t.doc.body);
+  assert.equal(ghost.style.top, '200px');
+  assert.equal(ghost.style.width, '600px');
+  assert.match(ANIMS(ghost), /rotate\(-?(8|9|1[0-4])(\.\d+)?deg\)/, 'it tips');
+  assert.match(ANIMS(ghost), /translate/, 'and drops');
+  assert.equal(ghost.querySelector('.tomb'), null, 'without the tombstone');
+  // The row stays, its entry too, and becomes the tombstone.
+  assert.ok(row.isConnected);
+  assert.deepEqual(t.names(), ['Trip #1', 'a b.txt']);
+  assert.ok(row.classList.contains('tombed'));
+  const tomb = t.tomb('Trip #1');
+  assert.ok(tomb, 'a tombstone');
+  assert.ok(tomb.querySelector('svg use[href="#ui-tomb"]'), 'with a headstone');
+  assert.equal(tomb.querySelector('.tomb-name').textContent, 'Trip #1');
+  assert.ok(tomb.querySelector('.tomb-ring'), 'a ring');
+  assert.equal(t.undoButton('Trip #1').textContent, 'Undo');
+  assert.equal(t.doc.activeElement, t.undoButton('Trip #1'), 'Undo has the focus');
+  assert.equal(t.d.tombstones.get('Trip #1').id, 'id:Trip #1');
+  t.pg.tick(2000);
+  assert.equal(ghost.isConnected, false, 'the copy is gone once down');
+});
+
+test('a tile falls too and gets its tombstone', async () => {
+  const t = setup(queue());
+  const tile = t.pg.tileFor(t.d.all[0]);
+  tile.rect = { top: 300, left: 900, width: 200, height: 150 };
+  await t.d.trashItems(['v.mp4']);
+  const ghost = t.doc.querySelector('.fall-ghost');
+  assert.ok(ghost);
+  assert.equal(ghost.style.left, '900px');
+  assert.match(ANIMS(ghost), /rotate\((8|9|1[0-4])(\.\d+)?deg\)/, 'on the right, it tips right');
+  assert.ok(tile.querySelector('.tomb .tomb-undo'));
+});
+
+test('clicking a tombstone does not open it; Enter on it focuses Undo', async () => {
+  const t = setup(queue());
+  const tile = t.pg.tileFor(t.d.all[0]);
+  await t.d.trashItems(['v.mp4']);
+  t.doc.body.focus();
+  const c = tile.querySelector('.tomb-name').fire('click', { cancelable: true });
+  assert.ok(c.defaultPrevented, 'the tile\'s link isn\'t followed');
+  assert.ok(c.stopped, 'nor the slideshow opened');
+  assert.equal(t.doc.activeElement, tile.querySelector('.tomb-undo'));
+  tile.focus();
+  const e = tile.fire('keydown', { key: 'Enter', cancelable: true });
+  assert.ok(e.defaultPrevented);
+  assert.equal(t.doc.activeElement, tile.querySelector('.tomb-undo'));
+  assert.equal(t.posts().length, 1, 'no undo from that');
+});
+
+test('undo brings the item back and focuses it', async () => {
+  const t = setup(queue());
+  const row = t.rowOf('Trip #1');
+  row.rect = { top: 200, left: 0, width: 600, height: 41 };
+  await t.d.trashItems(['Trip #1']);
+  const tomb = t.tomb('Trip #1');
+  t.undoButton('Trip #1').click();
+  await t.pg.settle();
+  assert.deepEqual(t.posts()[1], { op: 'undo', ids: ['id:Trip #1'] });
+  assert.equal(t.d.tombstones.size, 0);
+  assert.ok(!row.classList.contains('tombed'), 'the row shows again');
+  assert.equal(row.querySelector('.tomb:not(.sinking)'), null, 'the tombstone sinks away');
+  assert.match(ANIMS(tomb), /translateY/, 'sinking');
+  const back = t.doc.querySelector('.fly-back');
+  assert.ok(back, 'a copy flies back up');
+  assert.ok(back.animations.some((a) => a.options.easing === 'cubic-bezier(.34,1.56,.64,1)'), 'and lands with a bounce');
+  assert.equal(t.doc.activeElement, row.querySelector('.row-main'), 'the focus is back on the item');
+  t.pg.tick(2000);
+  assert.equal(row.querySelector('.tomb'), null, 'and goes');
+  assert.equal(back.isConnected, false);
+  assert.ok(!row.classList.contains('landing'));
+  assert.deepEqual(t.names(), ['Trip #1', 'a b.txt']);
+  t.pg.tick(20000);
+  assert.deepEqual(t.gets(), [], 'nothing left to ask about');
+});
+
+test('the tombstone survives the row being rebuilt', async () => {
+  const t = setup(queue());
+  const row = t.rowOf('Trip #1');
+  await t.d.trashItems(['Trip #1']);
+  // list.js drops the row as it scrolls away, and builds a new one for
+  // the entry when it comes back.
+  const body = t.doc.getElementById('files-body');
+  row.remove();
+  const again = t.doc.createElement('div');
+  again.className = 'row';
+  again._file = row._file;
+  again.innerHTML = '<a class="row-main" href="x"><span class="name">Trip #1</span></a>';
+  body.appendChild(again);
+  await t.pg.settle();
+  assert.ok(again.classList.contains('tombed'));
+  assert.ok(again.querySelector('.tomb .tomb-undo'), 'the overlay is back');
+  assert.equal(again.querySelector('.tomb-name').textContent, 'Trip #1');
+  // A grid row of tiles is built and added whole.
+  const media = t.doc.getElementById('media');
+  await t.d.trashItems(['p.jpg']);
+  const mrow = t.doc.createElement('div');
+  mrow.className = 'm-row';
+  const tile = t.doc.createElement('a');
+  tile.className = 'tile';
+  tile._item = t.d.all.find((it) => it.name === 'p.jpg');
+  mrow.appendChild(tile);
+  media.appendChild(mrow);
+  await t.pg.settle();
+  assert.ok(tile.querySelector('.tomb .tomb-undo'), 'a tile gets it back too');
+});
+
+test('Undo is disabled UNDO_MARGIN_MS before the end', async () => {
+  const t = setup(queue({ remaining: 15000 }));
+  await t.d.trashItems(['Trip #1']);
+  assert.equal(t.d.UNDO_MARGIN_MS, 1000);
+  t.pg.tick(15000 - 1000 - 1);
+  assert.ok(!t.undoButton('Trip #1').disabled);
+  t.pg.tick(1);
+  const b = t.undoButton('Trip #1');
+  assert.equal(b.disabled, true);
+  assert.equal(b.textContent, 'Moving to the trash…');
+  b.disabled = false; // as if it weren't: still nothing is sent
+  b.click();
+  await t.pg.settle();
+  assert.equal(t.posts().length, 1);
+});
+
+test('committed: the tombstone goes and the entry is dropped', async () => {
+  const t = setup(queue({ remaining: 5000, states: { 'id:Trip #1': { state: 'committed' } } }));
+  await t.d.trashItems(['Trip #1']);
+  const row = t.rowOf('Trip #1');
+  t.pg.tick(5000 + 249);
+  assert.deepEqual(t.gets(), [], 'not asked before its time');
+  t.pg.tick(1);
+  assert.deepEqual(t.gets(), ['./?write&ids=' + encodeURIComponent('id:Trip #1')]);
+  await t.pg.settle();
+  assert.match(ANIMS(row.querySelector('.tomb')), /scale/, 'it crumbles');
+  assert.ok(t.made.some((el) => el.classList.contains('tomb-bit')), 'into a few pieces');
+  t.pg.tick(1000);
+  assert.deepEqual(t.names(), ['a b.txt']);
+  assert.equal(t.d.tombstones.size, 0);
+  assert.ok(t.rowOf('a b.txt').contains(t.doc.activeElement), 'the focus goes on to the next row');
+  t.pg.tick(5000);
+  assert.equal(t.gets().length, 1, 'asked once');
+});
+
+test('failed not-found: dropped with "was already gone"', async () => {
+  const t = setup(queue({ remaining: 3000, states: { 'id:a b.txt': { state: 'failed', error: 'not-found', message: 'gone' } } }));
+  await t.d.trashItems(['a b.txt']);
+  t.pg.tick(3250);
+  await t.pg.settle();
+  t.pg.tick(1000);
+  assert.deepEqual(t.names(), ['Trip #1']);
+  assert.equal(t.toastText(), 'a b.txt was already gone');
+});
+
+test('failed otherwise: the item comes back, shakes, and the toast says why', async () => {
+  const t = setup(queue({ remaining: 3000, states: { 'id:a b.txt': { state: 'failed', error: 'no-trash', message: 'There is no trash here' } } }));
+  await t.d.trashItems(['a b.txt']);
+  const row = t.rowOf('a b.txt');
+  t.pg.tick(3250);
+  await t.pg.settle();
+  assert.deepEqual(t.names(), ['Trip #1', 'a b.txt']);
+  assert.equal(row.querySelector('.tomb:not(.sinking)'), null);
+  assert.ok(row.classList.contains('shake'));
+  assert.equal(t.toastText(), "Couldn't move a b.txt to the trash: There is no trash here");
+});
+
+test('undo answered committed: "Already in the trash"', async () => {
+  const t = setup(queue({ undo: 'committed' }));
+  await t.d.trashItems(['Trip #1']);
+  t.undoButton('Trip #1').click();
+  await t.pg.settle();
+  t.pg.tick(1000);
+  assert.deepEqual(t.names(), ['a b.txt']);
+  assert.equal(t.toastText(), 'Already in the trash');
+});
+
+test('unknown at the poll: the item comes back, "The delete was canceled"', async () => {
+  for (const state of ['unknown', 'canceled']) {
+    const t = setup(queue({ remaining: 2000, states: { 'id:Trip #1': { state } } }));
+    await t.d.trashItems(['Trip #1']);
+    t.pg.tick(2250);
+    await t.pg.settle();
+    assert.equal(t.rowOf('Trip #1').querySelector('.tomb:not(.sinking)'), null, state);
+    assert.deepEqual(t.names(), ['Trip #1', 'a b.txt'], state);
+    assert.equal(t.toastText(), 'The delete was canceled', state);
+  }
+});
+
+test('one status request for tombstones due together', async () => {
+  const t = setup(queue({ remaining: 4000 }));
+  await t.d.trashItems(['Trip #1', 'a b.txt']);
+  assert.ok(t.tomb('Trip #1') && t.tomb('a b.txt'), 'each has its tombstone');
+  t.pg.tick(4250);
+  await t.pg.settle();
+  assert.deepEqual(t.gets(), ['./?write&ids=' + encodeURIComponent('id:Trip #1') + ',' + encodeURIComponent('id:a b.txt')]);
+  // Still pending (the commit running): asked again each second.
+  t.pg.tick(999);
+  assert.equal(t.gets().length, 1);
+  t.pg.tick(1);
+  assert.equal(t.gets().length, 2);
+});
+
+test('a reloaded page draws GOWS.write.pending as tombstones', async () => {
+  const t = setup(queue(), { write: { pending: [{ id: 'p1', name: 'a b.txt', state: 'pending', remaining: 6000 }] } });
+  await t.pg.settle();
+  const tomb = t.tomb('a b.txt');
+  assert.ok(tomb, 'its tombstone');
+  assert.equal(t.doc.querySelector('.fall-ghost'), null, 'without the fall');
+  assert.equal(t.d.tombstones.get('a b.txt').id, 'p1');
+  t.pg.tick(4999);
+  assert.ok(!t.undoButton('a b.txt').disabled);
+  t.pg.tick(1);
+  assert.equal(t.undoButton('a b.txt').disabled, true, 'with the time it had left');
+  t.pg.tick(1249);
+  assert.deepEqual(t.gets(), []);
+  t.pg.tick(1);
+  assert.deepEqual(t.gets(), ['./?write&ids=p1'], 'asked about at its time');
+});
+
+test('Ctrl+Z undoes the latest; not while typing in the filter', async () => {
+  const t = setup(queue());
+  await t.d.trashItems(['Trip #1']);
+  t.pg.tick(1000);
+  await t.d.trashItems(['a b.txt']);
+  const typed = t.filter.fire('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+  assert.ok(!typed.defaultPrevented);
+  await t.pg.settle();
+  assert.equal(t.posts().length, 2, 'the filter\'s own undo');
+  const e = t.doc.body.fire('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+  assert.ok(e.defaultPrevented);
+  await t.pg.settle();
+  assert.deepEqual(t.posts()[2], { op: 'undo', ids: ['id:a b.txt'] });
+  t.doc.body.fire('keydown', { key: 'z', metaKey: true, cancelable: true });
+  await t.pg.settle();
+  assert.deepEqual(t.posts()[3], { op: 'undo', ids: ['id:Trip #1'] }, 'Cmd+Z, the one before');
+  const none = t.doc.body.fire('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+  assert.ok(!none.defaultPrevented, 'nothing left to undo');
+});
+
+// A page where motion events exist; requestPermission, when given, is
+// DeviceMotionEvent.requestPermission.
+function motionGlobals(requestPermission) {
+  class DeviceMotionEvent { }
+  if (requestPermission) DeviceMotionEvent.requestPermission = requestPermission;
+  return { DeviceMotionEvent };
+}
+
+const jolt = (t, g) => t.pg.fire('devicemotion', { acceleration: { x: g, y: 0, z: 0 } });
+
+test('a shake undoes the latest; one jolt doesn\'t; no listener without a tombstone', async () => {
+  const t = setup(queue(), { globals: motionGlobals() });
+  const listening = () => (t.pg.listeners.devicemotion || []).length;
+  assert.equal(listening(), 0, 'nothing to undo, no listener');
+  await t.d.trashItems(['Trip #1']);
+  assert.equal(listening(), 1);
+  const g = t.d.SHAKE_G + 1;
+  // One jolt, over several samples.
+  jolt(t, g); t.pg.tick(16); jolt(t, g); t.pg.tick(16); jolt(t, g);
+  t.pg.tick(16); jolt(t, 0);
+  await t.pg.settle();
+  assert.equal(t.posts().length, 1, 'one jolt isn\'t a shake');
+  t.pg.tick(t.d.SHAKE_WINDOW_MS + 1);
+  jolt(t, g); t.pg.tick(100); jolt(t, 0); t.pg.tick(100);
+  jolt(t, 2); // under SHAKE_G
+  t.pg.tick(100);
+  // Gravity only: acceleration missing, the other reading less 9.81.
+  t.pg.fire('devicemotion', { acceleration: null, accelerationIncludingGravity: { x: 0, y: 0, z: 9.81 + g } });
+  await t.pg.settle();
+  assert.deepEqual(t.posts()[1], { op: 'undo', ids: ['id:Trip #1'] }, 'two jolts are');
+  assert.equal(listening(), 0, 'nothing left to undo: no listener');
+});
+
+test('motion permission is asked once, in the first Trash tap; denied: no shake listener, Undo still works', async () => {
+  let asked = 0;
+  const t = setup(queue(), { globals: motionGlobals(() => { asked++; return Promise.resolve('denied'); }) });
+  const p = t.d.trashItems(['Trip #1']);
+  assert.equal(asked, 1, 'at once, inside the tap');
+  await p;
+  await t.d.trashItems(['a b.txt']);
+  assert.equal(asked, 1, 'once');
+  assert.equal((t.pg.listeners.devicemotion || []).length, 0);
+  t.undoButton('a b.txt').click();
+  await t.pg.settle();
+  assert.deepEqual(t.posts()[2], { op: 'undo', ids: ['id:a b.txt'] });
+  // Granted, the listener comes with a tombstone; a throw is a refusal.
+  const g = setup(queue(), { globals: motionGlobals(() => Promise.resolve('granted')) });
+  await g.d.trashItems(['Trip #1']);
+  await g.pg.settle();
+  assert.equal((g.pg.listeners.devicemotion || []).length, 1);
+  const x = setup(queue(), { globals: motionGlobals(() => { throw new Error('no gesture'); }) });
+  await x.d.trashItems(['Trip #1']);
+  assert.ok(x.tomb('Trip #1'), 'the tombstone all the same');
+  assert.equal((x.pg.listeners.devicemotion || []).length, 0);
+});
+
+test('names needing escaping show as text', async () => {
+  const name = '<b>x</b>.txt';
+  const t = setup(queue(), { files: FILES.concat([[0, '%3Cb%3Ex%3C%2Fb%3E.txt', name, 'text', 3, '2024-01-03']]) });
+  await t.d.trashItems([name, 'Trip #1']);
+  for (const n of [name, 'Trip #1']) {
+    const tomb = t.tomb(n);
+    assert.equal(tomb.querySelector('.tomb-name').textContent, n);
+    assert.equal(tomb.querySelector('b'), null, 'no markup from the name');
+  }
+});
+
+test('undo 0: no tombstone, the gap closes', async () => {
+  const t = setup(OK(['Trip #1']), { write: { undo: 0 } });
+  await t.d.trashItems(['Trip #1']);
+  assert.ok(t.doc.querySelector('.fall-ghost'), 'it falls');
+  assert.equal(t.doc.querySelector('.tomb'), null);
+  assert.equal(t.d.tombstones.size, 0);
+  assert.deepEqual(t.names(), ['a b.txt']);
+  assert.equal(t.toastText(), 'Moved Trip #1 to the trash');
+  t.pg.tick(20000);
+  assert.deepEqual(t.gets(), []);
+});
+
+test('reduced motion: no transform animations run', async () => {
+  const t = setup(queue({ remaining: 5000, states: { 'id:a b.txt': { state: 'committed' } } }), { media: { '(prefers-reduced-motion: reduce)': true } });
+  await t.d.trashItems(['Trip #1', 'a b.txt']);
+  const tomb = t.tomb('Trip #1');
+  assert.equal(tomb.querySelector('.tomb-secs').textContent, '4', 'the seconds left, as text');
+  t.pg.tick(1000);
+  assert.equal(tomb.querySelector('.tomb-secs').textContent, '3');
+  t.undoButton('Trip #1').click();
+  await t.pg.settle();
+  t.pg.tick(5250);
+  await t.pg.settle();
+  t.pg.tick(1000);
+  assert.deepEqual(t.names(), ['Trip #1']);
+  const moved = t.made.concat(t.doc.body.descendants()).filter((el) => MOVES.test(ANIMS(el)));
+  assert.deepEqual(moved.map((el) => el.className), [], 'nothing moves');
+  assert.ok(t.made.some((el) => (el.animations || []).length), 'things fade');
 });

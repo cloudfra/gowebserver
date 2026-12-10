@@ -1,8 +1,8 @@
 // ===== One item's menu: right-click, a sideways swipe, the menu key =====
 // A right-click on a row or a tile, a finger swiping one sideways, or
 // the menu key (or Shift+F10) on a focused one opens a small menu for
-// that item; its "Move to trash" asks in a sheet at the bottom of the
-// window, then trashes (trashItems, write.js). The listeners are on the
+// that item; its "Move to trash" trashes at once (trashItems, write.js:
+// the item leaves a tombstone to undo it). The listeners are on the
 // list's body and the grid, never on each row, so tens of thousands of
 // entries cost nothing more. In a read-only folder the same gestures
 // shake the item and say why, and the browser's own menu shows.
@@ -12,21 +12,14 @@
 // tile slides SWIPE_NUDGE px along and springs back. The menu keeps MENU_EDGE px
 // from the window's edges.
 var SWIPE_X = 40, SWIPE_Y = 20, SWIPE_NUDGE = 24, MENU_EDGE = 8;
-// The menu pops (MENU_POP_MS) out of the pointer and goes quickly; the
-// sheet bounces up (SHEET_IN_MS) and drops away (SHEET_OUT_MS).
-var MENU_POP_MS = 180, MENU_OUT_MS = 110, SHEET_IN_MS = 440, SHEET_OUT_MS = 200;
+// The menu pops (MENU_POP_MS) out of the pointer and goes quickly.
+var MENU_POP_MS = 180, MENU_OUT_MS = 110;
 // The menu key's own contextmenu event, which some browsers send after
 // it, comes within this many ms.
 var KEY_MENU_MS = 1000;
 
 // The open menu: {el, from, name}, from the row or tile it's for.
 var itemMenu = null;
-// The open sheet's way to close: finish(ok).
-var trashSheet = null;
-// The names of the items being trashed: the focus is back on one's row
-// until it's gone, and an Enter pressed again (as on the sheet's
-// button) must not open it.
-var trashing = new Set();
 
 // The row or tile event target is in, if it's an item's.
 function itemElement(target) {
@@ -39,8 +32,10 @@ function itemName(el) {
 }
 
 // What a gesture on el does: opens its menu at (x, y), or, in a
-// read-only folder, shakes it and says why. Whether the menu opened.
+// read-only folder, shakes it and says why. A tombstone has no menu.
+// Whether the browser's own menu is to be kept away.
 function itemGesture(el, x, y) {
+  if (tombstones.has(itemName(el))) return true;
   var reason = CFG.write.readOnly;
   if (reason) {
     shake(el);
@@ -76,7 +71,6 @@ function playAway(el, keyframes, ms, els) {
 // coordinates), from the element el (row or tile).
 function openItemMenu(el, name, x, y) {
   closeItemMenu(false);
-  if (trashSheet) return;
   if (window.gowsHoverPanel) window.gowsHoverPanel.close();
   var menu = doc.createElement('div');
   menu.className = 'item-menu';
@@ -101,13 +95,8 @@ function openItemMenu(el, name, x, y) {
   var items = Array.prototype.slice.call(menu.querySelectorAll('[role=menuitem]'));
   items[0].addEventListener('click', function () {
     closeItemMenu(true);
-    confirmTrash(name).then(function (ok) {
-      if (!ok) return;
-      trashing.add(name);
-      // Done or not, it's no longer on its way.
-      var done = function () { trashing.delete(name); };
-      trashItems([name]).then(done, done);
-    });
+    // From within the tap: iOS asks leave for shake to undo only then.
+    trashItems([name]);
   });
   menu.addEventListener('keydown', function (e) {
     var i = items.indexOf(doc.activeElement), n = null;
@@ -163,100 +152,6 @@ function closeItemMenu(back) {
   ], MENU_OUT_MS, [m.el]);
 }
 
-// The item's icon, or its thumbnail when its tile has one, for the sheet.
-function sheetIcon(name) {
-  var el = elementsFor(name)[0], icon = 'unknown';
-  if (el && el._item) {
-    var img = el.querySelector('img'), src = img && (img.currentSrc || img.getAttribute('src'));
-    if (src) return '<img class="sheet-thumb" alt="" src="' + escapeHTML(src) + '">';
-    icon = el._item.video ? 'video' : 'image';
-  } else if (el) {
-    icon = el._file.icon;
-  }
-  return '<span class="chip icon-' + escapeHTML(icon) + '">' + svgUse('icon-' + escapeHTML(icon)) + '</span>';
-}
-
-// Asks "Move NAME to the trash?"; resolves true on Trash, false on
-// Cancel/Escape/click outside.
-function confirmTrash(name) {
-  if (trashSheet) trashSheet(false);
-  return new Promise(function (resolve) {
-    var back = doc.activeElement;
-    var scrim = doc.createElement('div');
-    scrim.className = 'sheet-scrim';
-    var sheet = doc.createElement('div');
-    sheet.className = 'trash-sheet';
-    sheet.setAttribute('role', 'alertdialog');
-    sheet.setAttribute('aria-modal', 'true');
-    sheet.setAttribute('aria-labelledby', 'trash-sheet-text');
-    sheet.innerHTML = '<div class="sheet-icon">' + sheetIcon(name) + '</div>' +
-      '<p class="sheet-text" id="trash-sheet-text">Move <strong>' + escapeHTML(name) + '</strong> to the trash?</p>' +
-      '<div class="sheet-buttons"><button type="button" class="sheet-cancel">Cancel</button>' +
-      '<button type="button" class="sheet-trash">' + svgUse('ui-trash') + '<span>Move to trash</span></button></div>';
-    doc.body.appendChild(scrim);
-    doc.body.appendChild(sheet);
-    var cancel = sheet.querySelector('.sheet-cancel'), trash = sheet.querySelector('.sheet-trash');
-    var done = false;
-
-    function finish(ok) {
-      if (done) return;
-      done = true;
-      trashSheet = null;
-      trash.disabled = true;
-      cancel.disabled = true;
-      sheet.classList.add('closing');
-      sheet.querySelector('.sheet-text').removeAttribute('id');
-      if (back && back.isConnected && back.focus) back.focus({ preventScroll: true });
-      playAway(scrim, [{ opacity: 1 }, { opacity: 0 }], SHEET_OUT_MS, [scrim]);
-      playAway(sheet, [
-        { transform: 'translateY(0)', opacity: 1 },
-        { transform: 'translateY(calc(100% + 32px))', opacity: 0.4 }
-      ], SHEET_OUT_MS, [sheet]);
-      resolve(ok);
-    }
-    trashSheet = finish;
-
-    cancel.addEventListener('click', function () { finish(false); });
-    trash.addEventListener('click', function () { finish(true); });
-    scrim.addEventListener('click', function () { finish(false); });
-    sheet.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') {
-        finish(false);
-      } else if (e.key === 'Enter') {
-        // The focused button, once: a second Enter finds it disabled.
-        var b = e.target && e.target.closest ? e.target.closest('button') : null;
-        if (b && !b.disabled && !done) b.click();
-      } else if (e.key === 'Tab') {
-        // The focus stays on the sheet's two buttons.
-        (doc.activeElement === cancel ? trash : cancel).focus();
-      } else {
-        // The page's own keys ('/' for the filter) wait.
-        e.stopPropagation();
-        return;
-      }
-      e.preventDefault();
-      e.stopPropagation();
-    });
-    cancel.focus({ preventScroll: true });
-
-    playMotion(scrim, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'linear' });
-    playMotion(sheet, [
-      { transform: 'translateY(calc(100% + 32px))' },
-      { transform: 'translateY(-10px)', offset: 0.55 },
-      { transform: 'translateY(3px)', offset: 0.78 },
-      { transform: 'translateY(0)' }
-    ], { duration: SHEET_IN_MS, easing: 'cubic-bezier(.2,.7,.35,1)' });
-    playMotion(sheet.querySelector('.sheet-icon'), [
-      { transform: 'rotate(0)' },
-      { transform: 'rotate(-14deg) scale(1.08)', offset: 0.2 },
-      { transform: 'rotate(11deg) scale(1.08)', offset: 0.42 },
-      { transform: 'rotate(-6deg)', offset: 0.64 },
-      { transform: 'rotate(3deg)', offset: 0.82 },
-      { transform: 'rotate(0)' }
-    ], { duration: 560, delay: SHEET_IN_MS - 120, easing: 'ease-in-out' });
-  });
-}
-
 // Slides el (a row or a tile) dir (-1 left, 1 right) SWIPE_NUDGE px
 // along and springs it back, as the swipe that opens its menu.
 function nudge(el, dir) {
@@ -308,7 +203,7 @@ function nudge(el, dir) {
     if (!s || e.pointerType !== 'touch') return;
     var dx = e.clientX - s.x, dy = e.clientY - s.y;
     if (Math.abs(dx) <= SWIPE_X || Math.abs(dy) >= SWIPE_Y) return;
-    if (!CFG.write.readOnly) nudge(s.el, dx < 0 ? -1 : 1);
+    if (!CFG.write.readOnly && !tombstones.has(itemName(s.el))) nudge(s.el, dx < 0 ? -1 : 1);
     var r = s.el.getBoundingClientRect();
     itemGesture(s.el, r.right, r.top + r.height / 2);
   }
@@ -321,16 +216,6 @@ function nudge(el, dir) {
     box.addEventListener('pointerup', onUp);
     box.addEventListener('pointercancel', function () { swipe = null; });
   });
-
-  // Enter or Space on an item on its way to the trash does nothing.
-  doc.addEventListener('keydown', function (e) {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    var el = trashing.size ? itemElement(e.target) : null;
-    if (el && trashing.has(itemName(el))) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-  }, true);
 
   // A press anywhere else, or the page scrolling away under it, closes
   // the menu.

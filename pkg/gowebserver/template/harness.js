@@ -109,6 +109,13 @@ class Node {
     const i = before ? this.childNodes.indexOf(before) : -1;
     if (i < 0) this.childNodes.push(child); else this.childNodes.splice(i, 0, child);
     child.parentNode = this;
+    // Tells the observers of this node (childList), and of its
+    // ancestors that watch their subtree, what was added.
+    for (let n = this; n; n = n.parentNode) {
+      (n.observers || []).forEach((o) => {
+        if (o.opts.childList && (n === this || o.opts.subtree)) o.mo.queue({ type: 'childList', target: this, addedNodes: [child], removedNodes: [] });
+      });
+    }
     return child;
   }
   appendChild(child) { return this.insertBefore(child, null); }
@@ -117,6 +124,22 @@ class Node {
     const s = this.parentNode.childNodes;
     s.splice(s.indexOf(this), 1);
     this.parentNode = null;
+  }
+  // A copy of this node, and of what's in it when deep; a copy has no
+  // listeners, as in a browser.
+  cloneNode(deep) {
+    const c = this instanceof Text ? new Text(this.text) : this instanceof Element ? new Element(this.tagName.toLowerCase(), this.ownerDocument) : new this.constructor();
+    if (this instanceof Element) {
+      c.attrs = Object.assign({}, this.attrs);
+      c.className = this.className;
+      Object.assign(c.style, this.style);
+      Object.assign(c.dataset, this.dataset);
+      c.hidden = this.hidden;
+      c.rect = Object.assign({}, this.rect);
+      c._html = this._html;
+    }
+    if (deep) this.childNodes.forEach((n) => c.appendChild(n.cloneNode(true)));
+    return c;
   }
   get textContent() { return this.childNodes.map((n) => n.textContent).join(''); }
   set textContent(v) {
@@ -341,6 +364,31 @@ class Document extends Node {
   getElementById(id) { return this.descendants().find((el) => el.id === id) || null; }
 }
 
+// A MutationObserver that sees nodes added (childList, and subtree),
+// telling its callback in a microtask, as a browser does: await
+// page.settle() for it.
+class MutationObserver {
+  constructor(cb) { this.cb = cb; this.records = []; this.targets = []; }
+  observe(target, opts) {
+    (target.observers = target.observers || []).push({ mo: this, opts: opts || {} });
+    this.targets.push(target);
+  }
+  disconnect() {
+    this.targets.forEach((t) => { t.observers = t.observers.filter((o) => o.mo !== this); });
+    this.targets = [];
+    this.records = [];
+  }
+  takeRecords() { const r = this.records; this.records = []; return r; }
+  queue(record) {
+    this.records.push(record);
+    if (this.records.length > 1) return;
+    queueMicrotask(() => {
+      const r = this.takeRecords();
+      if (r.length) this.cb(r, this);
+    });
+  }
+}
+
 // page(html) is a browser window showing html (the content of <body>),
 // as the object the scripts see as their global scope. Besides the
 // browser's own names it has the controls a test drives it with:
@@ -410,6 +458,7 @@ function page(html, opts) {
       back() { this.state = null; win.fire('popstate'); },
     },
     ResizeObserver: class { observe() { } disconnect() { } },
+    MutationObserver,
 
     tick(ms) {
       const until = now + ms;

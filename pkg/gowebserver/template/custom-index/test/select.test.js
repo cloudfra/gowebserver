@@ -43,7 +43,8 @@ function setup(opts) {
         sent.push({ url, init });
         if (opts.answer) return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(opts.answer) });
         const paths = JSON.parse(init.body).paths;
-        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ results: paths.map((p) => ({ path: p, ok: true })) }) });
+        const result = (p) => (opts.queued ? { path: p, ok: true, id: 'id:' + p, remaining: 15000 } : { path: p, ok: true });
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ results: paths.map(result) }) });
       },
     },
   });
@@ -51,7 +52,7 @@ function setup(opts) {
   pg.grid = { relayout: () => { } };
   const d = load(pg, ['page-theme/hover-panel.js', 'custom-index/util.js', 'custom-index/data.js', 'custom-index/folders.js', 'custom-index/list.js',
     'custom-index/write.js', 'custom-index/select.js'],
-  ['all', 'listEntries', 'applyFilter', 'fileList', 'openItemMenu', 'closeItemMenu', 'confirmTrash']);
+  ['all', 'listEntries', 'applyFilter', 'fileList', 'openItemMenu', 'closeItemMenu']);
   d.applyFilter('');
   const rowOf = (name) => d.fileList.rows().find((r) => r._file.name === name) || null;
   const doc = pg.document;
@@ -66,9 +67,6 @@ function setup(opts) {
       return a;
     },
     menu: () => doc.querySelector('.item-menu:not(.closing)'),
-    sheet: () => doc.querySelector('.trash-sheet:not(.closing)'),
-    trashButton: () => doc.querySelector('.trash-sheet:not(.closing) .sheet-trash'),
-    cancelButton: () => doc.querySelector('.trash-sheet:not(.closing) .sheet-cancel'),
     toastText: () => (doc.querySelector('.toast') || { textContent: '' }).textContent,
     paths: () => plain(sent.map((s) => JSON.parse(s.init.body).paths)),
   };
@@ -119,100 +117,24 @@ test('the menu stays in the window', () => {
   assert.ok(parseFloat(m.style.top) >= 8);
 });
 
-test('menu Move to trash asks, then trashes', async () => {
-  const t = setup();
+test('menu Move to trash trashes at once', async () => {
+  const t = setup({ queued: true });
   const row = chooseTrash(t, 'Trip #1');
   assert.equal(t.menu(), null, 'the menu closes');
-  const sheet = t.sheet();
-  assert.ok(sheet, 'the sheet');
-  assert.equal(sheet.querySelector('.sheet-text').textContent, 'Move Trip #1 to the trash?');
-  assert.ok(sheet.querySelector('.sheet-icon .chip'), 'the item\'s icon');
-  assert.equal(t.doc.activeElement, t.cancelButton(), 'Cancel has the focus');
-  assert.equal(t.sent.length, 0, 'nothing sent yet');
-  t.trashButton().click();
+  assert.equal(t.doc.querySelector('.trash-sheet'), null, 'nothing asks');
+  assert.deepEqual(t.paths(), [['Trip #1']], 'sent from the tap itself');
   await t.pg.settle();
-  assert.deepEqual(t.paths(), [['Trip #1']]);
-  assert.ok(row.classList.contains('trash-out'), 'and it flies');
+  assert.ok(row.querySelector('.tomb'), 'and its tombstone is up');
+  assert.equal(t.doc.activeElement, row.querySelector('.tomb-undo'));
 });
 
-test('double press sends one request', async () => {
-  const t = setup();
+test('a tombstone has no menu', async () => {
+  const t = setup({ queued: true });
   chooseTrash(t, 'Trip #1');
-  const btn = t.trashButton();
-  btn.click();
-  assert.ok(btn.disabled, 'disabled after the first press');
-  btn.click();
   await t.pg.settle();
-  assert.equal(t.sent.length, 1);
-});
-
-test('Enter twice on Move to trash sends one request', async () => {
-  const t = setup();
-  chooseTrash(t, 'Trip #1');
-  const btn = t.trashButton();
-  btn.focus();
-  const e = btn.fire('keydown', { key: 'Enter', cancelable: true });
-  assert.ok(e.defaultPrevented);
-  btn.fire('keydown', { key: 'Enter', cancelable: true });
-  // The focus is back on the row by now: the second Enter mustn't open
-  // what's on its way to the trash either.
-  await t.pg.settle();
-  const row = t.rowOf('Trip #1');
-  assert.ok(row.contains(t.doc.activeElement));
-  const again = t.doc.activeElement.fire('keydown', { key: 'Enter', cancelable: true });
-  assert.ok(again.defaultPrevented, 'the row\'s link doesn\'t open');
-  await t.pg.settle();
-  assert.equal(t.sent.length, 1);
-});
-
-// trashItems failing (here on an answer it can't read) mustn't leave
-// the item taken for one on its way to the trash.
-test('when trashing fails, Enter on the row works again', async () => {
-  const t = setup({ answer: { results: 'not a list' } });
-  chooseTrash(t, 'a b.txt');
-  t.trashButton().click();
-  await t.pg.settle();
-  assert.equal(t.sent.length, 1);
-  const row = t.rowOf('a b.txt');
-  assert.ok(row, 'the row stays');
-  const e = row.querySelector('.name').fire('keydown', { key: 'Enter', cancelable: true });
-  assert.ok(!e.defaultPrevented, 'Enter is the row\'s again');
-});
-
-test('Enter on the focused Cancel cancels', async () => {
-  const t = setup();
-  chooseTrash(t, 'Trip #1');
-  t.cancelButton().fire('keydown', { key: 'Enter', cancelable: true });
-  await t.pg.settle();
-  assert.equal(t.sent.length, 0);
-  assert.equal(t.sheet(), null);
-});
-
-test('Cancel and Escape do nothing', async () => {
-  for (const how of ['cancel', 'escape', 'outside']) {
-    const t = setup();
-    const row = chooseTrash(t, 'Trip #1');
-    if (how === 'cancel') t.cancelButton().click();
-    else if (how === 'escape') t.doc.activeElement.fire('keydown', { key: 'Escape', cancelable: true });
-    else t.doc.querySelector('.sheet-scrim').fire('click');
-    await t.pg.settle();
-    t.pg.tick(500);
-    assert.equal(t.sent.length, 0, how + ': nothing sent');
-    assert.equal(t.doc.querySelector('.trash-sheet'), null, how + ': the sheet is gone');
-    assert.equal(t.doc.querySelector('.sheet-scrim'), null, how + ': and its scrim');
-    assert.ok(row.contains(t.doc.activeElement), how + ': the focus is back on the row');
-  }
-});
-
-test('confirmTrash resolves false on Cancel, true on Move to trash', async () => {
-  const t = setup();
-  const no = t.d.confirmTrash('a b.txt');
-  t.cancelButton().click();
-  assert.equal(await no, false);
-  const yes = t.d.confirmTrash('a b.txt');
-  t.trashButton().click();
-  assert.equal(await yes, true);
-  assert.equal(t.sent.length, 0, 'confirmTrash only asks');
+  const e = rightClick(t.rowOf('Trip #1').querySelector('.tomb'));
+  assert.equal(t.menu(), null);
+  assert.ok(e.defaultPrevented, 'nor the browser\'s');
 });
 
 test('the menu: Escape closes it and gives the focus back to the row', () => {
@@ -236,9 +158,7 @@ test('the menu: Enter picks the item, a press elsewhere closes it', () => {
   const t = setup();
   rightClick(t.rowOf('a b.txt'));
   t.menu().querySelector('[role=menuitem]').fire('keydown', { key: 'Enter', cancelable: true });
-  assert.ok(t.sheet(), 'Enter asks');
-  assert.equal(t.sheet().querySelector('.sheet-text').textContent, 'Move a b.txt to the trash?');
-  t.cancelButton().click();
+  assert.deepEqual(t.paths(), [['a b.txt']], 'Enter trashes');
   rightClick(t.rowOf('a b.txt'));
   t.doc.getElementById('elsewhere').fire('pointerdown');
   assert.equal(t.menu(), null);
@@ -280,7 +200,7 @@ test('swipe on a tile opens its menu', () => {
   assert.equal(menu.style.top, '145px');
   assert.ok((tile.animations || []).some((a) => JSON.stringify(a.keyframes).includes('translateX(24px)')), 'the tile slides aside and back');
   menu.querySelector('[role=menuitem]').click();
-  assert.equal(t.sheet().querySelector('.sheet-text').textContent, 'Move p.jpg to the trash?');
+  assert.deepEqual(t.paths(), [['p.jpg']]);
 });
 
 test('a mouse drag is not a swipe', () => {
@@ -291,8 +211,8 @@ test('a mouse drag is not a swipe', () => {
   assert.equal(t.menu(), null);
 });
 
-test('Shift+F10 on a focused tile opens the menu', () => {
-  const t = setup();
+test('Shift+F10 on a focused tile opens the menu', async () => {
+  const t = setup({ queued: true });
   const tile = t.tileFor('p.jpg');
   tile.focus();
   const e = tile.fire('keydown', { key: 'F10', shiftKey: true, cancelable: true });
@@ -302,9 +222,9 @@ test('Shift+F10 on a focused tile opens the menu', () => {
   assert.equal(menu.style.left, '40px', 'at the tile\'s bottom left');
   assert.equal(menu.style.top, '190px');
   menu.querySelector('[role=menuitem]').click();
-  assert.equal(t.sheet().querySelector('.sheet-text').textContent, 'Move p.jpg to the trash?');
-  t.cancelButton().click();
   assert.equal(t.doc.activeElement, tile, 'back on the tile');
+  await t.pg.settle();
+  assert.equal(t.doc.activeElement, tile.querySelector('.tomb-undo'), 'then on its Undo');
 });
 
 test('the ContextMenu key on a row opens its menu', () => {
@@ -357,16 +277,9 @@ test('reduced motion', () => {
   menuEl.querySelectorAll('*').forEach((el) => assert.deepEqual(moves(el), [], 'its items don\'t slide'));
   menuEl.querySelector('[role=menuitem]').click();
   assert.equal(t.doc.querySelector('.item-menu'), null, 'and it goes at once');
-  const row = t.rowOf('Trip #1');
-  const sheet = t.sheet();
-  assert.deepEqual(moves(sheet), [], 'the sheet appears in place');
-  sheet.querySelectorAll('*').forEach((el) => assert.deepEqual(moves(el), [], 'no wiggle'));
-  assert.deepEqual(moves(row), []);
-  t.cancelButton().click();
-  assert.equal(t.doc.querySelector('.trash-sheet'), null, 'and goes at once');
 });
 
-test('with motion, the menu pops, the sheet slides up and the icon wiggles', () => {
+test('with motion, the menu pops', () => {
   const t = setup();
   rightClick(t.rowOf('Trip #1'));
   const menu = t.menu();
@@ -374,8 +287,4 @@ test('with motion, the menu pops, the sheet slides up and the icon wiggles', () 
   assert.ok(pop, 'the menu pops');
   assert.equal(pop.options.duration, 180);
   assert.deepEqual(plain(pop.keyframes.map((k) => k.transform)), ['scale(0.6)', 'scale(1.04)', 'scale(1)']);
-  menu.querySelector('[role=menuitem]').click();
-  const sheet = t.sheet();
-  assert.ok((sheet.animations || []).some((a) => JSON.stringify(a.keyframes).includes('translateY')), 'slides up');
-  assert.ok((sheet.querySelector('.sheet-icon').animations || []).some((a) => JSON.stringify(a.keyframes).includes('rotate')), 'wiggles');
 });
