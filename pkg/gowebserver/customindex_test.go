@@ -459,7 +459,7 @@ func TestListingWritePending(t *testing.T) {
 
 	pw := pageWriteJSON(t, writeListing(t, dir, "/", ws))
 	assert.Equal(t, int64(15000), pw.Undo)
-	var names []string
+	names := make([]string, 0, len(pw.Pending))
 	for _, p := range pw.Pending {
 		names = append(names, p.Name)
 		assert.Equal(t, "pending", p.State)
