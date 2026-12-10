@@ -13,6 +13,7 @@ html {
 
 body {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -241,13 +242,6 @@ html.wrap .code .chroma .cl {
   width: 16px;
   height: 16px;
   stroke-width: 2;
-}
-
-.site-footer {
-  padding: 0 max(var(--gutter), env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
-  font-size: 0.75rem;
-  color: var(--ink-3);
-  text-align: right;
 }
 
 @media (max-width: 640px) {
