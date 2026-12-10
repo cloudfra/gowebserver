@@ -286,3 +286,51 @@ func TestWriteDiagnostics(t *testing.T) {
 	assert.Contains(t, text, "result=not-found")
 	assert.NotContains(t, text, "secret")
 }
+
+// A symlink out of the served folder: nothing through it can be trashed,
+// and trashing the link moves the link alone.
+func TestDeleteSymlinkOut(t *testing.T) {
+	linuxTrash(t)
+	dir, data := writeTestDir(t)
+	outside := t.TempDir()
+	writeFile(t, filepath.Join(outside, "x.txt"), "x")
+	require.NoError(t, os.Symlink(outside, filepath.Join(dir, "link")))
+	ts := writeTestServer(t, dir, deleteOn, nil)
+
+	// ufs won't go through a link out of its folder.
+	got := postDelete(t, ts, "/link/", "x.txt")
+	require.Len(t, got, 1)
+	assert.False(t, got[0].OK)
+	assert.NotEmpty(t, got[0].Error)
+	assert.FileExists(t, filepath.Join(outside, "x.txt"))
+	assert.NoFileExists(t, filepath.Join(data, "Trash", "files", "x.txt"))
+
+	assert.Equal(t, ok("link"), postDelete(t, ts, "/", "link"))
+	assert.NoFileExists(t, filepath.Join(dir, "link"))
+	assertSymlink(t, filepath.Join(data, "Trash", "files", "link"), outside)
+	assert.FileExists(t, filepath.Join(outside, "x.txt"))
+}
+
+// A symlink to a folder inside the served one: trashing the link moves
+// the link alone.
+func TestDeleteSymlinkIn(t *testing.T) {
+	linuxTrash(t)
+	dir, data := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "real", "x.txt"), "x")
+	require.NoError(t, os.Symlink("real", filepath.Join(dir, "link")))
+	ts := writeTestServer(t, dir, deleteOn, nil)
+
+	assert.Equal(t, ok("link"), postDelete(t, ts, "/", "link"))
+	_, err := os.Lstat(filepath.Join(dir, "link"))
+	assert.ErrorIs(t, err, fs.ErrNotExist)
+	assertSymlink(t, filepath.Join(data, "Trash", "files", "link"), "real")
+	assert.FileExists(t, filepath.Join(dir, "real", "x.txt"))
+}
+
+// assertSymlink checks that name is a symlink to target.
+func assertSymlink(t *testing.T, name, target string) {
+	t.Helper()
+	got, err := os.Readlink(name)
+	require.NoError(t, err)
+	assert.Equal(t, target, got)
+}

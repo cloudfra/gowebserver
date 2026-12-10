@@ -94,8 +94,10 @@ func (h *writeHandler) trash(dir, name string) (string, error) {
 		return "read-only", nil
 	}
 	// RemoveAll of something that isn't there succeeds, so it's looked
-	// for first.
-	info, err := fs.Stat(h.fsys, p)
+	// for first. A symlink is itself, not what it points to: trashing it
+	// moves the link alone, even one that leads out of the folder, which
+	// ufs can't Stat through.
+	info, err := fs.Lstat(h.fsys, p)
 	if err != nil {
 		return errCode(err), err
 	}
