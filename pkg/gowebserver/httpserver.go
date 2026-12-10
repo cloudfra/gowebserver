@@ -152,10 +152,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 	}
 	allCleanups = append(allCleanups, thumbs.close)
 
-	var setup *writeSetup
-	if ws.write.Enabled {
-		setup = &writeSetup{cfg: ws.write, mounts: map[string]string{}}
-	}
+	setup, mountSetups := writeSetups(ws.write, ws.fileSystemServePath)
 	// With delete on, a writable local directory is opened in ufs's trash
 	// mode, so that whatever removes from it moves to the trash.
 	open := func(localPath string) string {
@@ -171,10 +168,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 	rootPath := ""
 	for _, paths := range ws.fileSystemServePath {
 		slog.Info("Endpoint", "localPath", paths.localPath, "http", paths.httpPath)
-		key := strings.TrimLeft(paths.httpPath, "/")
-		if setup != nil {
-			setup.mounts[key] = mountReason(paths.localPath)
-		}
+		key := strings.Trim(paths.httpPath, "/")
 		if paths.httpPath == "" || paths.httpPath == "/" {
 			rootPath = open(paths.localPath)
 		} else {
@@ -196,7 +190,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		ws.addHandler(serverMux, "/", indexHandler, handlerIndex)
 
 		for _, paths := range ws.fileSystemServePath {
-			fsHandler, cleanup, err := newHandlerFromFS(open(paths.localPath), ws.monitoringCtx, thumbs, ws.ffmpeg, setup)
+			fsHandler, cleanup, err := newHandlerFromFS(open(paths.localPath), ws.monitoringCtx, thumbs, ws.ffmpeg, mountSetups[paths.httpPath])
 			if err != nil {
 				return err
 			}

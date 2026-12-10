@@ -15,7 +15,6 @@
 package gowebserver
 
 import (
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,14 +22,16 @@ import (
 
 // trashURI returns the ufs URI that opens localPath, a local directory,
 // in trash mode: file:///ABS?ufs.localfs.trash=true (Windows:
-// file:///C:/...). ok is false for anything that isn't a local directory
-// (archive file, git, http, null://, missing).
+// file:///C:/...). The path is not percent-escaped, as ufs takes what
+// follows "file://" as the path. ok is false for anything that isn't a
+// local directory (archive file, git, http, null://, missing) and for a
+// path with '#' or '?', which a URI can't carry unescaped.
 func trashURI(localPath string) (uri string, ok bool) {
 	if isSupportedGit(localPath) || isSupportedHTTP(localPath) {
 		return "", false
 	}
 	abs, err := filepath.Abs(localPath)
-	if err != nil {
+	if err != nil || strings.ContainsAny(abs, "#?") {
 		return "", false
 	}
 	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
@@ -40,13 +41,13 @@ func trashURI(localPath string) (uri string, ok bool) {
 	if !strings.HasPrefix(p, "/") {
 		p = "/" + p // a Windows drive: /C:/...
 	}
-	u := url.URL{Scheme: "file", Path: p, RawQuery: "ufs.localfs.trash=true"}
-	return u.String(), true
+	return "file://" + p + "?ufs.localfs.trash=true", true
 }
 
 // mountReason is why a serve entry can't be written: "" (writable),
 // "archive" (the source is an archive file, or not a local directory),
-// "git", "proxy".
+// "git", "proxy", "unsupported" (a local directory whose path has '#' or
+// '?', which can't be opened in trash mode).
 func mountReason(localPath string) string {
 	switch {
 	case isSupportedGit(localPath):
@@ -54,10 +55,15 @@ func mountReason(localPath string) string {
 	case isSupportedHTTP(localPath):
 		return "proxy"
 	}
-	if _, ok := trashURI(localPath); !ok {
-		return "archive"
+	if _, ok := trashURI(localPath); ok {
+		return ""
 	}
-	return ""
+	if abs, err := filepath.Abs(localPath); err == nil {
+		if fi, err := os.Stat(abs); err == nil && fi.IsDir() {
+			return "unsupported"
+		}
+	}
+	return "archive"
 }
 
 // writeSetup is what newHandlerFromFS needs for writes; nil when
@@ -65,7 +71,26 @@ func mountReason(localPath string) string {
 type writeSetup struct {
 	cfg Write
 	// mounts maps a mount point ("" for the root, else the httpPath
-	// without slashes, as the keys given to ufs.CreateURI) to its
-	// read-only reason, "" when writable.
+	// trimmed of slashes, as the keys given to ufs.CreateURI) to its
+	// read-only reason, "" when writable. A handler registered for one
+	// mount alone (behind StripPrefix) sees paths relative to it, so its
+	// setup has the single key "".
 	mounts map[string]string
+}
+
+// writeSetups returns the setup for the handler that serves everything
+// (root and mounts together) and, for each serve path's httpPath, the one
+// for a handler of that mount alone. Both are nil when write is off.
+func writeSetups(w Write, serve []servePath) (all *writeSetup, each map[string]*writeSetup) {
+	if !w.Enabled {
+		return nil, nil
+	}
+	all = &writeSetup{cfg: w, mounts: map[string]string{}}
+	each = map[string]*writeSetup{}
+	for _, sp := range serve {
+		reason := mountReason(sp.localPath)
+		all.mounts[strings.Trim(sp.httpPath, "/")] = reason
+		each[sp.httpPath] = &writeSetup{cfg: w, mounts: map[string]string{"": reason}}
+	}
+	return all, each
 }

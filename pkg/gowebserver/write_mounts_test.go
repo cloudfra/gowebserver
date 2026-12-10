@@ -50,6 +50,53 @@ func TestTrashURI(t *testing.T) {
 	}
 }
 
+func TestTrashURIOddNames(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", data)
+	base := t.TempDir()
+	for _, name := range []string{"My Photos", "50%", "café"} {
+		dir := filepath.Join(base, name)
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "f.txt"), []byte("f"), 0o644))
+		uri, ok := trashURI(dir)
+		require.True(t, ok, name)
+		fs, err := ufs.New(context.Background(), uri)
+		require.NoError(t, err, name)
+		_, err = fs.Stat("f.txt")
+		require.NoError(t, err, name)
+		if runtime.GOOS == "linux" {
+			require.NoError(t, fs.Remove("f.txt"), name)
+			assert.NoFileExists(t, filepath.Join(dir, "f.txt"), name)
+			assert.DirExists(t, filepath.Join(data, "Trash", "files"), name)
+		}
+		assert.Equal(t, "", mountReason(dir))
+	}
+
+	dir := filepath.Join(base, "a#b")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	_, ok := trashURI(dir)
+	assert.False(t, ok)
+	assert.Equal(t, "unsupported", mountReason(dir))
+}
+
+func TestWriteSetups(t *testing.T) {
+	zip := gowsTesting.MustZipFilePath(t)
+	dir := t.TempDir()
+	serve := []servePath{
+		{localPath: dir, httpPath: "/"},
+		{localPath: zip, httpPath: "/e/"},
+		{localPath: "https://example.com/x", httpPath: "/p/"},
+	}
+	all, each := writeSetups(Write{Enabled: true}, serve)
+	assert.Equal(t, map[string]string{"": "", "e": "archive", "p": "proxy"}, all.mounts)
+	assert.Equal(t, map[string]string{"": "archive"}, each["/e/"].mounts)
+	assert.Equal(t, map[string]string{"": ""}, each["/"].mounts)
+
+	all, each = writeSetups(Write{}, serve)
+	assert.Nil(t, all)
+	assert.Nil(t, each)
+}
+
 func TestTrashURIRemoveGoesToTrash(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the trash location is checked for Linux")
