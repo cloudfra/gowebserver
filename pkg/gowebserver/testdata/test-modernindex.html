@@ -4879,6 +4879,47 @@
     }
 
      
+    .vd-skip {
+      position: absolute;
+      left: 0;
+      top: 0;
+      z-index: 3;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--vd-glass);
+      box-shadow: 0 0 0 1px var(--vd-line);
+      color: var(--vd-ink);
+      font-size: 0.875rem;
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      opacity: 0;
+      transform: translate(-50%, -50%);
+      transition: opacity 0.3s var(--ease-out);
+      pointer-events: none;
+    }
+
+    .vd-skip.on {
+      opacity: 1;
+      transition: none;
+      animation: vd-skip 0.24s var(--ease-out);
+    }
+
+    @keyframes vd-skip {
+      from {
+        transform: translate(-50%, -50%) scale(0.86);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .vd-skip,
+      .vd-skip.on {
+        transition: none;
+        animation: none;
+      }
+    }
+
+     
     .vdock.compact .vd-panel {
       padding: 34px 8px 6px;
     }
@@ -7525,6 +7566,25 @@
       
       
       var finePointer = matchMedia('(hover: hover) and (pointer: fine), (any-hover: hover) and (any-pointer: fine)');
+      
+      
+      
+      
+      
+      
+      
+      
+      var lastPress = null;
+      doc.addEventListener('pointerdown', function (e) {
+        lastPress = { x: e.clientX, y: e.clientY, type: e.pointerType, t: performance.now() };
+      }, true);
+      function tapMissed(el, e) {
+        if (!e || !e.detail || !lastPress || lastPress.type === 'mouse') return false;
+        if (performance.now() - lastPress.t > 2000) return false;
+        var r = el.getBoundingClientRect();
+        if (!r.width || !r.height) return false;
+        return lastPress.x < r.left || lastPress.x > r.right || lastPress.y < r.top || lastPress.y > r.bottom;
+      }
       var numFmt = new Intl.NumberFormat();
       var dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
       var monthFmt = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
@@ -10437,6 +10497,9 @@
       }
 
       
+      var VP_SKIP_SHOW = 650;
+
+      
       var VP_TIP_DELAY = 400;
 
       
@@ -10455,6 +10518,7 @@
         };
         el.innerHTML =
           '<div class="vd-flash" aria-hidden="true"></div>' +
+          '<div class="vd-skip" aria-hidden="true"></div>' +
           '<div class="vd-cap" aria-live="off" hidden></div>' +
           '<div class="vd-panel">' +
           '<div class="vd-tl" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">' +
@@ -10500,6 +10564,7 @@
         var btnMute = q('.vd-mute'), volume = q('.vd-volume'), btnRate = q('.vd-rate'), rateText = q('.vd-rate-text');
         var btnCC = q('.vd-cc'), btnFull = q('.vd-full'), btnMore = q('.vd-more'), btnMarkers = q('.vd-mk-menu');
         var menu = q('.vd-menu'), menuTitle = q('.vd-menu-title'), menuList = q('.vd-menu-list');
+        var skipEl = q('.vd-skip'), skipTimer = 0;
         var cap = q('.vd-cap'), flash = q('.vd-flash'), tip = q('.vd-tip'), panel = q('.vd-panel');
 
         
@@ -10581,8 +10646,6 @@
           el.hidden = false;
           pendingAt = at;
           EVENTS.forEach(function (t) { v.addEventListener(t, onMedia); });
-          v.addEventListener('click', onVideoClick);
-          v.addEventListener('pointerdown', onVideoPointer);
           var vol = parseFloat(store(VOLUME_KEY));
           if (vol >= 0 && vol <= 1) { v.volume = vol || 1; v.muted = vol === 0; }
           if (pendingAt != null && v.readyState >= 1) seekTo(pendingAt);
@@ -10605,8 +10668,6 @@
           report(true);
           var t = v.currentTime;
           EVENTS.forEach(function (ty) { v.removeEventListener(ty, onMedia); });
-          v.removeEventListener('click', onVideoClick);
-          v.removeEventListener('pointerdown', onVideoPointer);
           tracks.forEach(function (tr) { if (tr.track) tr.track.removeEventListener('cuechange', showCues); });
           v = null;
           it = null;
@@ -10809,6 +10870,32 @@
           var dur = duration();
           v.currentTime = Math.max(0, dur > 0 ? Math.min(dur - 0.05, t) : t);
           update(v.currentTime);
+        }
+
+        
+        
+        
+        function skip(n, total, x, y) {
+          if (!v) return;
+          seekTo(v.currentTime + n);
+          var r = el.getBoundingClientRect();
+          skipEl.textContent = total < 0 ? '« ' + -total + ' s' : total + ' s »';
+          skipEl.style.left = (x - r.left) + 'px';
+          skipEl.style.top = (y - r.top) + 'px';
+          skipEl.classList.remove('on');
+          void skipEl.offsetWidth;
+          skipEl.classList.add('on');
+          clearTimeout(skipTimer);
+          skipTimer = setTimeout(function () { skipEl.classList.remove('on'); }, VP_SKIP_SHOW);
+        }
+
+        
+        
+        function covers(x, y) {
+          if (!v) return false;
+          if (scenes.busy()) return true;
+          var r = panel.getBoundingClientRect();
+          return r.height > 0 && y >= r.top && y <= r.bottom && x >= r.left && x <= r.right;
         }
 
         function showFlash(text) {
@@ -11418,12 +11505,9 @@
         });
 
         
-        function onVideoPointer(e) { v._vpPointer = e.pointerType; }
-        function onVideoClick() {
-          
-          
-          if (v && v._vpPointer === 'mouse') act('toggle');
-        }
+        
+        
+        
 
         btnPlay.addEventListener('click', function () { act('toggle'); });
         q('.vd-prev-mk').addEventListener('click', function () { act('marker:-1'); });
@@ -11441,7 +11525,8 @@
           v.volume = +volume.value;
           v.muted = +volume.value === 0;
         });
-        btnFull.addEventListener('click', function () { act('fullscreen'); });
+        
+        btnFull.addEventListener('click', function (e) { if (!tapMissed(btnFull, e)) act('fullscreen'); });
 
         function syncPlay() {
           if (!v) return;
@@ -11674,7 +11759,7 @@
 
         return {
           el: el, attach: attach, detach: detach, place: place, act: act, key: key, syncFull: syncFull,
-          holdsChrome: holdsChrome,
+          holdsChrome: holdsChrome, skip: skip, covers: covers,
           current: function () { return v; },
           time: function () { return v ? v.currentTime : 0; },
           flash: showFlash
@@ -13507,7 +13592,6 @@
         var pointers = new Map(), g = null, pinch = null, lastTap = null, tapTimer = 0;
 
         stage.addEventListener('pointerdown', function (e) {
-          if (e.target.tagName === 'VIDEO' && e.pointerType === 'mouse') return;
           if (e.target.closest && e.target.closest('.vdock')) return;
           if (e.button > 0) return;
           pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -13524,6 +13608,9 @@
           }
           if (pointers.size > 2) return;
           g = { mode: 'pending', x0: e.clientX, y0: e.clientY, t0: performance.now(), lx: e.clientX, ly: e.clientY, lt: performance.now(), vx: 0, vy: 0, zx: zoom.x, zy: zoom.y, type: e.pointerType };
+          
+          
+          if (e.target.tagName === 'VIDEO' && e.pointerType === 'mouse') g.still = true;
         });
 
         stage.addEventListener('pointermove', function (e) {
@@ -13546,7 +13633,8 @@
           g.lx = e.clientX; g.ly = e.clientY; g.lt = now;
           var mx2 = e.clientX - g.x0, my2 = e.clientY - g.y0;
           if (g.mode === 'pending' && Math.hypot(mx2, my2) > 8) {
-            if (zoom.z > 1) g.mode = 'pan';
+            if (g.still) g.mode = 'none';
+            else if (zoom.z > 1) g.mode = 'pan';
             else if (Math.abs(mx2) >= Math.abs(my2)) g.mode = 'swipe';
             else if (my2 > 0) g.mode = 'dismiss';
             else g.mode = 'none';
@@ -13572,6 +13660,7 @@
           }
         });
 
+        var DISMISS_FLICK = 48;
         function pointerEnd(e) {
           if (!pointers.has(e.pointerId)) return;
           pointers.delete(e.pointerId);
@@ -13591,7 +13680,9 @@
             else if ((mx > W * 0.18 || gs.vx > 0.45) && idx > 0) go(idx - 1, durationFor(gs.vx));
             else { dx = 0; position(320); }
           } else if (gs.mode === 'dismiss') {
-            if (my > H * 0.18 || gs.vy > 0.6) requestClose();
+            
+            
+            if (my > H * 0.18 || (gs.vy > 0.6 && my > DISMISS_FLICK)) requestClose();
             else {
               dlg.querySelector('.ss-bg').style.opacity = '';
               position(320);
@@ -13606,28 +13697,93 @@
         stage.addEventListener('pointerup', pointerEnd);
         stage.addEventListener('pointercancel', pointerEnd);
 
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        var TAP_MS = 300, SKIP_S = 10, NEAR_PX = 32;
+        var skipRun = null;
+
+        
+        
+        function tapZone(x, y) {
+          var m = currentMedia();
+          if (!m || m.tagName !== 'VIDEO' || dock.current() !== m) return null;
+          if (dock.covers(x, y)) return 0;
+          
+          
+          var r = m.getBoundingClientRect(), f = frame.getBoundingClientRect();
+          var left = Math.max(r.left, f.left), right = Math.min(r.right, f.width ? f.right : r.right);
+          if (x < left || x > right || y < r.top || y > r.bottom || right <= left) return 0;
+          var at = (x - left) / (right - left);
+          return at < 1 / 3 ? -1 : at > 2 / 3 ? 1 : 0;
+        }
+
+        function skip(run, x, y) {
+          run.n++;
+          dock.skip(run.dir * SKIP_S, run.dir * SKIP_S * run.n, x, y);
+        }
+
+        
+        function nearControl(x, y) {
+          var els = dlg.querySelectorAll('.ss-top, .ss-nav, .ss-strip, .vd-panel');
+          for (var i = 0; i < els.length; i++) {
+            var r = els[i].getBoundingClientRect();
+            if (!r.width || !r.height) continue;
+            if (x >= r.left - NEAR_PX && x <= r.right + NEAR_PX && y >= r.top - NEAR_PX && y <= r.bottom + NEAR_PX) return true;
+          }
+          return false;
+        }
+
+        function singleTap(p) {
+          if (p.type !== 'mouse') { toggleChrome(); return; }
+          var m = currentMedia();
+          if (m && m.tagName === 'VIDEO' && p.target === m && dock.current() === m) { dock.act('toggle'); return; }
+          if (isFullscreen() || nearControl(p.x, p.y)) { showChrome(); return; }
+          if (p.target === stage || p.target.classList.contains('slide')) requestClose();
+        }
+
         function tap(x, y, type, target) {
-          var now = performance.now();
-          if (lastTap && now - lastTap.t < 300 && Math.hypot(x - lastTap.x, y - lastTap.y) < 30) {
-            clearTimeout(tapTimer);
-            lastTap = null;
-            
-            
-            var m = currentMedia();
-            if (m && m.tagName === 'VIDEO' && dock.current() === m) {
-              var r = m.getBoundingClientRect();
-              dock.act(x < r.left + r.width / 2 ? 'seek:-10' : 'seek:10');
-              return;
-            }
-            if (zoom.z > 1) resetZoom(true); else zoomAt(2.5, x, y, null, true);
+          var now = performance.now(), zone = tapZone(x, y);
+          if (skipRun && now - skipRun.t < TAP_MS && zone === skipRun.dir) {
+            skipRun.t = now;
+            skip(skipRun, x, y);
             return;
           }
-          lastTap = { t: now, x: x, y: y };
+          skipRun = null;
+          var prev = lastTap;
+          var pair = prev && now - prev.t < TAP_MS && (zone === null
+            ? prev.zone === null && Math.hypot(x - prev.x, y - prev.y) < 30
+            : zone === prev.zone);
+          if (pair) {
+            clearTimeout(tapTimer);
+            lastTap = null;
+            if (zone) {
+              skipRun = { dir: zone, n: 0, t: now };
+              skip(skipRun, x, y);
+            } else if (zone === 0) {
+              singleTap(prev);
+            } else if (zoom.z > 1) resetZoom(true);
+            else zoomAt(2.5, x, y, null, true);
+            return;
+          }
+          var p = lastTap = { t: now, x: x, y: y, zone: zone, type: type, target: target };
           clearTimeout(tapTimer);
           tapTimer = setTimeout(function () {
-            if (type !== 'mouse') toggleChrome();
-            else if (target === stage || target.classList.contains('slide')) requestClose();
-          }, 300);
+            if (lastTap === p) lastTap = null;
+            singleTap(p);
+          }, TAP_MS);
         }
 
         
@@ -13875,11 +14031,17 @@
           requestClose();
         });
 
-        $('ss-close').addEventListener('click', requestClose);
+        
+        
+        $('ss-close').addEventListener('click', function (e) {
+          if (!tapMissed(this, e)) requestClose();
+        });
         btnPrev.addEventListener('click', function () { step(-1); });
         btnNext.addEventListener('click', function () { step(1); });
         btnAuto.addEventListener('click', function () { setAuto(!auto); });
-        btnFull.addEventListener('click', toggleFullscreen);
+        btnFull.addEventListener('click', function (e) {
+          if (!tapMissed(btnFull, e)) toggleFullscreen();
+        });
 
         dlg.addEventListener('keydown', function (e) {
           if (!isOpen) return;

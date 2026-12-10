@@ -9,6 +9,25 @@ var reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 // either one wrong or not know "any-" at all. The CSS hover rules ask
 // the same way.
 var finePointer = matchMedia('(hover: hover) and (pointer: fine), (any-hover: hover) and (any-pointer: fine)');
+// A touch screen's browser moves a tap that lands just off a button
+// onto it (touch adjustment, ui.mouse.radius), so a click on a button
+// may come from a finger that never touched it. Chrome moves the
+// pointerdown's target as well, but not its point, which is where the
+// finger really came down. tapMissed says whether click e on el is such
+// a moved tap, for the buttons that leave (close, full screen), which
+// take only a tap that's really on them. A mouse's or a key's click is
+// always its button's.
+var lastPress = null;
+doc.addEventListener('pointerdown', function (e) {
+  lastPress = { x: e.clientX, y: e.clientY, type: e.pointerType, t: performance.now() };
+}, true);
+function tapMissed(el, e) {
+  if (!e || !e.detail || !lastPress || lastPress.type === 'mouse') return false;
+  if (performance.now() - lastPress.t > 2000) return false;
+  var r = el.getBoundingClientRect();
+  if (!r.width || !r.height) return false;
+  return lastPress.x < r.left || lastPress.x > r.right || lastPress.y < r.top || lastPress.y > r.bottom;
+}
 var numFmt = new Intl.NumberFormat();
 var dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 var monthFmt = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
