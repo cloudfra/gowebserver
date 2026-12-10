@@ -57,7 +57,7 @@ function setup(opts) {
   const media = pg.document.getElementById('media');
   pg.grid = { relayout: () => { } };
   const d = load(pg, ['page-theme/hover-panel.js', 'custom-index/util.js', 'custom-index/data.js', 'custom-index/folders.js', 'custom-index/list.js',
-    'custom-index/write.js', 'custom-index/select.js', 'custom-index/details.js'],
+    'custom-index/write.js', 'custom-index/select.js', 'custom-index/details.js', 'custom-index/mode.js'],
   ['all', 'listEntries', 'applyFilter', 'fileList', 'openItemMenu', 'closeItemMenu', 'openSwipe', 'closeSwipe']);
   d.applyFilter('');
   const rowOf = (name) => d.fileList.rows().find((r) => r._file.name === name) || null;
@@ -103,9 +103,10 @@ test('contextmenu on a row opens the menu', () => {
   assert.equal(menu.style.left, '30px');
   assert.equal(menu.style.top, '40px');
   const items = menu.querySelectorAll('[role=menuitem]');
-  assert.equal(items.length, 1);
+  assert.equal(items.length, 2);
   assert.equal(items[0].textContent, 'Move to trash');
   assert.ok(items[0].querySelector('svg'), 'with a trash glyph');
+  assert.equal(items[1].textContent, 'Select', 'and Select (mode.js)');
   assert.ok(t.doc.activeElement === items[0], 'its item has the focus');
 });
 
@@ -151,9 +152,11 @@ test('the menu: Escape closes it and gives the focus back to the row', () => {
   row.querySelector('.row-main').focus();
   rightClick(row);
   const menu = t.menu();
-  const item = menu.querySelector('[role=menuitem]');
+  const [item, second] = menu.querySelectorAll('[role=menuitem]');
   item.fire('keydown', { key: 'ArrowDown', cancelable: true });
-  assert.ok(t.doc.activeElement === item, 'arrows go round its items');
+  assert.ok(t.doc.activeElement === second, 'arrows go down its items');
+  second.fire('keydown', { key: 'ArrowDown', cancelable: true });
+  assert.ok(t.doc.activeElement === item, 'and round');
   const e = item.fire('keydown', { key: 'Escape', cancelable: true });
   assert.ok(e.defaultPrevented);
   assert.ok(t.menu() === null);

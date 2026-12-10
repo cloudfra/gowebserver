@@ -342,10 +342,15 @@
 }
 
 /* A finger swipes a row or a tile sideways for its actions or details;
- * up and down still scroll, and two fingers still zoom. */
+ * up and down still scroll, and two fingers still zoom. A long press
+ * is the select mode's (mode.js): the system's own menu and text
+ * selection don't fight it. */
 .files-body .row,
 .media .tile {
   touch-action: pan-y pinch-zoom;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .item-menu {
@@ -373,6 +378,11 @@
   text-align: left;
   cursor: pointer;
   transition: background-color 0.12s;
+}
+
+/* Select (mode.js) isn't a deletion: the ink's color. */
+.item-menu-item.plain {
+  color: var(--ink);
 }
 
 .item-menu-item:hover,
@@ -563,5 +573,210 @@
 @keyframes swipe-pulse {
   to {
     opacity: 0.35;
+  }
+}
+
+/* ===== The select mode (mode.js) =====
+ * html.selecting: each row grows by --sel-line-h for its details line
+ * under the name (list.js measures it again, as for the density), and
+ * its icon moves aside for the checkbox. A tile can't move (grid.js
+ * lays it out): it shrinks a little where it is, which spreads the grid
+ * apart, and the line is a band inside its bottom. The checkboxes pop
+ * in and the lines fade up (mode.js plays that); a toggle bounces and
+ * the mark draws itself. */
+:root {
+  --sel-line-h: 18px;
+  --sel-shift: 30px;
+  --sel-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+html.selecting .files-body .row {
+  height: calc(var(--row-pad-y) * 2 + 25px + var(--sel-line-h));
+}
+
+html.selecting .files-body .row-main {
+  padding-bottom: calc(var(--row-pad-y) + var(--sel-line-h));
+}
+
+.files-body .row-icon {
+  transition: margin-left 0.3s var(--sel-spring);
+}
+
+html.selecting .files-body .row-icon {
+  margin-left: var(--sel-shift);
+}
+
+.files-body .row.selected {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+.sel-check {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--raised);
+  color: #fff;
+  pointer-events: none;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.row > .sel-check {
+  left: 16px;
+  top: 50%;
+  margin-top: -11px;
+}
+
+.selected > .sel-check {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.sel-check svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The mark draws itself in (pathLength 1). */
+.sel-check path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 0.22s ease-out 0.04s;
+}
+
+.selected > .sel-check path {
+  stroke-dashoffset: 0;
+}
+
+.sel-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 500 0.75rem/var(--sel-line-h) var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.row > .sel-line {
+  position: absolute;
+  left: calc(72px + var(--sel-shift));
+  right: 20px;
+  top: calc(var(--row-pad-y) + 24px);
+  color: var(--ink-3);
+}
+
+.media .tile {
+  transition: transform 0.32s var(--sel-spring);
+}
+
+html.selecting .media .tile {
+  transform: scale(0.94);
+  cursor: pointer;
+}
+
+.tile > .sel-check {
+  left: 8px;
+  top: 8px;
+  border-color: rgba(255, 255, 255, 0.9);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+.tile.selected > .sel-check {
+  border-color: #fff;
+  background: var(--accent);
+}
+
+.tile.selected::after {
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+
+.tile > .sel-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  padding: 16px 8px 5px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.66), transparent);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.6875rem;
+}
+
+/* The band says it all: the name, the length and the sidecars step back. */
+html.selecting .tile .cap,
+html.selecting .tile .badge,
+html.selecting .tile .side-badges {
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+/* The toolbar's Select, Done in the mode. */
+.sel-btn {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 0 10px;
+  font: 600 0.8125rem/1 var(--font-ui);
+}
+
+.sel-btn.on {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+
+@media (max-width: 640px) {
+  html.selecting .files-body .row {
+    height: calc((var(--row-pad-y) - 5px) * 2 + 44px + var(--sel-line-h));
+  }
+
+  html.selecting .files-body .row-main {
+    padding-bottom: calc(var(--row-pad-y) - 5px + var(--sel-line-h));
+  }
+
+  .row > .sel-line {
+    left: calc(60px + var(--sel-shift));
+    right: 16px;
+    top: calc(var(--row-pad-y) - 5px + 44px);
+  }
+
+  .row > .sel-check {
+    left: 12px;
+  }
+}
+
+/* A phone's toolbar has room for Select's box only; Done says itself. */
+@media (max-width: 480px) {
+  .sel-btn:not(.on) .sel-btn-label {
+    display: none;
+  }
+
+  .sel-btn:not(.on) {
+    padding: 0;
+    width: 38px;
+    justify-content: center;
+  }
+}
+
+/* Reduced motion: the mode changes at once (mode.js plays nothing). */
+@media (prefers-reduced-motion: reduce) {
+  .files-body .row-icon,
+  .media .tile,
+  .sel-check,
+  .sel-check path {
+    transition: none;
   }
 }

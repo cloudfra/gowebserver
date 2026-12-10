@@ -793,16 +793,18 @@ function checkNow() {
 // A row or a tile built for an item with a tombstone gets it back: one
 // lookup for each row added (each tile of a grid row), never a walk of
 // the entries. The page watches the list and the grid only while a
-// tombstone is up.
-var tombWatch = null, tombWatching = false;
+// tombstone is up, or the select mode (mode.js, modeWatch) is on: a row
+// built then gets its checkbox and details line back too.
+var tombWatch = null, tombWatching = false, modeWatch = false;
 
 function markBuilt(el, name) {
   var t = tombstones.get(name);
   if (t) drawTomb(el, name, t, false);
+  if (modeWatch) modeBuilt(el);
 }
 
 function tombsBuilt(records) {
-  if (!tombstones.size) return;
+  if (!tombstones.size && !modeWatch) return;
   records.forEach(function (rec) {
     for (var i = 0; i < rec.addedNodes.length; i++) {
       var n = rec.addedNodes[i];
@@ -813,9 +815,9 @@ function tombsBuilt(records) {
   });
 }
 
-// Watches the rows built while there's a tombstone.
+// Watches the rows built while there's a tombstone or the mode is on.
 function syncWatch() {
-  var on = tombstones.size > 0;
+  var on = tombstones.size > 0 || modeWatch;
   if (on === tombWatching || !window.MutationObserver) return;
   tombWatching = on;
   if (!on) { tombWatch.disconnect(); return; }

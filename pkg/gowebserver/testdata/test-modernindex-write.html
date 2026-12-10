@@ -6875,6 +6875,9 @@
     .files-body .row,
     .media .tile {
       touch-action: pan-y pinch-zoom;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
     }
 
     .item-menu {
@@ -6902,6 +6905,11 @@
       text-align: left;
       cursor: pointer;
       transition: background-color 0.12s;
+    }
+
+     
+    .item-menu-item.plain {
+      color: var(--ink);
     }
 
     .item-menu-item:hover,
@@ -7085,6 +7093,204 @@
     @keyframes swipe-pulse {
       to {
         opacity: 0.35;
+      }
+    }
+
+     
+    :root {
+      --sel-line-h: 18px;
+      --sel-shift: 30px;
+      --sel-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+    }
+
+    html.selecting .files-body .row {
+      height: calc(var(--row-pad-y) * 2 + 25px + var(--sel-line-h));
+    }
+
+    html.selecting .files-body .row-main {
+      padding-bottom: calc(var(--row-pad-y) + var(--sel-line-h));
+    }
+
+    .files-body .row-icon {
+      transition: margin-left 0.3s var(--sel-spring);
+    }
+
+    html.selecting .files-body .row-icon {
+      margin-left: var(--sel-shift);
+    }
+
+    .files-body .row.selected {
+      background: color-mix(in srgb, var(--accent) 9%, transparent);
+    }
+
+    .sel-check {
+      position: absolute;
+      z-index: 2;
+      display: grid;
+      place-items: center;
+      width: 22px;
+      height: 22px;
+      border: 1.5px solid var(--line-strong);
+      border-radius: 7px;
+      background: var(--raised);
+      color: #fff;
+      pointer-events: none;
+      transition: background-color 0.15s, border-color 0.15s;
+    }
+
+    .row > .sel-check {
+      left: 16px;
+      top: 50%;
+      margin-top: -11px;
+    }
+
+    .selected > .sel-check {
+      border-color: var(--accent);
+      background: var(--accent);
+    }
+
+    .sel-check svg {
+      width: 16px;
+      height: 16px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+     
+    .sel-check path {
+      stroke-dasharray: 1;
+      stroke-dashoffset: 1;
+      transition: stroke-dashoffset 0.22s ease-out 0.04s;
+    }
+
+    .selected > .sel-check path {
+      stroke-dashoffset: 0;
+    }
+
+    .sel-line {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      font: 500 0.75rem/var(--sel-line-h) var(--font-ui);
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+    }
+
+    .row > .sel-line {
+      position: absolute;
+      left: calc(72px + var(--sel-shift));
+      right: 20px;
+      top: calc(var(--row-pad-y) + 24px);
+      color: var(--ink-3);
+    }
+
+    .media .tile {
+      transition: transform 0.32s var(--sel-spring);
+    }
+
+    html.selecting .media .tile {
+      transform: scale(0.94);
+      cursor: pointer;
+    }
+
+    .tile > .sel-check {
+      left: 8px;
+      top: 8px;
+      border-color: rgba(255, 255, 255, 0.9);
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.28);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+    }
+
+    .tile.selected > .sel-check {
+      border-color: #fff;
+      background: var(--accent);
+    }
+
+    .tile.selected::after {
+      box-shadow: inset 0 0 0 3px var(--accent);
+    }
+
+    .tile > .sel-line {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 1;
+      padding: 16px 8px 5px;
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.66), transparent);
+      color: #fff;
+      font-weight: 600;
+      font-size: 0.6875rem;
+    }
+
+     
+    html.selecting .tile .cap,
+    html.selecting .tile .badge,
+    html.selecting .tile .side-badges {
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+
+     
+    .sel-btn {
+      width: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 12px 0 10px;
+      font: 600 0.8125rem/1 var(--font-ui);
+    }
+
+    .sel-btn.on {
+      border-color: transparent;
+      background: var(--accent);
+      color: #fff;
+    }
+
+    @media (max-width: 640px) {
+      html.selecting .files-body .row {
+        height: calc((var(--row-pad-y) - 5px) * 2 + 44px + var(--sel-line-h));
+      }
+
+      html.selecting .files-body .row-main {
+        padding-bottom: calc(var(--row-pad-y) - 5px + var(--sel-line-h));
+      }
+
+      .row > .sel-line {
+        left: calc(60px + var(--sel-shift));
+        right: 16px;
+        top: calc(var(--row-pad-y) - 5px + 44px);
+      }
+
+      .row > .sel-check {
+        left: 12px;
+      }
+    }
+
+     
+    @media (max-width: 480px) {
+      .sel-btn:not(.on) .sel-btn-label {
+        display: none;
+      }
+
+      .sel-btn:not(.on) {
+        padding: 0;
+        width: 38px;
+        justify-content: center;
+      }
+    }
+
+     
+    @media (prefers-reduced-motion: reduce) {
+      .files-body .row-icon,
+      .media .tile,
+      .sel-check,
+      .sel-check path {
+        transition: none;
       }
     }
   </style>
@@ -7487,6 +7693,11 @@
         <path d="M6 20.5V10a6 6 0 0112 0v10.5z" />
         <path d="M12 8.5v6M9.5 11h5" />
         <path d="M3.5 20.5h17" />
+      </symbol>
+      
+      <symbol id="ui-select" viewBox="0 0 24 24">
+        <rect x="4" y="4" width="16" height="16" rx="4.5" />
+        <path d="M8.4 12.3l2.5 2.5 4.8-5.2" />
       </symbol>
     </defs>
   </svg>
@@ -15962,15 +16173,17 @@
       
       
       
-      var tombWatch = null, tombWatching = false;
+      
+      var tombWatch = null, tombWatching = false, modeWatch = false;
 
       function markBuilt(el, name) {
         var t = tombstones.get(name);
         if (t) drawTomb(el, name, t, false);
+        if (modeWatch) modeBuilt(el);
       }
 
       function tombsBuilt(records) {
-        if (!tombstones.size) return;
+        if (!tombstones.size && !modeWatch) return;
         records.forEach(function (rec) {
           for (var i = 0; i < rec.addedNodes.length; i++) {
             var n = rec.addedNodes[i];
@@ -15983,7 +16196,7 @@
 
       
       function syncWatch() {
-        var on = tombstones.size > 0;
+        var on = tombstones.size > 0 || modeWatch;
         if (on === tombWatching || !window.MutationObserver) return;
         tombWatching = on;
         if (!on) { tombWatch.disconnect(); return; }
@@ -16101,6 +16314,8 @@
       
       
       
+      
+      
 
       
       
@@ -16123,6 +16338,21 @@
       
       
       var KEY_MENU_MS = 1000;
+      
+      
+      var LONG_PRESS_MS = 500, LONG_PRESS_SLOP = 10;
+      
+      
+      var pressed = null;
+
+      
+      function pressSwallowed(el, e) {
+        if (!pressed || pressed !== el) return false;
+        pressed = null;
+        e.preventDefault();
+        e.stopPropagation();
+        return true;
+      }
 
       
       var itemMenu = null;
@@ -16197,8 +16427,10 @@
         menu.setAttribute('role', 'menu');
         menu.setAttribute('aria-label', name);
         var actions = itemActions(name);
+        
+        if (!inMode()) actions.push({ icon: 'ui-select', label: 'Select', plain: true, run: function () { enterMode(name); } });
         menu.innerHTML = actions.map(function (a) {
-          return '<button type="button" class="item-menu-item" role="menuitem" tabindex="-1">' +
+          return '<button type="button" class="item-menu-item' + (a.plain ? ' plain' : '') + '" role="menuitem" tabindex="-1">' +
             svgUse(a.icon) + '<span>' + escapeHTML(a.label) + '</span></button>';
         }).join('');
         doc.body.appendChild(menu);
@@ -16427,11 +16659,21 @@
         
         
         var finger = null;
+        
+        
+        var held = null;
 
         function onContextMenu(e) {
-          if (!w.ops || !w.ops.delete) return;
           var el = itemElement(e.target);
           if (!el) return;
+          
+          
+          if ((held && held.el === el && held.type !== 'mouse') || pressed === el) {
+            if (held) pressFire();
+            if (!CFG.write.readOnly) e.preventDefault();
+            return;
+          }
+          if (!w.ops || !w.ops.delete) return;
           if (keyed && keyed.el === el && performance.now() - keyed.at < KEY_MENU_MS) {
             keyed = null;
             if (itemMenu) e.preventDefault();
@@ -16450,9 +16692,50 @@
           if (itemGesture(el, r.left, r.bottom)) e.preventDefault();
         }
 
-        function onDown(e) {
+        
+        function pressStart(e) {
+          pressEnd();
+          pressed = null;
+          if (e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return;
+          var el = itemElement(e.target);
+          if (!el || tombstones.has(itemName(el)) || (e.target.closest && e.target.closest('.swipe-panel'))) return;
+          held = { el: el, x: e.clientX, y: e.clientY, id: e.pointerId, type: e.pointerType, timer: setTimeout(pressFire, LONG_PRESS_MS) };
+        }
+
+        function pressMove(e) {
+          if (held && e.pointerId === held.id && Math.hypot(e.clientX - held.x, e.clientY - held.y) >= LONG_PRESS_SLOP) pressEnd();
+        }
+
+        function pressEnd() {
+          if (!held) return;
+          clearTimeout(held.timer);
+          held = null;
+        }
+
+        
+        
+        function pressFire() {
+          var p = held;
+          held = null;
+          if (!p) return;
+          clearTimeout(p.timer);
+          if (!p.el.isConnected) return;
+          pressed = p.el;
           finger = null;
-          if (e.pointerType !== 'touch' || e.isPrimary === false) return;
+          if (CFG.write.readOnly) { refuseWrite(p.el); return; }
+          if (navigator.vibrate && p.type !== 'mouse') {
+            try { navigator.vibrate(10); } catch (err) { }
+          }
+          var name = itemName(p.el);
+          if (!inMode()) enterMode(name);
+          else if (!selected.has(name)) toggle(name);
+        }
+
+        function onDown(e) {
+          pressStart(e);
+          finger = null;
+          
+          if (e.pointerType !== 'touch' || e.isPrimary === false || inMode()) return;
           
           
           var el = itemElement(e.target);
@@ -16501,6 +16784,7 @@
         }
 
         function onMove(e) {
+          pressMove(e);
           var f = finger;
           if (!f || e.pointerId !== f.id) return;
           var dx = e.clientX - f.x, dy = e.clientY - f.y;
@@ -16514,6 +16798,7 @@
         }
 
         function onUp(e) {
+          pressEnd();
           var f = finger;
           finger = null;
           if (!f || e.pointerType !== 'touch') return;
@@ -16546,6 +16831,7 @@
         
         
         function onCancel() {
+          pressEnd();
           var f = finger;
           finger = null;
           if (!f || !f.dir) return;
@@ -16569,7 +16855,7 @@
         doc.addEventListener('click', function (e) {
           var t = e.target;
           var el = itemElement(t);
-          if (!el) return;
+          if (!el || pressSwallowed(el, e)) return;
           var swiped = el._swipeClickUntil > performance.now();
           var open = !(t.closest && t.closest('.swipe-panel')) && swipeOpen && swipeOpen.el === el;
           if (!open && !swiped) return;
@@ -16593,6 +16879,7 @@
           if (swipeOpen && !swipeOpen.el.contains(e.target)) closeSwipe();
         }, true);
         function away() {
+          pressEnd();
           closeItemMenu(false);
           if (finger && finger.dir) onCancel();
           finger = null;
@@ -16824,6 +17111,401 @@
           done();
         }).then(detailsPump);
       }
+
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+
+      
+      
+      var MODE_STAGGER_MS = 20, MODE_STAGGER_MAX = 30;
+      var MODE_POP_MS = 280, MODE_FADE_MS = 240, MODE_OUT_MS = 160, MODE_BOUNCE_MS = 260;
+      var MODE_SPRING = 'cubic-bezier(.34,1.56,.64,1)';
+      
+      
+      var MODE_NEAR_PX = 300, MODE_SETTLE_MS = 150;
+
+      
+      var selected = new Set();
+      var modeOn = false;
+      
+      var modeLast = null;
+      
+      var modeOutTimer = 0;
+      var modeAskTimer = 0;
+      
+      var modeButton = null;
+
+      function inMode() {
+        return modeOn;
+      }
+
+      
+      function modeEntry(el) {
+        return el._file || el._item;
+      }
+
+      
+      
+      
+      function modeLineEntry(e) {
+        if (e.icon === 'image' || e.icon === 'video') return { name: e.name, size: e.size, video: e.icon === 'video' };
+        return e;
+      }
+
+      function modeLineText(e) {
+        return e.kind === 2 ? '' : detailsLine(modeLineEntry(e), detailsCached(e.name));
+      }
+
+      
+      function modeItems() {
+        var out = [];
+        if (fileList) {
+          out = fileList.rows();
+          var parked = fileList.parked();
+          if (parked) out.push(parked);
+        }
+        return out.concat(tilesNow());
+      }
+
+      
+      function modeNear(el, margin) {
+        var r = el.getBoundingClientRect();
+        return r.height > 0 && r.bottom > -margin && r.top < innerHeight + margin;
+      }
+
+      
+      
+      function modeMark(el) {
+        var e = modeEntry(el);
+        if (!e) return;
+        if (!el._selCheck || el._selCheck.parentNode !== el) {
+          var check = doc.createElement('span');
+          check.className = 'sel-check';
+          check.setAttribute('role', 'checkbox');
+          check.setAttribute('aria-label', e.name);
+          check.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 12.5l3.8 3.8 7.2-8" pathLength="1" /></svg>';
+          var line = doc.createElement('span');
+          line.className = 'sel-line';
+          el.insertBefore(check, el.firstChild);
+          el.appendChild(line);
+          el._selCheck = check;
+          el._selLine = line;
+        }
+        modePaint(el, e);
+      }
+
+      function modePaint(el, e) {
+        var on = selected.has(e.name);
+        el.classList.toggle('selected', on);
+        el._selCheck.setAttribute('aria-checked', on ? 'true' : 'false');
+        var text = modeLineText(e);
+        if (el._selLine.textContent !== text) el._selLine.textContent = text;
+      }
+
+      function modeUnmark(el) {
+        if (el._selCheck) el._selCheck.remove();
+        if (el._selLine) el._selLine.remove();
+        el._selCheck = el._selLine = null;
+        el.classList.remove('selected');
+      }
+
+      
+      
+      function modeBuilt(el) {
+        modeMark(el);
+        if (modeOn) modeAskSoon();
+      }
+
+      
+      function modeAskNear() {
+        modeAskTimer = 0;
+        if (!modeOn) return;
+        var names = [];
+        modeItems().forEach(function (el) {
+          var e = modeEntry(el);
+          if (e.kind === 2 || detailsCached(e.name) || !modeNear(el, MODE_NEAR_PX)) return;
+          names.push(e.name);
+        });
+        if (names.length) detailsWanted(names);
+      }
+
+      function modeAskSoon() {
+        clearTimeout(modeAskTimer);
+        modeAskTimer = setTimeout(modeAskNear, MODE_SETTLE_MS);
+      }
+
+      
+      function modeIn(el, i) {
+        var delay = Math.min(i, MODE_STAGGER_MAX) * MODE_STAGGER_MS;
+        playMotion(el._selCheck, [
+          { transform: 'scale(0)', opacity: 0 },
+          { transform: 'scale(1.18)', opacity: 1, offset: 0.6 },
+          { transform: 'scale(1)', opacity: 1 }
+        ], { duration: MODE_POP_MS, delay: delay, easing: MODE_SPRING, fill: 'backwards' });
+        playMotion(el._selLine, [
+          { transform: 'translateY(6px)', opacity: 0 },
+          { transform: 'none', opacity: 1 }
+        ], { duration: MODE_FADE_MS, delay: delay + 60, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+      }
+
+      
+      function modeOut(el, i) {
+        var delay = Math.min(i, MODE_STAGGER_MAX) * MODE_STAGGER_MS / 2, out = [];
+        var a = playMotion(el._selCheck, [
+          { transform: 'scale(1)', opacity: 1 },
+          { transform: 'scale(0)', opacity: 0 }
+        ], { duration: MODE_OUT_MS, delay: delay, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
+        var b = playMotion(el._selLine, [
+          { transform: 'none', opacity: 1 },
+          { transform: 'translateY(6px)', opacity: 0 }
+        ], { duration: MODE_OUT_MS, delay: delay, easing: 'ease-in', fill: 'forwards' });
+        if (a) out.push(a);
+        if (b) out.push(b);
+        return out;
+      }
+
+      
+      function modeBounce(el) {
+        if (!el._selCheck) return;
+        playMotion(el._selCheck, [
+          { transform: 'scale(1)' },
+          { transform: 'scale(0.8)', offset: 0.3 },
+          { transform: 'scale(1.14)', offset: 0.65 },
+          { transform: 'scale(1)' }
+        ], { duration: MODE_BOUNCE_MS, easing: 'ease-out' });
+      }
+
+      
+      
+      function modeStopPreviews() {
+        var media = $('media'), E = window.PointerEvent || window.Event;
+        if (!media || !E) return;
+        media.querySelectorAll('.tile.vid').forEach(function (a) {
+          if (a._hovering || a._intent) a.dispatchEvent(new E('pointerout', { bubbles: true }));
+        });
+      }
+
+      
+      function enterMode(firstName) {
+        if (!CFG.write || CFG.write.readOnly) return;
+        if (firstName != null && tombstones.has(firstName)) firstName = null;
+        if (modeOn) {
+          if (firstName != null && !selected.has(firstName)) toggle(firstName);
+          return;
+        }
+        var leaving = !!modeOutTimer;
+        clearTimeout(modeOutTimer);
+        modeOutTimer = 0;
+        closeItemMenu(false);
+        closeSwipe(true);
+        if (window.gowsHoverPanel) window.gowsHoverPanel.close();
+        modeStopPreviews();
+        modeOn = true;
+        if (firstName != null) {
+          selected.add(firstName);
+          modeLast = firstName;
+        }
+        modeWatch = true;
+        syncWatch();
+        if (!leaving) {
+          
+          var at = fileList ? fileList.anchor() : null;
+          root.classList.add('selecting');
+          if (fileList) fileList.restyle(at);
+        }
+        var i = 0;
+        modeItems().forEach(function (el) {
+          if (el._selOut) {
+            el._selOut.forEach(function (a) { a.cancel(); });
+            el._selOut = null;
+          }
+          var had = !!el._selCheck;
+          modeMark(el);
+          if (!had && modeNear(el, 0)) modeIn(el, i++);
+        });
+        modeSyncButton();
+        modeAskNear();
+      }
+
+      
+      
+      function leaveMode() {
+        if (!modeOn) return;
+        modeOn = false;
+        selected.clear();
+        modeLast = null;
+        clearTimeout(modeAskTimer);
+        modeAskTimer = 0;
+        modeSyncButton();
+        var i = 0;
+        modeItems().forEach(function (el) {
+          if (!el._selCheck) return;
+          modePaint(el, modeEntry(el));
+          if (!modeNear(el, 0)) return;
+          var out = modeOut(el, i);
+          if (out.length) { el._selOut = out; i++; }
+        });
+        if (!i) { modeDone(); return; }
+        modeOutTimer = setTimeout(modeDone, MODE_OUT_MS + Math.min(i, MODE_STAGGER_MAX) * MODE_STAGGER_MS / 2);
+      }
+
+      function modeDone() {
+        modeOutTimer = 0;
+        if (modeOn) return;
+        modeWatch = false;
+        syncWatch();
+        var at = fileList ? fileList.anchor() : null;
+        modeItems().forEach(function (el) {
+          el._selOut = null;
+          modeUnmark(el);
+        });
+        root.classList.remove('selecting');
+        if (fileList) fileList.restyle(at);
+      }
+
+      
+      
+      function toggle(name) {
+        if (!modeOn || tombstones.has(name)) return false;
+        var on = !selected.has(name);
+        if (on) selected.add(name); else selected.delete(name);
+        modeLast = name;
+        elementsFor(name).forEach(function (el) {
+          modeMark(el);
+          modeBounce(el);
+        });
+        return on;
+      }
+
+      
+      
+      
+      function selectRange(from, to) {
+        if (!modeOn) return;
+        var order = vis.files.concat(vis.videos, vis.photos), a = -1, b = -1, i;
+        for (i = 0; i < order.length && (a < 0 || b < 0); i++) {
+          if (order[i].name === from) a = i;
+          if (order[i].name === to) b = i;
+        }
+        if (b < 0) return;
+        if (a < 0) a = b;
+        for (i = Math.min(a, b); i <= Math.max(a, b); i++) {
+          if (!tombstones.has(order[i].name)) selected.add(order[i].name);
+        }
+        modeItems().forEach(function (el) {
+          if (el._selCheck) modePaint(el, modeEntry(el));
+        });
+        var last = elementsFor(to);
+        if (last.length) modeBounce(last[0]);
+      }
+
+      function modeSyncButton() {
+        if (!modeButton) return;
+        modeButton.querySelector('.sel-btn-label').textContent = modeOn ? 'Done' : 'Select';
+        modeButton.title = modeOn ? 'Done selecting (Esc)' : 'Select items';
+        modeButton.classList.toggle('on', modeOn);
+      }
+
+      (function () {
+        var w = CFG.write;
+        if (!w) return;
+        var boxes = [$('files-body'), $('media')].filter(Boolean);
+
+        
+        var bar = $('toolbar');
+        if (bar && !w.readOnly && boxes.length) {
+          var b = doc.createElement('button');
+          b.type = 'button';
+          b.id = 'select';
+          b.className = 'icon-btn sel-btn';
+          b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4.5" />' +
+            '<path d="M8.4 12.3l2.5 2.5 4.8-5.2" /></svg><span class="sel-btn-label"></span>';
+          bar.insertBefore(b, $('theme') && $('theme').parentNode === bar ? $('theme') : null);
+          b.addEventListener('click', function () {
+            if (modeOn) leaveMode(); else enterMode();
+          });
+          modeButton = b;
+          modeSyncButton();
+        }
+
+        
+        
+        
+        function onClick(e) {
+          if (!modeOn) return;
+          var el = itemElement(e.target);
+          if (el && tombstones.has(itemName(el))) return;
+          if (!el && !(e.target.closest && e.target.closest('[data-play]'))) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (!el || pressSwallowed(el, e)) return;
+          var name = itemName(el);
+          if (e.shiftKey && modeLast !== null) selectRange(modeLast, name);
+          else toggle(name);
+        }
+
+        function onKey(e) {
+          if (!modeOn || (e.key !== ' ' && e.key !== 'Spacebar')) return;
+          var el = itemElement(e.target);
+          if (!el || tombstones.has(itemName(el))) return;
+          e.preventDefault();
+          e.stopPropagation();
+          toggle(itemName(el));
+        }
+
+        
+        
+        function hush(e) {
+          if (modeOn) e.stopPropagation();
+        }
+
+        boxes.forEach(function (box) {
+          box.addEventListener('click', onClick, true);
+          box.addEventListener('keydown', onKey, true);
+          box.addEventListener('pointerover', hush, true);
+          box.addEventListener('focusin', hush, true);
+        });
+
+        
+        doc.addEventListener('keydown', function (e) {
+          if (e.key !== 'Escape' || !modeOn || e.defaultPrevented) return;
+          e.preventDefault();
+          if (itemMenu) { closeItemMenu(); return; }
+          leaveMode();
+        });
+
+        
+        doc.addEventListener('gows-details', function (e) {
+          if (!modeWatch) return;
+          var got = new Set(e.detail.names);
+          modeItems().forEach(function (el) {
+            var it = modeEntry(el);
+            if (el._selLine && got.has(it.name)) modePaint(el, it);
+          });
+        });
+
+        addEventListener('scroll', function () { if (modeOn) modeAskSoon(); }, { passive: true });
+        addEventListener('resize', function () { if (modeOn) modeAskSoon(); }, { passive: true });
+      })();
 
       
       (function () {

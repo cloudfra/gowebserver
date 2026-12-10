@@ -434,6 +434,11 @@
         <path d="M12 8.5v6M9.5 11h5" />
         <path d="M3.5 20.5h17" />
       </symbol>
+      <!-- A checked box: the item menu's Select (mode.js). -->
+      <symbol id="ui-select" viewBox="0 0 24 24">
+        <rect x="4" y="4" width="16" height="16" rx="4.5" />
+        <path d="M8.4 12.3l2.5 2.5 4.8-5.2" />
+      </symbol>
 {{- end}}
     </defs>
   </svg>
@@ -593,6 +598,8 @@
       {{include "select.js"}}
 
       {{include "details.js"}}
+
+      {{include "mode.js"}}
 {{end}}
       {{include "main.js"}}
     })();

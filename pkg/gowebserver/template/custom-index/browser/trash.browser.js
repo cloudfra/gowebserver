@@ -145,7 +145,7 @@ function goneFrom(p, name, sel) {
 async function trashRow(p, name) {
   await row(p, name).waitFor();
   await row(p, name).locator('.row-main').click({ button: 'right' });
-  const item = p.locator('.item-menu:not(.closing) .item-menu-item');
+  const item = p.locator('.item-menu:not(.closing) .item-menu-item').first();
   assert.equal(await item.textContent(), 'Move to trash');
   await item.click();
   await tombed(p, name, true);
@@ -182,7 +182,7 @@ test('right-click a photo tile: a tombstone in its place, then the tile goes', a
   assert.deepEqual(await tiles(p), ['photo-00000.png', 'photo-00001.png', 'photo-00002.png']);
   await inView(p, '#media .tile');
   await p.locator('#media .tile').first().click({ button: 'right' });
-  await p.locator('.item-menu:not(.closing) .item-menu-item').click();
+  await p.locator('.item-menu:not(.closing) .item-menu-item').first().click();
   await tombed(p, 'photo-00000.png', true, '#media .tile');
   assert.equal(await tile(p, 'photo-00000.png').count(), 1);
   assert.equal((await tiles(p)).length, 3, 'the grid keeps its layout');
