@@ -63,8 +63,8 @@ write request is checked for same origin (as `upload.go`'s
   follow-ups in the issue. The design leaves room for them (one
   endpoint, an `op` field, the same menus) but doesn't build them.
 - Uploading folders. Dropped folders are refused with a message.
-- Replacing the existing upload page (`upload.go`, `-upload.*`). It
-  stays as it is.
+- Keeping the old upload page. It goes once the new upload lands (see
+  [Upload](#upload-by-drag-and-drop)).
 
 ## Anti-goals (a failure even if everything else works)
 
@@ -88,12 +88,22 @@ write request is checked for same origin (as `upload.go`'s
 
 ## Constraints from the code as it is
 
-- **Handlers are mounted with `http.StripPrefix`**, and with a root path
-  and other mounts all are one `ufs` filesystem (`ufs.CreateURI(rootPath,
-  mounts)`, `httpserver.go`). The file handlers see only an `fs.FS` and
-  the request path; they don't know which disk folder a path is on. The
-  write handler needs a resolver from request path to disk path, built
-  from the same serve table (`servePath{localPath, httpPath}`).
+- **Every mount is a `ufs` filesystem** (`ufs.New` in
+  `newHandlerFromFS`; with a root path and other mounts, one combined
+  filesystem from `ufs.CreateURI(rootPath, mounts)`). The file handlers
+  read through it, and it already writes: `Remove`, `RemoveAll`,
+  `Create`, `MkdirAll` (`types.WriteFS`) and `Rename` (`types.RenameFS`),
+  validating paths, walking them down to the filesystem that holds them,
+  and refusing the folders it mounts for archives
+  (`IsMountedArchiveDir`). Its `Rename` fails with `fs.ErrExist` rather
+  than replace a file; its `Create` replaces, so the design never
+  creates at a final name. **Writes go through the same ufs filesystem
+  the handler reads**, not around it to disk paths.
+- **Trash is coming to ufs** ([cloudfra/ufs#812](https://github.com/cloudfra/ufs/issues/812),
+  in progress): with the local filesystem's trash parameter on
+  (`ufs.localfs.trash=true`, name subject to review there), `Remove`
+  moves to the OS trash instead of deleting, and returns an error when
+  there's no trash. Delete is built on it; see [Trash](#trash).
 - **Archives inside real folders are listed as folders** (`NAME.d`,
   `nestedDirSuffix` in `customindex.go`). So writability is per path,
   not per mount: a writable folder can hold read-only ones.
@@ -115,8 +125,11 @@ write request is checked for same origin (as `upload.go`'s
   rather than reloading.
 - **The thumbnail cache is keyed by name** (`thumbnail.go`): after a
   rename or trash its old entries are orphaned, not wrong.
-- **Go 1.27** (`go.mod`): `os.Root` (open, stat, rename, mkdir confined
-  to a directory, symlinks that leave it refused) is available.
+- **The old upload page** (`upload.go`, `template/upload/`,
+  `-upload.path`, `-upload.httppath`, `Config.Upload`) has metrics
+  (`upload_request_duration_seconds`, `uploaded_bytes_total`,
+  `uploaded_files_total`), an alert (`GowebserverUploadFailures`),
+  dashboard panels, and settings in `install/compose*`.
 
 ## Approaches
 
@@ -141,76 +154,93 @@ The person who asked picked **A**.
 ## Configuration
 
 `pkg/gowebserver/config.go`, camelCase YAML keys, dotted flags, all off
-by default:
+by default. **Every operation is a section with its own `enabled`**, so
+each has room for more options later (review comment).
 
 ```yaml
 write:
-  enabled: false        # master switch
-  delete: false         # move to trash
-  mkdir: false          # new folder from a selection
-  rename:
-    image: ""           # naming pattern for images; empty: images aren't renamed
-    video: ""
-    audio: ""
-    zone: ""            # time zone for dates stored as UTC only; empty: the server's
-  allowedOrigins: []    # extra origins for browsers that send no Sec-Fetch-Site
+  enabled: false          # master switch
+  allowedOrigins: []      # extra origins for browsers that send no Sec-Fetch-Site
+  delete:
+    enabled: false        # move to trash
   upload:
     enabled: false
-    delay: 0s           # hold an upload this long before committing it; 0 commits at once
-    maxBytes: 0         # largest single file; 0 is no limit
+    delay: 0s             # hold an upload this long before committing it; 0 commits at once
+    maxBytes: 0           # largest single file; 0 is no limit
+  rename:
+    enabled: false
+    zone: ""              # time zone for dates stored as UTC only; empty: the server's
+    rules:                # first rule whose file matches wins; a file no rule matches isn't renamed
+      - file: images
+        pattern: "YYYY-MM-DD $original"
+      - file: [".xlsx", ".xls"]
+        pattern: "$original"
+  mkdir:
+    enabled: false        # new folder from a selection
 ```
 
 | Flag | Go field |
 | --- | --- |
 | `-write.enabled` | `Config.Write.Enabled bool` |
-| `-write.delete` | `Config.Write.Delete bool` |
-| `-write.mkdir` | `Config.Write.Mkdir bool` |
-| `-write.rename.image` | `Config.Write.Rename.Image string` |
-| `-write.rename.video` | `Config.Write.Rename.Video string` |
-| `-write.rename.audio` | `Config.Write.Rename.Audio string` |
-| `-write.rename.zone` | `Config.Write.Rename.Zone string` |
 | `-write.allowedorigins` (comma-separated) | `Config.Write.AllowedOrigins []string` |
+| `-write.delete.enabled` | `Config.Write.Delete.Enabled bool` |
 | `-write.upload.enabled` | `Config.Write.Upload.Enabled bool` |
 | `-write.upload.delay` | `Config.Write.Upload.Delay time.Duration` |
 | `-write.upload.maxbytes` | `Config.Write.Upload.MaxBytes int64` |
+| `-write.rename.enabled` | `Config.Write.Rename.Enabled bool` |
+| `-write.rename.zone` | `Config.Write.Rename.Zone string` |
+| (YAML only) | `Config.Write.Rename.Rules []RenameRule` |
+| `-write.mkdir.enabled` | `Config.Write.Mkdir.Enabled bool` |
 
-The issue's `write.rename: bool` becomes a pattern per kind (issue
-comment: "Rename should be configurable by type of file"). A kind with
-an empty pattern isn't renamed; rename is on when any pattern is set.
-The pattern `default` means the built-in pattern for that kind (below),
-so `-write.rename.image=default` turns it on without spelling one out.
-Patterns are validated at startup (unknown placeholders, path
-separators) and the server refuses to start on a bad one.
+**Rename rules** (review comment: rules by kind of file, as a list):
 
-An operation is on when `write.enabled` and its own switch are on. The
-config's `String()` lists them. Changes to this block are mirrored in
-`README.md` and the sample config, if there is one.
+- `file` is a kind, `images`, `videos` or `audio` (as `isImage`,
+  `isVideo` and the audio types decide), or a list of extensions
+  (`[".xlsx", ".xls"]`, case-insensitive). In YAML it's either a
+  string or a list.
+- `pattern` is the new name without its extension (see
+  [Rename](#rename) for what it may hold).
+- Rules are tried in order; the first whose `file` matches wins. A file
+  no rule matches can't be renamed (the menu doesn't offer it).
+- Rules are YAML only: a list doesn't fit a flag. With
+  `-write.rename.enabled` and no rules, the built-in rules apply:
+
+  ```yaml
+  - file: images
+    pattern: "YYYY-MM-DD"
+  - file: videos
+    pattern: "YYYY-MM-DD $res"
+  - file: audio
+    pattern: "$artist - $title"
+  ```
+
+- Rules are validated at startup (unknown `$` names, path separators,
+  an empty pattern, an unknown kind) and the server refuses to start on
+  a bad one.
+
+An operation is on when `write.enabled` and its own `enabled` are on.
+The config's `String()` lists them. `README.md` and the compose
+configs in `install/` show the block.
 
 ## Which paths are writable
 
-A request path is writable when all of these hold:
+Writes go through the mount's ufs filesystem (the one the handler reads
+from), so ufs decides most of it. A request path is writable when:
 
-1. Its mount's source is a local directory: `os.Stat(localPath)` is a
-   directory, and the source isn't an archive file, a git URL or an
-   HTTP URL (`isSupportedGit`, `isSupportedHTTP`, and the archive kinds
-   ufs opens).
-2. Every component of the path below the mount exists on disk as a real
-   directory or file (`Lstat` through an `os.Root` opened at the mount's
-   `localPath`). A component that's an archive shown as a folder
-   (`NAME.zip.d`) doesn't exist on disk, so anything under it fails
-   here.
-3. The `os.Root` resolves it without leaving the mount (no `..`, no
-   absolute paths, no symlink out).
-4. It isn't a trash or the server's own space: a directory named
+1. The filesystem holding it writes: the mount's ufs filesystem
+   implements `types.WriteFS` and `types.RenameFS`, and the path's own
+   backend is the local filesystem. Archive contents, git clones and HTTP
+   proxy mounts aren't, and ufs refuses writes to them (and to an
+   archive's mount folder, `IsMountedArchiveDir`). The page is told
+   which, to say why (below). The server asks ufs before offering
+   writes, not only when one fails.
+2. ufs validates the path (`fs.ValidPath`: no `..`, no absolute paths).
+   A symlink that leads out of the mount is refused: this is a
+   requirement on ufs's local filesystem, and the tests check it.
+3. It isn't a trash or the server's own space: a directory named
    `.gowebserver`, `.Trash`, `.Trashes` or `.Trash-*` at **any depth**
-   of a mount is hidden from listings, never served, and neither it
-   nor anything in it is writable.
-
-A **resolver** built from the serve table at startup (beside
-`newHandlerFromFS`) maps the path a handler sees to `(mount, os.Root,
-relative path)`, longest matching `httpPath` first. It must work for
-both arrangements in `httpserver.go`: mounts each behind
-`http.StripPrefix`, and one combined `ufs` filesystem with a root.
+   of a mount is hidden from listings, never served, and neither it nor
+   anything in it is writable.
 
 The listing tells the page whether the folder is writable (below), so
 the UI knows before anyone acts.
@@ -317,122 +347,128 @@ Multipart, one or more files (field `file`). Each file:
 
 ## Trash
 
-`trash.go` with `trash_linux.go` (and the BSDs), `trash_darwin.go`,
-`trash_windows.go`, and the fallback. One function:
-`moveToTrash(root *os.Root, rel string) (where string, err error)`.
+Delete is built on ufs's trash ([cloudfra/ufs#812](https://github.com/cloudfra/ufs/issues/812),
+review comment). When `write.delete.enabled` is on, gowebserver opens
+its local mounts with the local filesystem's trash parameter on
+(`ufs.localfs.trash=true`, or whatever name ufs settles on) and deletes
+with the filesystem's `Remove` (files) and `RemoveAll` (folders). With
+the parameter on, ufs moves them to the OS trash (Linux, macOS,
+Windows) and never deletes; when there's no trash, it returns an error.
+gowebserver has **no OS trash code of its own**.
 
-The trash used for a file is always on the **same device** as the file,
-so the move is a rename. There is no copy-then-delete anywhere.
+### What gowebserver needs from ufs#812
 
-The server **creates only `.gowebserver/` directories** inside a
-served tree; it never creates `.Trash-$uid` or `.Trashes` there. (A
-container running as root, its home on the overlay filesystem and the
-photos bind-mounted, would otherwise grow `.Trash-0` in the person's
-photo folder.)
+To be raised on that issue; delete waits for a ufs release that has
+them:
 
-- **Linux and other XDG systems** (FreeDesktop Trash spec 1.0):
-  1. The home trash, `$XDG_DATA_HOME/Trash` (default
-     `~/.local/share/Trash`), when it's on the file's device.
-  2. Else the device's top-directory trash, **only if it already
-     exists**: `$topdir/.Trash/$uid` (when `$topdir/.Trash` is a
-     directory, not a symlink, with the sticky bit) or
-     `$topdir/.Trash-$uid`. Made by the desktop on a mounted disk, it's
-     what the person's file manager shows.
-  3. Else the server's own trash (the fallback below).
-  3. A `.trashinfo` in `info/` is created first with `O_EXCL` (picking a
-     free name by suffix), with `Path` (absolute, or relative to
-     `$topdir` for a top-directory trash, percent-encoded) and
-     `DeletionDate` (local time, `YYYY-MM-DDThh:mm:ss`); then the rename
-     into `files/`. If the rename fails, the `.trashinfo` (the server's
-     own) is removed.
-- **macOS:** `~/.Trash` when on the same volume; else
-  `/Volumes/NAME/.Trashes/$uid` when it already exists; else the
-  server's own trash. Name
-  collisions get a suffix the way Finder does (`name 2.jpg`). Finder's
-  "Put Back" won't know these items: acceptable, no cgo.
-- **Windows:** the Recycle Bin through `SHFileOperationW` (`FO_DELETE`,
-  `FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI`),
-  through `golang.org/x/sys/windows` and a lazy `shell32.dll`. **Only
-  on a fixed drive** (`GetDriveTypeW` is `DRIVE_FIXED`): on network,
-  removable and other drives Windows deletes instead of recycling, so
-  those use the fallback. Afterwards the server checks that the file is
-  gone and reports `io` if not.
-- **Fallback, every OS** (issue comment: "the web server application
-  should create one"): when the system trash can't be used for that
-  device (no home on it, no top-directory trash can be made, a
-  container with no writable home, a Windows drive without a Recycle
-  Bin), the server's own trash at `TOP/.gowebserver/trash/`, in the XDG
-  layout (`files/`, `info/*.trashinfo`). `TOP` is the highest directory
-  inside the serve root that's on the file's device, so it's always a
-  rename. Hidden and never served (rule 4 of
-  [Which paths are writable](#which-paths-are-writable), at any depth).
-- If none of these works for a file, it fails with `no-trash` and stays
-  where it is.
+- **`RemoveAll` goes to the trash too** (a folder is trashed whole), not
+  only `Remove`.
+- **Never a delete:** with the parameter on, no path in ufs falls back
+  to `os.Remove` or `os.RemoveAll`, including after a partial failure.
+- **A recognizable error when there's no trash** (wrapping a sentinel
+  such as `ufs.ErrNoTrash`, or `errors.ErrUnsupported`), so gowebserver
+  can tell "no trash here" from "permission denied" and use its own.
+- **Same device only:** the trash used is on the file's device, so the
+  move is a rename; a copy-and-delete across devices counts as no
+  trash.
+- **Windows:** the Recycle Bin only on fixed drives; on network and
+  removable drives Windows deletes instead of recycling, so those are
+  no trash.
+- **No trash folders made inside the served tree:** ufs may use an
+  existing top-directory trash (`.Trash/$uid`, `.Trash-$uid`,
+  `.Trashes`) but doesn't create one. (A container running as root,
+  its home on the overlay filesystem and the photos bind-mounted, would
+  otherwise grow `.Trash-0` in the photo folder.)
+
+### The server's own trash
+
+When ufs answers "no trash" for a file (issue comment: "the web server
+application should create one"), gowebserver moves it into its own
+trash with ufs `Rename`: `TOP/.gowebserver/trash/files/NAME`, with an
+`info/NAME.trashinfo` in the FreeDesktop format (`Path`,
+`DeletionDate`). `TOP` is the highest folder of the mount on the
+file's device (from ufs `DeviceInfo`), so it's a rename, never a copy;
+if ufs's `Rename` would copy, that's a failure. Names collide by
+suffix, and the `.trashinfo` is created first, without replacing one.
+This is the only folder gowebserver creates for trash, hidden by rule 3
+above.
+
+If neither works, the item fails with `no-trash` and stays where it is.
 
 A video goes to the trash **with its sidecars** (each its own trash
-entry). Trashing a folder moves the folder whole.
+entry).
 
 ## Rename
 
-`rename.go`. A pattern per kind, made of literal text and placeholders:
+`rename.go`. The file's rule (see [Configuration](#configuration))
+gives a pattern: the new name without its extension, made of literal
+text, date tokens and `$` names (review comment's example:
+`"YYYY-MM-DD $original"`).
 
 Names carry **a date, never a time**, unless a time is needed to tell
-files apart (see Collisions). There is no time placeholder.
+files apart (see Collisions). There is no time token.
 
-| Placeholder | Value | Example |
+| In a pattern | Value | Example |
 | --- | --- | --- |
-| `{date}` | the date the file was taken (below), as much of it as is known | `2024-05-01`, or `2019` for a song with only a year |
-| `{res}` | frame name: `4K`, `1080p`... (see [Details line](#the-details-line)), else `WxH` | `1080p` |
-| `{camera}` | EXIF `Model` (or `Make Model`), sanitized | `iPhone 15 Pro` |
-| `{duration}` | length as `1h02m03s` | `3m12s` |
-| `{artist}` `{album}` `{title}` `{track}` | audio tags, `{track}` two digits | `Artist`, `07` |
+| `YYYY`, `MM`, `DD` | the year, month, day the file was taken (below) | `2024`, `05`, `01` |
+| `$original` | the file's current name without its extension, as it was before any earlier rename by the same pattern (below) | `IMG_0001` |
+| `$res` | frame name: `4K`, `1080p`... (see [Details line](#the-details-line)), else `WxH` | `1080p` |
+| `$camera` | EXIF `Model` (or `Make Model`) | `iPhone 15 Pro` |
+| `$duration` | length as `1h02m03s` | `3m12s` |
+| `$artist` `$album` `$title` `$track` | audio tags, `$track` two digits | `Artist`, `07` |
 
-**Which date:** `Taken` from the file's metadata, in the file's own
-local time when it has an offset or a camera wall clock. A time the file
-stores only as UTC (common in videos) is converted to the zone in
-`write.rename.zone` (an IANA name such as `Europe/Paris`; default: the
-server's zone). With no `Taken`, the file's modification time, in the
-same zone. (Designer's call, made after the person chose date-only
-names: the local date where it was taken, so a photo and a video of the
-same evening share a date.)
-
-The extension is kept, lower-cased. Default patterns (`default`):
-
-- image: `{date}`
-- video: `{date}_{res}`
-- audio: `{artist} - {title}` (when either tag is missing, `{date}`)
+- Date tokens are the uppercase runs `YYYY`, `MM`, `DD` only (so
+  `Summer` is literal text); `\\` before a character makes it literal.
+- **Which date:** `Taken` from the file's metadata, in the file's own
+  local time when it has an offset or a camera wall clock. A time the
+  file stores only as UTC (common in videos) is converted to the zone in
+  `write.rename.zone` (an IANA name such as `Europe/Paris`; default: the
+  server's zone). With no `Taken` (a spreadsheet, or a photo without
+  EXIF), the file's modification time, in the same zone. A partial date
+  goes as far as it's known (a song with only a year: `MM` and `DD` are
+  dropped with the separator before them).
+- The extension is kept, lower-cased.
 
 Rules:
 
-- **Fallbacks:** a placeholder with no value is dropped with the
-  separator before it; a pattern that comes out empty uses `{date}`,
-  which always has a value. Values are sanitized (path separators,
-  control characters and characters Windows refuses replaced with `-`).
+- **Fallbacks:** a `$` name with no value is dropped with the separator
+  before it; a pattern that comes out empty uses `YYYY-MM-DD`, which
+  always has a value. Values are sanitized (path separators, control
+  characters and characters Windows refuses replaced with `-`).
 - **Deterministic and idempotent:** the target depends only on the
-  file's metadata and the folder's other names. A file already at its
-  target is a no-op (`ok`, `to` equal to `path`).
+  file's metadata, its current name and the folder's other names. A
+  file already at its target is a no-op (`ok`, `to` equal to `path`).
+- **`$original` stays idempotent:** before rendering, the current name
+  is matched against the pattern itself (date tokens as digits, the
+  other `$` names as any text, a time and a `_N` suffix allowed after
+  the date). If it matches, `$original` is the part that matched it, so
+  `2024-05-01 IMG_0001.jpg` renamed again by `"YYYY-MM-DD $original"`
+  stays `2024-05-01 IMG_0001.jpg`, not `2024-05-01 2024-05-01 IMG_0001`.
 - **Collisions, batches included,** in three steps. A name here is the
   whole name, stem and extension, so a RAW and its JPEG never collide.
   The names in use are the folder's names minus the batch's own current
   names.
   1. Each file gets its pattern's name: `2024-05-01.jpg`.
   2. **The time, only to tell files apart:** a file gets
-     `_HH-MM-SS` (its taken time, same zone as the date) after the date
-     when its step-1 name is shared by another file of the batch, or is
-     in use, or the folder already has a name of the form
-     `STEM_HH-MM-SS….EXT` (an earlier rename of the same day with the
-     same pattern). So a lone photo of a day is `2024-05-01.jpg`, and
-     five photos of that day are `2024-05-01_09-14-03.jpg` and so on,
-     and a sixth added later joins them with its time. The time goes
-     right after `{date}` (`2024-05-01_09-14-03_1080p.mp4`); a pattern
-     without `{date}` (audio with tags) never gets a time.
-  3. **Still the same** (a burst within one second, or no time known):
-     `_1`, `_2`… in order of (taken time, current name).
+     `_HH-MM-SS` (its taken time, same zone as the date) right after
+     the pattern's last date token when its step-1 name is shared by
+     another file of the batch, or is in use, or the folder already has
+     that name with a time after the date (an earlier rename of the same
+     day by the same pattern). So a lone photo of a day is
+     `2024-05-01.jpg`, five photos of that day are
+     `2024-05-01_09-14-03.jpg` and so on, and a sixth added later joins
+     them with its time. A pattern without date tokens never gets a
+     time.
+  3. **Still the same** (a burst within one second, no time known, or a
+     pattern without dates): `_1`, `_2`… in order of (taken time,
+     current name).
 
   Re-running on the result gives the same names, so it's a no-op. The
   outcome depends on the folder: if the other files of a day are
   trashed, a re-run on the one left drops its time. That's still
   deterministic for the folder as it is.
+- **Renames go through ufs `Rename`,** which fails rather than replace
+  a file; a race with another writer is reported as `exists`.
 - **Case-only renames** on a case-insensitive disk go through a
   temporary name.
 - **Moves with it:** a video's sidecars (`NAME.chapters.vtt` becomes
@@ -467,9 +503,11 @@ Rules:
   before confirming. (Designer's call: an editable folder name is
   harmless and saves a rename later. It's sanitized like an upload's
   name.)
-- The folder is created with `Mkdir` (never reusing an existing one),
-  then the items are moved into it (with sidecars) one by one, each
-  reported. Answer includes `folder.entry`.
+- The folder is created through ufs (after checking the name is free;
+  `MkdirAll` would reuse an existing folder, so a folder that exists by
+  then counts as a collision), then the items are moved into it (with
+  sidecars) one by one with ufs `Rename`, each reported. Answer
+  includes `folder.entry`.
 
 ## Multi-select and the menu (the page)
 
@@ -485,11 +523,13 @@ condition, so a read-only page carries no write code.
 `window.GOWS.write`, only when writes are on:
 
 ```js
-{ ops: {delete: true, rename: {image: true, video: true, audio: false}, mkdir: true,
-        upload: true}, uploadDelay: 30, readOnly: false | "archive" | "git" | "proxy" }
+{ ops: {delete: true, rename: ["images", ".xlsx", ".xls"], mkdir: true, upload: true},
+  uploadDelay: 30, readOnly: false | "archive" | "git" | "proxy" }
 ```
 
-`readOnly` set means writes are on but this folder isn't writable.
+`rename` lists what the rules match (kinds and extensions), so the menu
+offers Rename only for files a rule covers. `readOnly` set means writes
+are on but this folder isn't writable.
 
 ### Gestures
 
@@ -601,18 +641,38 @@ No select mode needed (issue comment).
 - Leaving the page during the delay doesn't stop the commit: the timer
   is the server's.
 
+### The old upload page goes
+
+Review comment: the old page goes away once this upload lands. In the
+same PR:
+
+- Remove `upload.go`, `template/upload/`, the `-upload.path` and
+  `-upload.httppath` flags, `Config.Upload`, and its wiring in
+  `httpserver.go`. A config that still sets `upload:` fails to start
+  with a message pointing at `write.upload` (rather than silently
+  ignoring it). `README.md` and the `install/compose*` configs move to
+  `write.upload`.
+- **The metrics keep their names** (`upload_request_duration_seconds`
+  with `result`, `uploaded_bytes_total`, `uploaded_files_total`),
+  now counted by the new upload, with a `cancelled` result added; so
+  `GowebserverUploadFailures`, its `promtool` test, the Grafana panels
+  and `install/prometheus/README.md` keep working, and are updated only
+  for `cancelled`. The `upload` handler label stays.
+- The same-origin check (`isSameOrigin`) moves into the write checks.
+
 ## Server pieces
 
 | File | What |
 | --- | --- |
 | `config.go` | `Write` block, flags, validation, `String()` |
-| `write.go` | resolver, request checks, `?write` dispatch, per-item results, entries |
+| `write.go` | writability (through ufs), request checks, `?write` dispatch, per-item results, entries |
 | `write_details.go` | `?details` |
 | `write_upload.go` | `?upload`, staging, timers, startup recovery |
-| `trash.go`, `trash_*.go` | `moveToTrash` per OS and the fallback |
-| `rename.go` | patterns, metadata, collisions, sidecars, pairs |
+| `trash.go` | delete through ufs's trash, the server's own trash, sidecars |
+| `rename.go` | rules, patterns, `$original` matching, metadata, collisions, sidecars |
 | `mkdir.go` | name heuristic, create and move |
-| `customindex.go` | `GOWS.write` in the page; hide `.gowebserver` |
+| `customindex.go`, `httpserver.go` | `GOWS.write` in the page; hide trash folders; open local mounts with ufs's trash parameter |
+| `upload.go`, `template/upload/` | removed with the upload piece |
 | `request_metrics.go` | handler labels `write`, `upload`, `details` |
 
 - **Metrics:** `gowebserver_write_operations_total{op, result}` and
@@ -633,19 +693,22 @@ No select mode needed (issue comment).
 
 - **Config:** defaults all off; YAML and flags parse; bad patterns
   refuse startup.
-- **Resolver:** `..`, absolute, NUL, backslash, symlink out of the mount,
-  a symlink inside it, an archive folder (`x.zip.d/y`), git and HTTP
-  mounts, `.gowebserver/`, both mount arrangements.
+- **Writability:** `..`, absolute, NUL, backslash, a symlink out of
+  the mount, a symlink inside it, an archive folder (`x.zip.d/y`) and
+  the archive's own `x.zip.d`, git and HTTP mounts, trash folders at
+  any depth, both mount arrangements in `httpserver.go`.
 - **Request checks:** 403 for off and read-only, 403 cross-origin, 415,
   405; nothing written in any of them.
-- **Trash:** with a temporary `HOME` and `XDG_DATA_HOME`: files and
-  `.trashinfo` placed per spec, collisions, a second device simulated
-  by a top directory, fallback creation, `no-trash`; a test that no
-  user file is ever removed (wrap the filesystem calls and assert no
-  remove on user paths). Windows and macOS behind build tags, run where
-  CI has those runners; the fixed-drive check unit-tested through a
-  seam.
-- **Rename:** each placeholder, fallbacks, sanitizing, determinism,
+- **Trash:** against a ufs filesystem with its trash parameter on, in
+  a temporary `HOME` and `XDG_DATA_HOME`: a file and a folder end up in
+  the OS trash (ufs's job, checked end to end once); a stand-in
+  filesystem answering "no trash" sends items to the server's own trash
+  (`files/`, `info/*.trashinfo`, collisions, `TOP` on another device);
+  `no-trash` when both fail; sidecars go along; and **no user file is
+  ever removed**: the stand-in filesystem records every call, and the
+  test fails on any `Remove` or `RemoveAll` reaching a filesystem
+  without the trash parameter.
+- **Rename:** each rule match (kind, extension list, first wins), each `$` name and date token, `$original` re-rendered, fallbacks, sanitizing, determinism,
   idempotence on re-run, batch collisions, case-only, sidecars, RAW+JPEG
   pairs, partial failure (a locked file midway). Test files from
   `MustMediaFile()` and the synthetic fixtures.
@@ -653,6 +716,8 @@ No select mode needed (issue comment).
 - **Upload:** staging, commit after delay (the clock behind an
   interface), cancel before and after, startup recovery, `maxBytes`,
   name sanitizing, collisions.
+  The old page's routes answer 404 and an `upload:` config refuses to
+  start; the kept metrics count the new upload.
 - **Page (Node tests):** gestures (long press, right-click, swipe,
   keys), mode entry and exit, selection across virtualized rows, select
   all, details batching, formatting rules, patches after each
@@ -666,13 +731,25 @@ No select mode needed (issue comment).
 
 ## Order of work
 
-Four pieces, each shippable behind its switches:
+Review comment: **delete first, then upload, then the rest; every
+delete PR is merged before upload starts.**
 
-1. Config, resolver, request checks, trash (server), and the
-   single-item menu with Trash on the page.
-2. Multi-select mode, the details line and `?details`, batch trash.
-3. Rename and new folder from a selection.
-4. Upload by drag and drop with delayed commit.
+1. **Delete, one item.** The `write` config block (all sections),
+   writability through ufs, the request checks, `?write` with
+   `op: "delete"`, ufs's trash and the server's own, the read-only
+   feedback, and the single-item menu (right-click, swipe, keys) with
+   Trash. Needs a ufs release with #812.
+2. **Delete, many items.** Multi-select mode (long press, the toolbar
+   button, the batch bar, the entrance), `?details` and the details
+   line, batch delete.
+3. **Upload,** after 1 and 2 are merged: drag and drop, staging,
+   delayed commit, cancel and undo, and the old upload page removed.
+4. **Rename:** rules, patterns, `$original`, collisions, the dry-run
+   sheet.
+5. **New folder from a selection.**
+
+Each lands behind its own switch, so the server is releasable after
+every one.
 
 ## Left to the builder
 
@@ -685,8 +762,11 @@ Four pieces, each shippable behind its switches:
 
 ## Calls made in this design (not stated in the issue)
 
-- Rename patterns per kind, with `default` patterns, and the
-  placeholder set.
+- The rename rules' pattern language: `YYYY`/`MM`/`DD` tokens and `$`
+  names after the review's example, the `$` names offered, and the
+  built-in rules when none are given.
+- `$original` is recovered from a name the same pattern made, so
+  renaming twice changes nothing.
 - Names carry a date only; a time is added only to tell files of the
   same day apart (the person's decision). The date is the local date
   where the file was taken; UTC-only times go through
@@ -699,13 +779,16 @@ Four pieces, each shippable behind its switches:
 - Uploads wait in `TOP/.gowebserver/staging/` (on the target's device)
   with server-side timers; pending ones commit after a restart.
 - The fallback trash lives at `TOP/.gowebserver/trash/`, XDG layout. The
-  server creates no other folders in a served tree, and uses an XDG
-  top-directory trash only when one already exists.
+  server creates no other folders in a served tree (and asks the same of
+  ufs).
 - `.gowebserver`, `.Trash`, `.Trashes`, `.Trash-*` are hidden, unserved
   and unwritable at any depth.
 - Windows uses the Recycle Bin only on fixed drives.
 - `?details` exists only while writes are on.
 - Same origin by `Sec-Fetch-Site` first, then `Origin` against `Host` or
   `write.allowedOrigins`; `X-Forwarded-Host` isn't trusted.
-- The existing upload page is left as it is.
+- A config still setting the old `upload:` block refuses to start, with
+  a pointer to `write.upload`; the old upload metrics keep their names.
+- What gowebserver needs from ufs#812 (listed under Trash), and the
+  server's own trash as the fallback when ufs has none.
 - Write scripts are only in the page when writes are on.
