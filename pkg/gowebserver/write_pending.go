@@ -120,7 +120,8 @@ func newPendingID() string {
 // item belongs to (one per handler); a pending item with the same scope,
 // dir and name is returned instead of queuing a second.
 func (q *writeQueue) Enqueue(scope any, dir, name string,
-	d time.Duration, commit func() writeResult) pendingStatus {
+	d time.Duration, commit func() writeResult,
+) pendingStatus {
 	key := pendingKey{scope: scope, dir: dir, name: name}
 	q.mu.Lock()
 	if it, ok := q.pending[key]; ok {
@@ -179,7 +180,8 @@ func (q *writeQueue) run(it *pendingItem) {
 // finishLocked records an item's outcome and forgets it writeQueueKeep
 // later.
 func (q *writeQueue) finishLocked(it *pendingItem, state string,
-	res writeResult) {
+	res writeResult,
+) {
 	it.state = state
 	it.result = res
 	it.commit = nil
@@ -215,6 +217,15 @@ func (q *writeQueue) Undo(id string) pendingStatus {
 	q.mu.Unlock()
 	<-it.done
 	return q.Status(id)
+}
+
+// InScope reports whether id is an item (pending or finished) queued
+// with scope.
+func (q *writeQueue) InScope(scope any, id string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	it, ok := q.items[id]
+	return ok && it.key.scope == scope
 }
 
 // Status is an item's state; unknown when it was never queued or
@@ -273,7 +284,8 @@ func (q *writeQueue) Pending(scope any, dir string) []pendingStatus {
 func (q *writeQueue) Close() {
 	q.mu.Lock()
 	q.closed = true
-	var claimed, all []*pendingItem
+	claimed := make([]*pendingItem, 0, len(q.pending))
+	all := make([]*pendingItem, 0, len(q.pending))
 	for _, it := range q.pending {
 		all = append(all, it)
 		if !it.running {

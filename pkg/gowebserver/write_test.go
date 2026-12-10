@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cloudfra/ufs"
 	"github.com/stretchr/testify/assert"
@@ -125,9 +126,60 @@ func writeError(t *testing.T, a writeAnswer) map[string]string {
 func TestWriteMethod(t *testing.T) {
 	dir, _ := writeTestDir(t)
 	ts := writeTestServer(t, dir, deleteOn, nil)
-	a := postWrite(t, http.MethodGet, ts.URL+"/?write", "", "", nil)
+	a := postWrite(t, http.MethodPut, ts.URL+"/?write", "application/json", deleteBody(t, "a.txt"), nil)
 	assert.Equal(t, http.StatusMethodNotAllowed, a.status)
-	assert.Equal(t, http.MethodPost, a.allow)
+	assert.Equal(t, "GET, POST", a.allow)
+}
+
+func TestWriteStatusChecks(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	ts, _, _ := queuedTestServer(t, dir, 15*time.Second, nil)
+
+	a := postWrite(t, http.MethodGet, ts.URL+"/?write&ids=x", "", "", map[string]string{"Sec-Fetch-Site": "cross-site"})
+	assert.Equal(t, http.StatusForbidden, a.status)
+	assert.Equal(t, map[string]string{"error": "cross-origin"}, writeError(t, a))
+
+	a = postWrite(t, http.MethodPut, ts.URL+"/?write&ids=x", "", "", nil)
+	assert.Equal(t, http.StatusMethodNotAllowed, a.status)
+	assert.Equal(t, "GET, POST", a.allow)
+
+	many := make([]string, maxWritePaths+1)
+	for i := range many {
+		many[i] = "x"
+	}
+	a = postWrite(t, http.MethodGet, ts.URL+"/?write&ids="+strings.Join(many, ","), "", "", nil)
+	assert.Equal(t, http.StatusBadRequest, a.status)
+	assert.Equal(t, map[string]string{"error": "invalid"}, writeError(t, a))
+	b, err := json.Marshal(writeRequest{Op: "undo", IDs: many})
+	require.NoError(t, err)
+	a = postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", string(b), nil)
+	assert.Equal(t, http.StatusBadRequest, a.status)
+
+	a = postWrite(t, http.MethodGet, ts.URL+"/?write", "", "", nil)
+	assert.Equal(t, http.StatusBadRequest, a.status, "no ids")
+
+	assert.Equal(t, []pendingStatus{{ID: "nope", State: "unknown"}}, writeStatus(t, ts, "/", "nope"))
+	assert.Equal(t, []pendingStatus{{ID: "nope", State: "unknown"}}, undoWrite(t, ts, "/", "nope"))
+
+	// Undo is a delete's: with delete off, it's refused.
+	off := writeTestServer(t, dir, Write{Enabled: true}, nil)
+	a = postWrite(t, http.MethodPost, off.URL+"/?write", "application/json", `{"op":"undo","ids":["x"]}`, nil)
+	assert.Equal(t, http.StatusForbidden, a.status)
+	assert.Equal(t, map[string]string{"error": "disabled"}, writeError(t, a))
+}
+
+// An id is known only to the handler that queued it.
+func TestWriteStatusScope(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "a.txt"), "a")
+	ts, ws, _ := queuedTestServer(t, dir, 15*time.Second, nil)
+	other := &writeSetup{cfg: ws.cfg, mounts: ws.mounts, queue: ws.queue}
+	ts2 := writeTestServerSpec(t, dir, other, nil)
+
+	id := postDelete(t, ts, "/", "a.txt")[0].ID
+	assert.Equal(t, []pendingStatus{{ID: id, State: "unknown"}}, writeStatus(t, ts2, "/", id))
+	assert.Equal(t, []pendingStatus{{ID: id, State: "unknown"}}, undoWrite(t, ts2, "/", id))
+	assert.Equal(t, "pending", writeStatus(t, ts, "/", id)[0].State)
 }
 
 func TestWriteContentType(t *testing.T) {

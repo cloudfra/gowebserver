@@ -412,3 +412,23 @@ func TestServeWriteNoRoot(t *testing.T) {
 	assert.NotContains(t, a.contentType, "application/json")
 	assert.DirExists(t, dir)
 }
+
+// A server stopping commits what's queued before it returns.
+func TestServeCommitsOnStop(t *testing.T) {
+	linuxTrash(t)
+	dir, data := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "x.txt"), "x")
+	cfg := deleteOn
+	cfg.Delete.Undo = time.Hour
+	baseURL, closer := serveAsync(t, &Config{
+		Serve: []Serve{{Source: dir, Endpoint: "/"}},
+		Write: cfg,
+	})
+	got := deleteResults(t, postWrite(t, http.MethodPost, baseURL+"/?write", "application/json", deleteBody(t, "x.txt"), nil))
+	require.Len(t, got, 1)
+	assert.NotEmpty(t, got[0].ID)
+	assert.FileExists(t, filepath.Join(dir, "x.txt"))
+	closer()
+	assert.NoFileExists(t, filepath.Join(dir, "x.txt"))
+	assert.FileExists(t, filepath.Join(data, "Trash", "files", "x.txt"))
+}

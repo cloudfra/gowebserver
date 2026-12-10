@@ -310,6 +310,11 @@ func (ws *webServerImpl) Serve(wait func()) error {
 	}()
 
 	wait()
+	// What's queued is committed now, while the filesystems it trashes
+	// through are still open: the cleanups close them.
+	if setup != nil {
+		setup.queue.Close()
+	}
 	return nil
 }
 

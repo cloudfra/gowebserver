@@ -79,6 +79,9 @@ type writeSetup struct {
 	// mount alone (behind StripPrefix) sees paths relative to it, so its
 	// setup has the single key "".
 	mounts map[string]string
+	// queue holds deletes for their undo window. One queue is shared by
+	// every setup writeSetups returns; an item's scope is its setup.
+	queue *writeQueue
 }
 
 // writeSetups returns the setup for the handler that serves everything
@@ -88,12 +91,13 @@ func writeSetups(w Write, serve []servePath) (all *writeSetup, each map[string]*
 	if !w.Enabled {
 		return nil, nil
 	}
-	all = &writeSetup{cfg: w, mounts: map[string]string{}}
+	queue := newWriteQueue(realClock{})
+	all = &writeSetup{cfg: w, mounts: map[string]string{}, queue: queue}
 	each = map[string]*writeSetup{}
 	for _, sp := range serve {
 		reason := mountReason(sp.localPath)
 		all.mounts[strings.Trim(sp.httpPath, "/")] = reason
-		each[sp.httpPath] = &writeSetup{cfg: w, mounts: map[string]string{"": reason}}
+		each[sp.httpPath] = &writeSetup{cfg: w, mounts: map[string]string{"": reason}, queue: queue}
 	}
 	return all, each
 }

@@ -15,6 +15,7 @@
 package gowebserver
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -27,6 +28,7 @@ import (
 	"syscall"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -276,6 +278,44 @@ func TestWriteMetrics(t *testing.T) {
 	}
 }
 
+// A queued delete: the commit is counted when it's done, with a span of
+// its own linked to its request's; an undo is an operation.
+func TestWriteMetricsQueued(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "a.txt"), "a")
+	writeFile(t, filepath.Join(dir, "b.txt"), "b")
+	mc, reader, spans := testMonitoring()
+	ts, _, clock := queuedTestServer(t, dir, 15*time.Second, mc)
+	got := postDelete(t, ts, "/", "a.txt", "b.txt")
+	assert.Equal(t, []pendingStatus{{ID: got[1].ID, Name: "b.txt", State: "canceled"}}, undoWrite(t, ts, "/", got[1].ID))
+	m := collected(t, reader)
+	assert.Empty(t, m["write_items_total"])
+	assert.Equal(t, map[string]int64{"op=delete,result=ok": 1, "op=undo,result=ok": 1}, m["write_operations_total"])
+
+	clock.Advance(15 * time.Second)
+	m = collected(t, reader)
+	assert.Equal(t, map[string]int64{"op=delete,result=ok": 1}, m["write_items_total"])
+	names := spanNames(spans)
+	assert.Equal(t, 1, names["write.commit"], names)
+	var deleteSpan trace.SpanContext
+	for _, s := range spans.Ended() {
+		if s.Name() == "write" {
+			for _, kv := range s.Attributes() {
+				if kv.Key == "op" && kv.Value.AsString() == "delete" {
+					deleteSpan = s.SpanContext()
+				}
+			}
+		}
+	}
+	for _, s := range spans.Ended() {
+		if s.Name() == "write.commit" {
+			assert.False(t, s.Parent().IsValid(), "write.commit isn't a root span")
+			require.Len(t, s.Links(), 1)
+			assert.Equal(t, deleteSpan.SpanID(), s.Links()[0].SpanContext.SpanID())
+		}
+	}
+}
+
 func TestWriteDiagnostics(t *testing.T) {
 	dir, _ := writeTestDir(t)
 	writeFile(t, filepath.Join(dir, "secret-name.txt"), "a")
@@ -382,4 +422,166 @@ func TestWriteMetricsFail(t *testing.T) {
 	t.Cleanup(ts.Close)
 	assert.Equal(t, ok("a.txt"), postDelete(t, ts, "/", "a.txt"))
 	assert.Equal(t, []string{"a.txt"}, fsys.removed)
+}
+
+// queuedTestServer serves dir with delete on, each delete waiting undo
+// on a queue of its own whose clock is the one returned.
+func queuedTestServer(t *testing.T, dir string, undo time.Duration, mc *monitoringContext) (*httptest.Server, *writeSetup, *fakeClock) {
+	t.Helper()
+	clock := newFakeClock()
+	cfg := deleteOn
+	cfg.Delete.Undo = undo
+	ws := &writeSetup{cfg: cfg, mounts: map[string]string{"": mountReason(dir)}, queue: newWriteQueue(clock)}
+	return writeTestServerSpec(t, dir, ws, mc), ws, clock
+}
+
+// writeStatus asks the state of ids with GET FOLDER/?write&ids=.
+func writeStatus(t *testing.T, ts *httptest.Server, folder string, ids ...string) []pendingStatus {
+	t.Helper()
+	return pendingResults(t, postWrite(t, http.MethodGet, ts.URL+folder+"?write&ids="+strings.Join(ids, ","), "", "", nil))
+}
+
+// undoWrite undoes ids with POST FOLDER/?write {"op":"undo"}.
+func undoWrite(t *testing.T, ts *httptest.Server, folder string, ids ...string) []pendingStatus {
+	t.Helper()
+	b, err := json.Marshal(writeRequest{Op: "undo", IDs: ids})
+	require.NoError(t, err)
+	return pendingResults(t, postWrite(t, http.MethodPost, ts.URL+folder+"?write", "application/json", string(b), nil))
+}
+
+func pendingResults(t *testing.T, a writeAnswer) []pendingStatus {
+	t.Helper()
+	require.Equal(t, http.StatusOK, a.status, a.body)
+	assert.Equal(t, "application/json", a.contentType)
+	var got struct {
+		Results []pendingStatus `json:"results"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(a.body), &got), a.body)
+	return got.Results
+}
+
+func TestDeleteQueued(t *testing.T) {
+	linuxTrash(t)
+	dir, data := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "a.txt"), "a")
+	ts, _, clock := queuedTestServer(t, dir, 15*time.Second, nil)
+
+	got := postDelete(t, ts, "/", "a.txt")
+	require.Len(t, got, 1)
+	assert.True(t, got[0].OK)
+	assert.Equal(t, "a.txt", got[0].Path)
+	assert.NotEmpty(t, got[0].ID)
+	assert.Equal(t, int64(15000), got[0].Remaining)
+	assert.FileExists(t, filepath.Join(dir, "a.txt"))
+	assert.NoFileExists(t, filepath.Join(data, "Trash", "files", "a.txt"))
+	assert.Equal(t, []pendingStatus{{ID: got[0].ID, Name: "a.txt", State: "pending", Remaining: 15000}}, writeStatus(t, ts, "/", got[0].ID))
+
+	clock.Advance(15 * time.Second)
+	assert.NoFileExists(t, filepath.Join(dir, "a.txt"))
+	assert.FileExists(t, filepath.Join(data, "Trash", "files", "a.txt"))
+	assert.Equal(t, []pendingStatus{{ID: got[0].ID, Name: "a.txt", State: "committed"}}, writeStatus(t, ts, "/", got[0].ID))
+}
+
+func TestDeleteUndo(t *testing.T) {
+	dir, data := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "a.txt"), "a")
+	ts, _, clock := queuedTestServer(t, dir, 15*time.Second, nil)
+
+	id := postDelete(t, ts, "/", "a.txt")[0].ID
+	clock.Advance(5 * time.Second)
+	assert.Equal(t, []pendingStatus{{ID: id, Name: "a.txt", State: "canceled"}}, undoWrite(t, ts, "/", id))
+	clock.Advance(20 * time.Second)
+	assert.FileExists(t, filepath.Join(dir, "a.txt"))
+	assert.NoDirExists(t, filepath.Join(data, "Trash"))
+	assert.Equal(t, "canceled", writeStatus(t, ts, "/", id)[0].State)
+}
+
+func TestDeleteUndoLate(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "a.txt"), "a")
+	ts, _, clock := queuedTestServer(t, dir, 15*time.Second, nil)
+
+	id := postDelete(t, ts, "/", "a.txt")[0].ID
+	clock.Advance(15 * time.Second)
+	assert.Equal(t, []pendingStatus{{ID: id, Name: "a.txt", State: "committed"}}, undoWrite(t, ts, "/", id))
+	assert.NoFileExists(t, filepath.Join(dir, "a.txt"))
+}
+
+// What changed in the folder during the window is seen when the delete
+// is committed.
+func TestDeleteQueuedGone(t *testing.T) {
+	dir, data := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "a.txt"), "a")
+	ts, _, clock := queuedTestServer(t, dir, 15*time.Second, nil)
+
+	id := postDelete(t, ts, "/", "a.txt")[0].ID
+	require.NoError(t, os.Remove(filepath.Join(dir, "a.txt")))
+	clock.Advance(15 * time.Second)
+	assert.Equal(t, []pendingStatus{{ID: id, Name: "a.txt", State: "failed", Error: "not-found", Message: writeMessages["not-found"]}}, writeStatus(t, ts, "/", id))
+	assert.NoDirExists(t, filepath.Join(data, "Trash"))
+}
+
+func TestDeleteTwice(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "a.txt"), "a")
+	ts, _, clock := queuedTestServer(t, dir, 15*time.Second, nil)
+
+	first := postDelete(t, ts, "/", "a.txt")[0]
+	clock.Advance(4 * time.Second)
+	second := postDelete(t, ts, "/", "a.txt")[0]
+	assert.Equal(t, writeResult{Path: "a.txt", OK: true, ID: first.ID, Remaining: 11000}, second)
+}
+
+func TestDeleteUndoZero(t *testing.T) {
+	linuxTrash(t)
+	dir, data := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "a.txt"), "a")
+	ts, ws, _ := queuedTestServer(t, dir, 0, nil)
+
+	assert.Equal(t, ok("a.txt"), postDelete(t, ts, "/", "a.txt"))
+	assert.NoFileExists(t, filepath.Join(dir, "a.txt"))
+	assert.FileExists(t, filepath.Join(data, "Trash", "files", "a.txt"))
+	assert.Empty(t, ws.queue.Pending(ws, ""))
+}
+
+// What can be refused at once is, never queued.
+func TestDeleteRefusedNow(t *testing.T) {
+	root, _ := writeTestDir(t)
+	writeFile(t, filepath.Join(root, "a.txt"), "a")
+	clock := newFakeClock()
+	cfg := deleteOn
+	cfg.Delete.Undo = 15 * time.Second
+	ws := &writeSetup{cfg: cfg, mounts: map[string]string{"": "", "m": ""}, queue: newWriteQueue(clock)}
+	ts := writeTestServerSpec(t, root, ws, nil)
+
+	got := postDelete(t, ts, "/", "missing", "m", "../a.txt")
+	assert.Equal(t, []writeResult{failed("missing", "not-found"), failed("m", "read-only"), failed("../a.txt", "invalid")}, got)
+	assert.Empty(t, ws.queue.Pending(ws, ""))
+}
+
+func TestWriteDiagnosticsCommit(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "secret-name.txt"), "a")
+	log := filepath.Join(t.TempDir(), "diag.log")
+	_, closeDiag, err := startDiagnostics(log)
+	require.NoError(t, err)
+	closed := false
+	t.Cleanup(func() {
+		if !closed {
+			assert.NoError(t, closeDiag())
+		}
+	})
+	ts, _, clock := queuedTestServer(t, dir, 15*time.Second, nil)
+	postDelete(t, ts, "/", "secret-name.txt")
+	require.NoError(t, os.Remove(filepath.Join(dir, "secret-name.txt")))
+	clock.Advance(15 * time.Second)
+	closed = true
+	require.NoError(t, closeDiag())
+
+	b, err := os.ReadFile(log)
+	require.NoError(t, err)
+	text := string(b)
+	assert.Contains(t, text, "server write-commit ")
+	assert.Contains(t, text, "result=not-found")
+	assert.NotContains(t, text, "secret")
 }

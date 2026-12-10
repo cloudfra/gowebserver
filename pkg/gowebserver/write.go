@@ -37,6 +37,7 @@ import (
 // The operations of POST FOLDER/?write.
 const (
 	writeOpDelete  = "delete"
+	writeOpUndo    = "undo"
 	writeOpUnknown = "unknown" // the op label of a request refused before its op was known
 )
 
@@ -71,6 +72,8 @@ var writeMessages = map[string]string{
 type writeRequest struct {
 	Op    string   `json:"op"`
 	Paths []string `json:"paths"`
+	// IDs are the queued items an undo cancels.
+	IDs []string `json:"ids"`
 }
 
 type writeResult struct {
@@ -78,10 +81,28 @@ type writeResult struct {
 	OK      bool   `json:"ok"`
 	Error   string `json:"error,omitempty"`
 	Message string `json:"message,omitempty"`
+	// ID is a queued delete's, which undo and status take; Remaining
+	// is how long it can still be undone, in ms.
+	ID        string `json:"id,omitempty"`
+	Remaining int64  `json:"remaining,omitempty"`
 }
 
 type writeResponse struct {
 	Results []writeResult `json:"results"`
+}
+
+// pendingResponse is the answer to undo and to GET FOLDER/?write&ids=.
+type pendingResponse struct {
+	Results []pendingStatus `json:"results"`
+}
+
+// writeOutcome is what a request that wasn't refused did: its answer,
+// what became of it (write_operations_total's result) and how many items
+// it had.
+type writeOutcome struct {
+	answer any
+	result string
+	items  int
 }
 
 // writeMetrics are write_operations_total, write_items_total and
@@ -101,7 +122,7 @@ func newWriteMetrics(mc *monitoringContext) (*writeMetrics, error) {
 	wm := &writeMetrics{tracer: mc.getTraceProvider().Tracer("write")}
 	var err, errs error
 	if wm.operations, err = m.Int64Counter("write_operations_total",
-		metric.WithDescription("Write requests (POST FOLDER/?write), by op (delete, or unknown when refused before it was read) and result (ok, partial, failed, rejected).")); err != nil {
+		metric.WithDescription("Write requests (POST FOLDER/?write), by op (delete, undo, or unknown when refused before it was read) and result (ok, partial, failed, rejected).")); err != nil {
 		wm.operations, errs = noop.Int64Counter{}, errors.Join(errs, err)
 	}
 	if wm.items, err = m.Int64Counter("write_items_total",
@@ -149,26 +170,30 @@ func (h *writeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setRequestHandler(r, handlerWrite)
+	if r.Method == http.MethodGet {
+		h.serveStatus(w, r)
+		return
+	}
 	start := time.Now()
 	ctx, span := h.metrics.tracer.Start(r.Context(), "write")
 	defer span.End()
 	dir := strings.Trim(r.URL.Path, "/")
 
 	op := writeOpUnknown
-	var results []writeResult
-	refusal := h.check(ctx, w, r, dir, &op, &results)
+	var out writeOutcome
+	refusal := h.check(ctx, w, r, dir, &op, &out)
 	result := writeResultRejected
 	if refusal == nil {
-		result = operationResult(results)
+		result = out.result
 	}
-	span.SetAttributes(attribute.String("op", op), attribute.String("result", result), attribute.Int("items", len(results)))
+	span.SetAttributes(attribute.String("op", op), attribute.String("result", result), attribute.Int("items", out.items))
 	opAttr := attribute.String("op", op)
 	mctx := context.WithoutCancel(ctx)
 	h.metrics.operations.Add(mctx, 1, metric.WithAttributes(opAttr, attribute.String("result", result)))
 	h.metrics.duration.Record(mctx, time.Since(start).Seconds(), metric.WithAttributes(opAttr))
 
 	if diagEnabled() {
-		fields := map[string]any{"dir": anonDir(dir), "kind": op, "result": result, "ms": time.Since(start).Milliseconds(), "items": len(results)}
+		fields := map[string]any{"dir": anonDir(dir), "kind": op, "result": result, "ms": time.Since(start).Milliseconds(), "items": out.items}
 		if refusal != nil {
 			fields["why"] = refusal.code
 		}
@@ -183,15 +208,72 @@ func (h *writeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, refusal.status, doc)
 		return
 	}
-	writeJSON(w, http.StatusOK, writeResponse{Results: results})
+	writeJSON(w, http.StatusOK, out.answer)
+}
+
+// serveStatus answers GET FOLDER/?write&ids=ID,ID: the state of each
+// queued item, unknown for one this handler didn't queue. It changes
+// nothing, so it isn't counted as a write.
+func (h *writeHandler) serveStatus(w http.ResponseWriter, r *http.Request) {
+	if !sameOrigin(r, h.ws.cfg.AllowedOrigins) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin"})
+		return
+	}
+	q := r.URL.Query()
+	if !q.Has("ids") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid"})
+		return
+	}
+	var ids []string
+	for _, id := range strings.Split(q.Get("ids"), ",") {
+		if id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) > maxWritePaths {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid"})
+		return
+	}
+	results := make([]pendingStatus, len(ids))
+	for i, id := range ids {
+		results[i] = h.pending(id, h.ws.queue.Status)
+	}
+	writeJSON(w, http.StatusOK, pendingResponse{Results: results})
+}
+
+// pending is f(id) for an item this handler queued, else unknown: an id
+// of another handler's is no more known here than one never given.
+func (h *writeHandler) pending(id string, f func(string) pendingStatus) pendingStatus {
+	if h.ws.queue == nil || !h.ws.queue.InScope(h.ws, id) {
+		return pendingStatus{ID: id, State: pendingStateUnknown}
+	}
+	return f(id)
+}
+
+// undoResult is what became of an undo with these results: ok when
+// every item was canceled.
+func undoResult(results []pendingStatus) string {
+	done := 0
+	for _, r := range results {
+		if r.State == pendingStateCanceled {
+			done++
+		}
+	}
+	switch {
+	case done == len(results):
+		return writeResultOK
+	case done == 0:
+		return writeResultFailed
+	}
+	return writeResultPartial
 }
 
 // check refuses the request, or does it: the checks in order, then the
-// operation, whose results it puts in results. op is set once it's known.
+// operation, whose outcome it puts in out. op is set once it's known.
 // ctx is the request's write span's.
-func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http.Request, dir string, op *string, results *[]writeResult) *writeRefusal {
+func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http.Request, dir string, op *string, out *writeOutcome) *writeRefusal {
 	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
+		w.Header().Set("Allow", "GET, POST")
 		return &writeRefusal{status: http.StatusMethodNotAllowed, code: "method"}
 	}
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
@@ -214,6 +296,22 @@ func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http
 		if !h.ws.cfg.DeleteOn() {
 			return &writeRefusal{status: http.StatusForbidden, code: "disabled"}
 		}
+	case writeOpUndo:
+		*op = req.Op
+		if !h.ws.cfg.DeleteOn() {
+			return &writeRefusal{status: http.StatusForbidden, code: "disabled"}
+		}
+		if len(req.IDs) > maxWritePaths {
+			return &writeRefusal{status: http.StatusBadRequest, code: "invalid"}
+		}
+		// An undo touches no filesystem: its ids may be of any folder
+		// of this handler's.
+		results := make([]pendingStatus, len(req.IDs))
+		for i, id := range req.IDs {
+			results[i] = h.pending(id, h.ws.queue.Undo)
+		}
+		*out = writeOutcome{answer: pendingResponse{Results: results}, result: undoResult(results), items: len(results)}
+		return nil
 	default:
 		return &writeRefusal{status: http.StatusBadRequest, code: "invalid"}
 	}
@@ -225,7 +323,8 @@ func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http
 	if len(req.Paths) > maxWritePaths {
 		return &writeRefusal{status: http.StatusBadRequest, code: "invalid"}
 	}
-	*results = h.deleteItems(ctx, dir, req.Paths)
+	results := h.deleteItems(ctx, dir, req.Paths)
+	*out = writeOutcome{answer: writeResponse{Results: results}, result: operationResult(results), items: len(results)}
 	return nil
 }
 

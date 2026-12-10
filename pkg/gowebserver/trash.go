@@ -29,6 +29,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // op: "delete" moves each name to the trash through the filesystem's
@@ -42,11 +43,16 @@ import (
 var errNoRemove = fmt.Errorf("the filesystem can't remove: %w", errors.ErrUnsupported)
 
 // deleteItems trashes each of names, in the folder dir, and returns a
-// result for each, in order.
+// result for each, in order. With an undo window, each is checked now
+// and queued, to be trashed when the window ends (commitDelete).
 func (h *writeHandler) deleteItems(ctx context.Context, dir string, names []string) []writeResult {
 	results := make([]writeResult, len(names))
 	for i, name := range names {
-		results[i] = h.deleteItem(ctx, dir, name)
+		if h.ws.cfg.Delete.Undo > 0 {
+			results[i] = h.queueItem(ctx, dir, name)
+		} else {
+			results[i] = h.deleteItem(ctx, dir, name)
+		}
 	}
 	return results
 }
@@ -55,6 +61,62 @@ func (h *writeHandler) deleteItem(ctx context.Context, dir, name string) writeRe
 	_, span := h.metrics.tracer.Start(ctx, "write.item")
 	defer span.End()
 	code, err := h.trash(dir, name)
+	return h.itemDone(ctx, span, "write-item", dir, name, code, err)
+}
+
+// queueItem checks the item name of the folder dir and queues it for the
+// undo window. What's refused now is answered now, never queued.
+func (h *writeHandler) queueItem(ctx context.Context, dir, name string) writeResult {
+	// The commit's span is linked to the request's.
+	link := trace.LinkFromContext(ctx)
+	_, span := h.metrics.tracer.Start(ctx, "write.item")
+	defer span.End()
+	if _, code, err := h.checkItem(dir, name); code != "" {
+		return h.itemDone(ctx, span, "write-item", dir, name, code, err)
+	}
+	st := h.ws.queue.Enqueue(h.ws, dir, name, h.ws.cfg.Delete.Undo, func() writeResult {
+		return h.commitDelete(link, dir, name)
+	})
+	span.SetAttributes(attribute.String("op", writeOpDelete), attribute.String("state", st.State))
+	switch st.State {
+	case pendingStateFailed:
+		// Queued while the server stops: committed at once, and failed.
+		return writeResult{Path: name, Error: st.Error, Message: st.Message}
+	case pendingStatePending:
+		return writeResult{Path: name, OK: true, ID: st.ID, Remaining: st.Remaining}
+	}
+	return writeResult{Path: name, OK: true, ID: st.ID}
+}
+
+// commitDelete trashes a queued item once its window is over: the folder
+// and the item are checked again, as they may have changed since. It
+// has no request: its span is a new root, linked to the request's.
+func (h *writeHandler) commitDelete(link trace.Link, dir, name string) (result writeResult) {
+	ctx, span := h.metrics.tracer.Start(context.Background(), "write.commit",
+		trace.WithNewRoot(), trace.WithLinks(link))
+	defer span.End()
+	defer func() {
+		// A commit runs on a timer: what it can't do is its result, never
+		// the server's end.
+		if v := recover(); v != nil {
+			slog.Error("A queued delete failed", "file", anonPath(path.Join(dir, name)), "panic", fmt.Sprint(v))
+			result = h.itemDone(ctx, span, "write-commit", dir, name, "io", nil)
+		}
+	}()
+	var code string
+	var err error
+	if folderReason(h.fsys, h.ws, dir) != "" {
+		code = "read-only"
+	} else {
+		code, err = h.trash(dir, name)
+	}
+	return h.itemDone(ctx, span, "write-commit", dir, name, code, err)
+}
+
+// itemDone records what became of an item (code "" when done) on span,
+// write_items_total and, when it failed or was committed, the
+// diagnostics event, and returns its result.
+func (h *writeHandler) itemDone(ctx context.Context, span trace.Span, event, dir, name, code string, err error) writeResult {
 	result := writeResult{Path: name, OK: code == ""}
 	label := writeResultOK
 	if code != "" {
@@ -62,11 +124,11 @@ func (h *writeHandler) deleteItem(ctx context.Context, dir, name string) writeRe
 		result.Error = code
 		result.Message = writeMessages[code]
 		span.SetStatus(codes.Error, code)
-		if diagEnabled() {
-			diagEvent("server", "write-item", map[string]any{
-				"file": anonPath(path.Join(dir, name)), "kind": writeOpDelete, "result": code, "err": errCategory(err),
-			})
-		}
+	}
+	if diagEnabled() && (code != "" || event == "write-commit") {
+		diagEvent("server", event, map[string]any{
+			"file": anonPath(path.Join(dir, name)), "kind": writeOpDelete, "result": label, "err": errCategory(err),
+		})
 	}
 	span.SetAttributes(attribute.String("op", writeOpDelete), attribute.String("result", label))
 	h.metrics.items.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("op", writeOpDelete), attribute.String("result", label)))
@@ -83,24 +145,11 @@ func validName(name string) bool {
 // video its sidecars. It returns "" when done, else the error code and
 // the error when there was one.
 func (h *writeHandler) trash(dir, name string) (string, error) {
-	if !validName(name) {
-		return "invalid", nil
+	info, code, err := h.checkItem(dir, name)
+	if code != "" {
+		return code, err
 	}
 	p := path.Join(dir, name)
-	// A mount point, or an archive's folder, belongs to another
-	// filesystem: removing it would remove that filesystem's root, or ask
-	// an archive to remove.
-	if isMountPoint(h.ws, p) || isArchiveDir(h.fsys, p) {
-		return "read-only", nil
-	}
-	// RemoveAll of something that isn't there succeeds, so it's looked
-	// for first. A symlink is itself, not what it points to: trashing it
-	// moves the link alone, even one that leads out of the folder, which
-	// ufs can't Stat through.
-	info, err := fs.Lstat(h.fsys, p)
-	if err != nil {
-		return errCode(err), err
-	}
 	if info.IsDir() {
 		rfs, ok := h.fsys.(types.RemoveAllFS)
 		if !ok {
@@ -132,6 +181,31 @@ func (h *writeHandler) trash(dir, name string) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// checkItem is what can be told of the item name of the folder dir
+// before it's trashed: its info, else the error code and the error when
+// there was one.
+func (h *writeHandler) checkItem(dir, name string) (fs.FileInfo, string, error) {
+	if !validName(name) {
+		return nil, "invalid", nil
+	}
+	p := path.Join(dir, name)
+	// A mount point, or an archive's folder, belongs to another
+	// filesystem: removing it would remove that filesystem's root, or ask
+	// an archive to remove.
+	if isMountPoint(h.ws, p) || isArchiveDir(h.fsys, p) {
+		return nil, "read-only", nil
+	}
+	// RemoveAll of something that isn't there succeeds, so it's looked
+	// for first. A symlink is itself, not what it points to: trashing it
+	// moves the link alone, even one that leads out of the folder, which
+	// ufs can't Stat through.
+	info, err := fs.Lstat(h.fsys, p)
+	if err != nil {
+		return nil, errCode(err), err
+	}
+	return info, "", nil
 }
 
 // sidecarFailed logs a sidecar that couldn't be trashed. Its video was,
