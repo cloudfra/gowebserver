@@ -89,6 +89,12 @@ tests:
         values: 0+0x30
       - series: http_server_time_to_first_byte_seconds_bucket{job="gowebserver", instance="a:8080", handler="mediainfo", le="+Inf"}
         values: 0+10x30
+      # The select mode's details per item read many files' headers (and
+      # ffmpeg, for a video without them) in one request.
+      - series: http_server_time_to_first_byte_seconds_bucket{job="gowebserver", instance="a:8080", handler="details", le="2.5"}
+        values: 0+0x30
+      - series: http_server_time_to_first_byte_seconds_bucket{job="gowebserver", instance="a:8080", handler="details", le="+Inf"}
+        values: 0+10x30
       # Files start at once.
       - series: http_server_time_to_first_byte_seconds_bucket{job="gowebserver", instance="a:8080", handler="file", le="0.001"}
         values: 0+10x30

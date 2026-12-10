@@ -15,18 +15,22 @@
 package gowebserver
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	gowstesting "github.com/cloudfra/gowebserver/internal/gowebserver/testing"
+	"github.com/cloudfra/gowebserver/pkg/ffmpeg"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -167,37 +171,55 @@ func TestDetailsChecks(t *testing.T) {
 
 func TestDetailsOff(t *testing.T) {
 	dir, _ := writeTestDir(t)
-	for name, cfg := range map[string]Write{
-		"writes off":     {},
-		"no operation":   {Enabled: true},
-		"delete not set": {Enabled: true, Delete: WriteDelete{}},
-	} {
-		ts := writeTestServer(t, dir, cfg, nil)
-		a := postWrite(t, http.MethodPost, ts.URL+"/?details", "application/json", `{"names":[]}`, nil)
-		assert.NotEqual(t, "application/json", a.contentType, name)
-		assert.NotContains(t, a.body, `"results"`, name)
-	}
+	// Writes off: no handler, so the listing answers the POST as it
+	// answers any other request for the folder.
+	ts := writeTestServer(t, dir, Write{}, nil)
+	a := postWrite(t, http.MethodPost, ts.URL+"/?details", "application/json", `{"names":[]}`, nil)
+	b := postWrite(t, http.MethodPost, ts.URL+"/", "application/json", `{"names":[]}`, nil)
+	assert.Equal(t, http.StatusOK, a.status)
+	assert.Contains(t, a.contentType, "text/html")
+	assert.Equal(t, b.status, a.status)
+	assert.Equal(t, b.body, a.body)
+	assert.NotContains(t, a.body, `"results"`)
 }
 
 func TestDetailsReadOnly(t *testing.T) {
-	ts, dir := detailsServer(t)
+	dir, _ := writeTestDir(t)
 	makeZip(t, filepath.Join(dir, "archive.zip"), map[string]string{"sub/f.txt": "fff", "top.txt": "t"})
+	ts := writeTestServer(t, dir, deleteOn, nil)
+	// The folder is open, as the page that asks is.
+	resp, err := http.Get(ts.URL + "/archive.zip.d/")
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
 	status, res := postDetails(t, ts, "/archive.zip.d/", "top.txt", "missing")
 	require.Equal(t, http.StatusOK, status)
 	require.Len(t, res, 2)
+	require.NotNil(t, res[0].Size)
 	assert.Equal(t, int64(1), *res[0].Size)
 	assert.Equal(t, "not-found", res[1].Error)
 }
 
-func TestDetailsCached(t *testing.T) {
-	data := gowstesting.MustMediaFile(t, "eiffel-tower.jpg")
-	fsys := fstest.MapFS{"p.jpg": {Data: data, ModTime: time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)}}
+// detailsFixture serves files (name to content) through the handlers as
+// the server mounts them, with probe standing in for ffmpeg.
+func detailsFixture(t *testing.T, files map[string][]byte, probe func(context.Context, string, fs.FileInfo) (*ffmpeg.Info, error)) (*httptest.Server, *mediaInfoHandler) {
+	t.Helper()
+	fsys := fstest.MapFS{}
+	for n, d := range files {
+		fsys[n] = &fstest.MapFile{Data: d, ModTime: time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)}
+	}
 	vm := newVideoMetaHandler(http.NotFoundHandler(), fsys, "mem", nil, nil)
 	mi := newMediaInfoHandler(http.NotFoundHandler(), fsys, vm)
+	if probe != nil {
+		mi.probe = probe
+	}
 	h := newDetailsHandler(http.NotFoundHandler(), fsys, &writeSetup{cfg: deleteOn, mounts: map[string]string{"": ""}}, mi)
 	ts := httptest.NewServer(h)
-	defer ts.Close()
+	t.Cleanup(ts.Close)
+	return ts, mi
+}
 
+func TestDetailsCached(t *testing.T) {
+	ts, mi := detailsFixture(t, map[string][]byte{"p.jpg": gowstesting.MustMediaFile(t, "eiffel-tower.jpg")}, nil)
 	_, first := postDetails(t, ts, "/", "p.jpg")
 	assert.EqualValues(t, 1, mi.builds.Load())
 	_, second := postDetails(t, ts, "/", "p.jpg", "p.jpg")
@@ -205,5 +227,91 @@ func TestDetailsCached(t *testing.T) {
 	require.Len(t, second, 2)
 	assert.Equal(t, first[0], second[0])
 	assert.Equal(t, 1200, second[0].W)
-	assert.True(t, strings.HasSuffix(second[0].Taken, "+02:00"))
+	assert.Equal(t, "2024-05-01T18:45:10+02:00", second[0].Taken)
+	mi.mu.Lock()
+	assert.Empty(t, mi.docs, "?info's documents are not touched")
+	mi.mu.Unlock()
+}
+
+// A video whose headers give its length and frame size is never probed.
+func TestDetailsNoProbeWhenHeadersSuffice(t *testing.T) {
+	var probes atomic.Int32
+	ts, _ := detailsFixture(t, map[string][]byte{"v.mp4": gowstesting.MustMediaFile(t, "night-walk.mp4")},
+		func(context.Context, string, fs.FileInfo) (*ffmpeg.Info, error) {
+			probes.Add(1)
+			return nil, nil
+		})
+	_, res := postDetails(t, ts, "/", "v.mp4")
+	assert.Equal(t, 640, res[0].W)
+	assert.Zero(t, probes.Load())
+}
+
+// One that lacks them is probed once, however many times it is asked.
+func TestDetailsProbeWhenHeadersLack(t *testing.T) {
+	var probes atomic.Int32
+	bare := []byte("\x00\x00\x00\x10ftypisom\x00\x00\x00\x00isom")
+	ts, _ := detailsFixture(t, map[string][]byte{"v.mp4": bare},
+		func(context.Context, string, fs.FileInfo) (*ffmpeg.Info, error) {
+			probes.Add(1)
+			return &ffmpeg.Info{Width: 1920, Height: 1080, Duration: 10 * time.Second}, nil
+		})
+	for range 2 {
+		_, res := postDetails(t, ts, "/", "v.mp4")
+		assert.Equal(t, 1920, res[0].W)
+		assert.Equal(t, 1080, res[0].H)
+		assert.InDelta(t, 10, res[0].Duration, 0.001)
+		assert.EqualValues(t, int64(len(bare))*8/10, res[0].Bitrate)
+	}
+	assert.EqualValues(t, 1, probes.Load())
+}
+
+// Names are read four at a time, and the answer keeps their order.
+func TestDetailsConcurrency(t *testing.T) {
+	var running, peak atomic.Int32
+	files := map[string][]byte{}
+	names := make([]string, 0, 8)
+	for i := range 8 {
+		n := fmt.Sprintf("v%d.mp4", i)
+		files[n] = []byte("\x00\x00\x00\x10ftypisom\x00\x00\x00\x00isom" + strings.Repeat("x", i))
+		names = append(names, n)
+	}
+	ts, _ := detailsFixture(t, files, func(context.Context, string, fs.FileInfo) (*ffmpeg.Info, error) {
+		cur := running.Add(1)
+		peak.Store(max(peak.Load(), cur)) // racy between probes, but they overlap for 50 ms
+		time.Sleep(50 * time.Millisecond)
+		running.Add(-1)
+		return &ffmpeg.Info{Width: 640, Height: 360, Duration: time.Second}, nil
+	})
+	_, res := postDetails(t, ts, "/", names...)
+	require.Len(t, res, 8)
+	for i, r := range res {
+		assert.Equal(t, names[i], r.Name)
+		assert.EqualValues(t, 20+i, *r.Size)
+	}
+	assert.EqualValues(t, 4, peak.Load())
+}
+
+// A time with a known offset keeps it; a camera's wall clock has none and
+// is sent without.
+func TestDetailsTaken(t *testing.T) {
+	wall := testJPEG(t, 64, 48, buildTIFF(nil, []tiffField{tASCII(0x9003, "2024:05:01 18:45:10")}, nil), "", nil)
+	ts, _ := detailsFixture(t, map[string][]byte{
+		"wall.jpg":   wall,
+		"offset.jpg": testJPEG(t, 64, 48, photoExif(), "", nil),
+	}, nil)
+	_, res := postDetails(t, ts, "/", "wall.jpg", "offset.jpg")
+	assert.Equal(t, "2024-05-01T18:45:10", res[0].Taken)
+	assert.Equal(t, "2024-05-01T18:45:10+02:00", res[1].Taken)
+}
+
+// A song's bit rate is the one its headers give, not the file's size over
+// its length (which counts the tags).
+func TestDetailsSongBitrate(t *testing.T) {
+	data := testMP3()
+	ts, _ := detailsFixture(t, map[string][]byte{"s.mp3": data}, nil)
+	_, res := postDetails(t, ts, "/", "s.mp3")
+	require.Len(t, res, 1)
+	assert.EqualValues(t, 128000, res[0].Bitrate)
+	assert.Greater(t, res[0].Duration, 0.0)
+	assert.NotEqual(t, int64(float64(len(data))*8/res[0].Duration), res[0].Bitrate)
 }

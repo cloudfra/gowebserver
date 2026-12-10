@@ -34,6 +34,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/cloudfra/gowebserver/pkg/ffmpeg"
 )
 
 // A photo's, video's or song's details, for the slideshow's info panel:
@@ -210,6 +212,9 @@ type mediaCollector struct {
 	rawFull bool
 	// xmpPath is the box the XMP came from, when a box did.
 	xmpPath string
+	// audioBps is an audio file's bit rate in bits per second, when its
+	// headers give it (for FOLDER/?details); 0 when they don't.
+	audioBps int
 }
 
 func newMediaCollector(doc *mediaInfo) *mediaCollector {
@@ -342,12 +347,17 @@ type mediaInfoHandler struct {
 
 	mu   sync.Mutex
 	docs map[string][]byte
-	// builds counts the files build has read, for tests.
+	// facts are the details FOLDER/?details gives, by file and version:
+	// kept apart from docs, which hold whole documents.
+	facts map[string]detailsFacts
+	// builds counts the files read, for tests.
 	builds atomic.Int64
+	// probe is vm.probe; tests count its calls.
+	probe func(ctx context.Context, name string, info fs.FileInfo) (*ffmpeg.Info, error)
 }
 
 func newMediaInfoHandler(base http.Handler, fsys fs.FS, vm *videoMetaHandler) *mediaInfoHandler {
-	return &mediaInfoHandler{base: base, fsys: fsys, source: vm.source, vm: vm, docs: map[string][]byte{}}
+	return &mediaInfoHandler{base: base, fsys: fsys, source: vm.source, vm: vm, docs: map[string][]byte{}, facts: map[string]detailsFacts{}, probe: vm.probe}
 }
 
 func (h *mediaInfoHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -451,7 +461,7 @@ func (h *mediaInfoHandler) build(ctx context.Context, name, kind string, info fs
 	c.applyEmbedded()
 	c.applyTimed()
 	if kind == "video" || (kind == "audio" && doc.Duration == 0) {
-		if probe, err := h.vm.probe(ctx, name, info); probe != nil {
+		if probe, err := h.probe(ctx, name, info); probe != nil {
 			c.applyProbe(probe)
 		} else if err != nil && perr == nil {
 			perr = err
