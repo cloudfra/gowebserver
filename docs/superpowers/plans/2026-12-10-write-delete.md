@@ -41,12 +41,12 @@ operation (Trash), Server pieces (Metrics, Tracing, Diagnostics).
   opened as `file:///DIR?ufs.localfs.trash=true`. Never `os.Remove`,
   `os.RemoveAll`, or `Remove` on a filesystem without trash mode. No
   trash code or fallback in gowebserver.
-- `.gowebserver`, `.Trash`, `.Trashes`, `.Trash-*` (any depth) are
-  hidden from listings, never served (404), and never writable.
+- The server hides nothing: folders ufs's trash makes inside a served
+  tree are listed like any other.
 - Error codes: `not-found`, `exists`, `permission`, `locked`,
   `no-trash`, `no-metadata`, `read-only`, `invalid`, `io`. Messages
   never carry absolute disk paths.
-- Read-only reasons: `archive`, `git`, `proxy`, `server`.
+- Read-only reasons: `archive`, `git`, `proxy`.
 - Handlers sit behind `http.StripPrefix`; build nothing from
   `r.URL.Path` except names relative to the folder.
 - File browser stays fast for tens of thousands of entries: lists stay
@@ -77,18 +77,18 @@ operation (Trash), Server pieces (Metrics, Tracing, Diagnostics).
 
 1. **A folder with a name that needs escaping** (spaces, `#`, `%`,
    `?`, non-ASCII, `'`): the menu, the request and the patch must use
-   the decoded name, and the row must go. Tested in Task 6 and Task 7.
+   the decoded name, and the row must go. Tested in Task 5 and Task 6.
 2. **The filter is active when an item is trashed:** the item leaves
-   and counts update without the filter resetting. Tested in Task 6.
+   and counts update without the filter resetting. Tested in Task 5.
 3. **Deleting a video with sidecars:** the subtitle/chapter files go
    too, and a failure on one sidecar doesn't report the video as failed
-   but is logged. Tested in Task 4.
-4. **A path through an archive** (`x.zip.d/…`) or a hidden trash folder
-   is refused before `Remove` is called, so the archive's own filesystem
-   never gets a `Remove`. Tested in Task 3 and Task 4.
+   but is logged. Tested in Task 3.
+4. **A path through an archive** (`x.zip.d/…`) is refused before
+   `Remove` is called, so the archive's own filesystem never gets a
+   `Remove`. Tested in Task 3.
 5. **Double-submit:** clicking Trash twice or pressing Enter twice
    sends one request; a second Remove on a gone item would report
-   `not-found` and confuse the toast. Tested in Task 7.
+   `not-found` and confuse the toast. Tested in Task 6.
 
 ---
 
@@ -213,52 +213,7 @@ operation (Trash), Server pieces (Metrics, Tracing, Diagnostics).
 - [ ] **Step 6: Commit** "Open local mounts in ufs trash mode when
   delete is on".
 
-### Task 3: Hide trash and server folders
-
-**Files:**
-
-- Create: `pkg/gowebserver/hidden.go`, `pkg/gowebserver/hidden_test.go`
-- Modify: `pkg/gowebserver/customindex.go` (listing loop, `listed`)
-- Modify: `pkg/gowebserver/subfolders.go`, `pkg/gowebserver/folderpreview.go`
-  (skip hidden names wherever they read a directory)
-
-**Interfaces:**
-
-- Produces:
-
-  ```go
-  // isHiddenName reports a folder name the server keeps out of sight:
-  // .gowebserver, .Trash, .Trashes, .Trash-<anything>.
-  func isHiddenName(name string) bool
-  // hasHiddenComponent reports whether any slash-separated element of
-  // p is hidden.
-  func hasHiddenComponent(p string) bool
-  // hideHandler answers 404 for any request whose path has a hidden
-  // component, else passes to next. Outermost in newHandlerFromFS.
-  func hideHandler(next http.Handler) http.Handler
-  ```
-
-  Always on (writes or not): ufs's trash mode can create `.Trash-$uid`
-  inside a served tree.
-
-- [ ] **Step 1: Write failing tests**: `TestIsHiddenName` (true:
-  `.gowebserver`, `.Trash`, `.Trashes`, `.Trash-0`, `.Trash-1000`;
-  false: `Trash`, `.trash` on Linux semantics is still false — names
-  are case-sensitive, `.Trashy`, `x.Trash-1`); `TestHiddenNotListed`
-  (a temp dir with `.Trash-0/`, `.gowebserver/`, `a.jpg`; the listing
-  page's `GOWS.files`/`media` mention only `a.jpg`);
-  `TestHiddenNotServed` (GET `/.Trash-0/files/a.jpg`,
-  `/sub/.gowebserver/x`, `/.Trash-0/?folders` → 404);
-  `TestHiddenNotInFolders` (`/?folders` and `/?preview` skip them).
-- [ ] **Step 2: Run** `make test` → FAIL.
-- [ ] **Step 3: Implement.** `isHiddenName`: `name == ".gowebserver"
-  || name == ".Trash" || name == ".Trashes" ||
-  strings.HasPrefix(name, ".Trash-")`.
-- [ ] **Step 4: Run** `make test` → PASS; golden unchanged.
-- [ ] **Step 5: Commit** "Hide trash and server folders from listings
-  and requests".
-
-### Task 4: `POST FOLDER/?write` with `op: "delete"`
+### Task 3: `POST FOLDER/?write` with `op: "delete"`
 
 **Files:**
 
@@ -278,7 +233,7 @@ operation (Trash), Server pieces (Metrics, Tracing, Diagnostics).
 
 **Interfaces:**
 
-- Consumes: `writeSetup` (Task 2), `hasHiddenComponent` (Task 3),
+- Consumes: `writeSetup` (Task 2),
   `findSidecars(fsys fs.FS, name string) ([]videoSidecar, error)`
   (videometa.go), `DirEntry.ListJS`.
 - Produces:
@@ -303,8 +258,8 @@ operation (Trash), Server pieces (Metrics, Tracing, Diagnostics).
   // relative to the handler's fsys, "" for its root): the mount's
   // reason from ws.mounts (first path element, or "" for the root
   // mount), else "archive" when any prefix of dir is a mounted archive
-  // folder (types.MountedArchiveDirFS.IsMountedArchiveDir), else
-  // "server" when hasHiddenComponent(dir), else "".
+  // folder (types.MountedArchiveDirFS.IsMountedArchiveDir), else "".
+
   func (h *writeHandler) folderReason(dir string) string
   // errCode maps an error from Remove to a code: fs.ErrNotExist →
   // not-found, errors.ErrUnsupported → no-trash, fs.ErrPermission →
@@ -329,10 +284,11 @@ operation (Trash), Server pieces (Metrics, Tracing, Diagnostics).
   allowed.
 
   Delete per path: reject (`invalid`) empty, `.`, `..`, containing
-  `/`, `\`, or NUL, or a hidden name; `fs.Stat` first (missing →
+  `/`, `\`, or NUL; `fs.Stat` first (missing →
   `not-found`, because ufs `RemoveAll`-style "gone is fine" must not
   hide it); a name that is a mounted archive folder (`x.zip.d`) →
-  `read-only`; then `Remove(dir/name)` via `types.RemoveFS`; for a
+  `read-only`; then `Remove(dir/name)` for a file or
+  `RemoveAll(dir/name)` for a folder, via the mount's `types.WriteFS`; for a
   video (`isVideo`), then each of `findSidecars` (failures logged with
   `anon`, not reported). Answer 200 with one result per path, in
   order.
@@ -372,9 +328,8 @@ operation (Trash), Server pieces (Metrics, Tracing, Diagnostics).
   - `TestDeleteFileAndFolder`: paths `["a.txt", "d"]` → both `ok`,
     gone, in `$XDG_DATA_HOME/Trash/files`.
   - `TestDeleteEscapingName`: a file `a #1 %20 ü.txt` → `ok`.
-  - `TestDeleteBadPaths`: `""`, `".."`, `"x/y"`, `"x\\y"`, `"a\x00"`,
-    `".Trash-0"` → each `invalid`, others in the same request still
-    done.
+  - `TestDeleteBadPaths`: `""`, `".."`, `"x/y"`, `"x\\y"`, `"a\x00"`
+    → each `invalid`, others in the same request still done.
   - `TestDeleteMissing` → `not-found`.
   - `TestDeleteVideoTakesSidecars`: `v.mp4`, `v.en.vtt`,
     `v.chapters.vtt`, `w.vtt` → paths `["v.mp4"]` → `v.mp4` and both
@@ -397,7 +352,7 @@ operation (Trash), Server pieces (Metrics, Tracing, Diagnostics).
 - [ ] **Step 6: Commit** "?write: delete through ufs's trash, with
   request checks and metrics".
 
-### Task 5: Tell the page, and include the write scripts
+### Task 4: Tell the page, and include the write scripts
 
 **Files:**
 
@@ -417,7 +372,7 @@ operation (Trash), Server pieces (Metrics, Tracing, Diagnostics).
 
   ```js
   { ops: { delete: true },
-    readOnly: false | "archive" | "git" | "proxy" | "server" }
+    readOnly: false | "archive" | "git" | "proxy" }
   ```
 
   Template: after `media: [...]`,
@@ -448,7 +403,7 @@ operation (Trash), Server pieces (Metrics, Tracing, Diagnostics).
   pkg/gowebserver/testdata/test-modernindex.html`).
 - [ ] **Step 5: Commit** "Tell the file browser what it may write".
 
-### Task 6: `write.js` — request, patch, toast, the trash animation
+### Task 5: `write.js` — request, patch, toast, the trash animation
 
 **Files:**
 
@@ -504,7 +459,7 @@ operation (Trash), Server pieces (Metrics, Tracing, Diagnostics).
   "Moved N items to the trash"; failures → "Couldn't move NAME: MESSAGE"
   or "N items couldn't be moved"; read-only →
   "Read-only: this folder is inside an archive" / "… a git
-  repository" / "… a proxied site" / "… the server's own folder";
+  repository" / "… a proxied site";
   `disabled` → "Deleting is turned off on this server"; network
   failure → "Couldn't reach the server".
 
@@ -536,7 +491,7 @@ operation (Trash), Server pieces (Metrics, Tracing, Diagnostics).
 - [ ] **Step 5: Commit** "File browser: trash an item with a playful
   exit".
 
-### Task 7: `select.js` — gestures, the menu, the confirmation sheet
+### Task 6: `select.js` — gestures, the menu, the confirmation sheet
 
 **Files:**
 
@@ -546,7 +501,7 @@ operation (Trash), Server pieces (Metrics, Tracing, Diagnostics).
 
 **Interfaces:**
 
-- Consumes: `CFG.write`, `trashItems`, `shake`, `toast` (Task 6);
+- Consumes: `CFG.write`, `trashItems`, `shake`, `toast` (Task 5);
   `row._file` (list.js), `tile._item` (grid.js); `gowsHoverPanel`'s
   open panels must close when the menu opens.
 - Produces:
@@ -608,7 +563,7 @@ operation (Trash), Server pieces (Metrics, Tracing, Diagnostics).
 - [ ] **Step 5: Commit** "File browser: right-click, swipe or the menu
   key to move an item to the trash".
 
-### Task 8: In a real browser, docs, and the PR
+### Task 7: In a real browser, docs, and the PR
 
 **Files:**
 
@@ -616,7 +571,7 @@ operation (Trash), Server pieces (Metrics, Tracing, Diagnostics).
 - Modify: `pkg/gowebserver/template/browser.js` (`serve(opts)` passes
   `opts.env` to `spawn`, merged over `process.env`)
 - Modify: `CLAUDE.md` (Core Components: `write.go`, `trash.go`,
-  `write_mounts.go`, `hidden.go`; Page templates: `write.js`,
+  `write_mounts.go`; Page templates: `write.js`,
   `select.js` included only when writes are on)
 
 - [ ] **Step 1: Write the browser test** (server with `args:

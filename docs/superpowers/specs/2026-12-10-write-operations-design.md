@@ -237,10 +237,6 @@ from), so ufs decides most of it. A request path is writable when:
 2. ufs validates the path (`fs.ValidPath`: no `..`, no absolute paths).
    A symlink that leads out of the mount is refused: this is a
    requirement on ufs's local filesystem, and the tests check it.
-3. It isn't a trash or the server's own space: a directory named
-   `.gowebserver`, `.Trash`, `.Trashes` or `.Trash-*` at **any depth**
-   of a mount is hidden from listings, never served, and neither it nor
-   anything in it is writable.
 
 The listing tells the page whether the folder is writable (below), so
 the UI knows before anyone acts.
@@ -258,7 +254,7 @@ needs the first):
 
 - The operation's switch is on, or **403** `{"error": "disabled"}`.
 - The folder is writable, or **403** `{"error": "read-only", "reason":
-  "archive" | "git" | "proxy" | "server"}`.
+  "archive" | "git" | "proxy"}`.
 - Same origin, decided so that a proxy rewriting `Host` doesn't break
   it:
   1. `Sec-Fetch-Site` present (every current browser sends it): it must
@@ -353,9 +349,9 @@ mode on.
 - When `write.delete.enabled` is on, `httpserver.go` opens each local
   mount as `file:///DIR?ufs.localfs.trash=true`. With delete off,
   mounts open as today.
-- `op: "delete"` calls the mount's ufs `Remove` on each path, files and
-  folders alike (in trash mode a folder goes whole), then on the
-  video's sidecars, each reported.
+- `op: "delete"` calls the mount's ufs `Remove` on each file and
+  `RemoveAll` on each folder (in trash mode either goes to the trash
+  whole), then `Remove` on the video's sidecars, each reported.
 - Where the trash goes is ufs's business: the freedesktop trash on
   Linux, `~/.Trash` or the volume's `.Trashes` on macOS, the Recycle Bin
   on a fixed drive on Windows.
@@ -363,9 +359,9 @@ mode on.
   `Remove` fails, the item fails and stays: `no-trash` when the error
   wraps `errors.ErrUnsupported` (no trash on that OS or volume),
   `not-found`, `permission` and `io` otherwise, by `errors.Is`.
-- Trash folders ufs makes inside a served tree (`.Trash-$uid`,
-  `.Trashes`) are hidden and unwritable by rule 3 of
-  [Which paths are writable](#which-paths-are-writable).
+- The server hides nothing: trash folders ufs makes inside a served
+  tree (`.Trash-$uid`, `.Trashes`) are listed like any other folder
+  (review decision).
 - Needs a ufs release that includes #813 (anything after v0.18.1).
 
 ## Rename
@@ -750,8 +746,6 @@ every one.
 - A new folder's proposed name is editable before confirming.
 - Uploads wait in `TOP/.gowebserver/staging/` (on the target's device)
   with server-side timers; pending ones commit after a restart.
-- `.gowebserver`, `.Trash`, `.Trashes`, `.Trash-*` are hidden, unserved
-  and unwritable at any depth.
 - Windows uses the Recycle Bin only on fixed drives.
 - `?details` exists only while writes are on.
 - Same origin by `Sec-Fetch-Site` first, then `Origin` against `Host` or
