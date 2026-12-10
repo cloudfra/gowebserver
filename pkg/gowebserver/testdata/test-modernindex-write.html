@@ -16734,6 +16734,93 @@
       }
 
       
+      
+      
+      
+      
+      
+      
+      function detailsLine(entry, facts) {
+        facts = facts || {};
+        if (facts.error) return '';
+        var out = [];
+        var frame = facts.w && facts.h;
+        var length = facts.duration ? fmtLength(facts.duration) : '';
+        var rate = facts.bitrate ? fmtBitrate(facts.bitrate) : '';
+        if (entry && entry.video) {
+          if (frame) out.push(fmtFrame(facts.w, facts.h));
+          if (rate) out.push(rate);
+          if (length) out.push(length);
+        } else if (entry && entry.video === false) {
+          if (frame) out.push(facts.w + '×' + facts.h);
+        } else if (!frame) {
+          if (length) out.push(length);
+          if (rate) out.push(rate);
+        }
+        var size = facts.size != null ? facts.size : entry && entry.size;
+        if (size != null) out.push(fmtSize(size));
+        return out.join(' · ');
+      }
+
+      
+      var DETAILS_BATCH = 200, DETAILS_INFLIGHT = 2;
+      
+      var detailsKept = new Map(), detailsQueue = [], detailsQueued = new Set(), detailsOut = new Set();
+      var detailsFlying = 0;
+
+      function detailsCached(name) {
+        return detailsKept.get(name);
+      }
+
+      
+      function detailsWanted(names) {
+        for (var i = 0; i < names.length; i++) {
+          var n = names[i];
+          if (detailsKept.has(n) || detailsQueued.has(n) || detailsOut.has(n)) continue;
+          detailsQueued.add(n);
+          detailsQueue.push(n);
+        }
+        detailsPump();
+      }
+
+      function detailsPump() {
+        while (detailsFlying < DETAILS_INFLIGHT && detailsQueue.length && typeof fetch === 'function') {
+          var batch = detailsQueue.splice(0, DETAILS_BATCH);
+          batch.forEach(function (n) { detailsQueued.delete(n); detailsOut.add(n); });
+          detailsSend(batch);
+        }
+      }
+
+      function detailsSend(batch) {
+        detailsFlying++;
+        var done = function () {
+          detailsFlying--;
+          batch.forEach(function (n) { detailsOut.delete(n); });
+        };
+        fetch('./?details', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ names: batch })
+        }).then(function (res) {
+          if (!res.ok) throw new Error('status ' + res.status);
+          return res.json();
+        }).then(function (body) {
+          var got = [];
+          ((body && body.results) || []).forEach(function (r) {
+            if (!r || batch.indexOf(r.name) < 0 || detailsKept.has(r.name)) return;
+            detailsKept.set(r.name, r.error ? { error: r.error } : r);
+            got.push(r.name);
+          });
+          done();
+          if (got.length) document.dispatchEvent(new CustomEvent('gows-details', { detail: { names: got } }));
+        }).catch(function () {
+          
+          done();
+        }).then(detailsPump);
+      }
+
+      
       (function () {
         var input = $('filter'), timer = 0;
         input.addEventListener('input', function () {
