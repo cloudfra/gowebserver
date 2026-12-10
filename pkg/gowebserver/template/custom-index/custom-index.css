@@ -16,6 +16,12 @@ html.ss-lock {
   background: #060607;
 }
 
+/* While the slideshow's backdrop fades in or out over the page, the
+   page keeps its own color under it. */
+html.ss-lock.ss-fading {
+  background: var(--bg);
+}
+
 /* The gutter keeps the page from shifting while the slideshow locks
    its scrolling, but in full screen it is a stripe down the screen's
    edge: the full-screen frame is sized to the viewport within it. */
@@ -2495,6 +2501,16 @@ main {
   will-change: transform, clip-path;
 }
 
+/* The tile's picture is still growing into the slide (flyIn): the
+   slide's own shows once it lands, and a video's dock fades in then. */
+.slide.landing > :is(img, video) {
+  visibility: hidden;
+}
+
+.slide.landing > .vdock {
+  opacity: 0;
+}
+
 .ss-top,
 .ss-bottom {
   position: absolute;
@@ -3378,7 +3394,7 @@ main {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  transition: transform 0.36s var(--ease);
+  transition: transform 0.36s var(--ease), opacity 0.25s var(--ease-out);
   color: var(--vd-ink);
   font: 500 0.8125rem/1.2 var(--font-ui);
   pointer-events: none;

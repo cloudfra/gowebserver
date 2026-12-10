@@ -230,6 +230,29 @@ class Element extends Node {
   showModal() { this.open = true; }
   close() { this.open = false; this.fire('close'); }
 
+  // Web Animations: each animation is kept in el.animations, with the
+  // keyframes and options it was made with, and finishes when the clock
+  // (page.tick) passes its duration, or when a test calls finish().
+  animate(keyframes, options) {
+    const win = this.ownerDocument && this.ownerDocument.defaultView;
+    const a = {
+      keyframes, options, playState: 'running', onfinish: null, oncancel: null,
+      finish() {
+        if (this.playState !== 'running') return;
+        this.playState = 'finished';
+        if (this.onfinish) this.onfinish();
+      },
+      cancel() {
+        if (this.playState !== 'running') return;
+        this.playState = 'idle';
+        if (this.oncancel) this.oncancel();
+      },
+    };
+    (this.animations = this.animations || []).push(a);
+    if (win) win.setTimeout(() => a.finish(), (options && options.duration) || 0);
+    return a;
+  }
+
   // Media elements.
   load() { }
   pause() { this.paused = true; }
