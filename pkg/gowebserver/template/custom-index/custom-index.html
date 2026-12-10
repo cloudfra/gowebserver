@@ -528,7 +528,9 @@
       // [isVideo, url, name, size, unix mtime, a video's sidecars (badges, see videometa.go)]
       media: [
         {{- range $.DirEntries}}{{if .IsImage}}[0,{{urlEncode .Name}},{{.Name}},{{.Size}},{{.ModTime.Unix}}],{{else if .IsVideo}}[1,{{urlEncode .Name}},{{.Name}},{{.Size}},{{.ModTime.Unix}}{{if .Badges}},{{.Badges}}{{end}}],{{end}}{{end -}}
-      ]
+      ]{{if .Write}},
+      // What the page may write here (see write.go): ops and a reason the folder is read-only.
+      write: {{.Write}}{{end}}
     };
   </script>
   <script>
@@ -563,7 +565,11 @@
       {{include "info.js"}}
 
       {{include "slideshow.js"}}
+{{if .Write}}
+      {{include "write.js"}}
 
+      {{include "select.js"}}
+{{end}}
       {{include "main.js"}}
     })();
   </script>

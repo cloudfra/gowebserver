@@ -72,7 +72,7 @@ func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer,
 		return nil, nilFuncWithError, err
 	}
 
-	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, mc, thumbs)
+	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, mc, thumbs, ws)
 	if err != nil {
 		return nil, nilFuncWithError, err
 	}
@@ -254,9 +254,23 @@ type customIndexReport struct {
 	Diagnostics           string
 	ApplicationVersion    string
 	ApplicationBuildstamp string
+	// Write is what the page may write here, nil when writes are off.
+	Write *pageWrite
+}
+
+// pageWrite is GOWS.write: the operations on and, for a folder that
+// can't be written, why ("archive", "git", "proxy", "unsupported").
+type pageWrite struct {
+	Ops      pageWriteOps `json:"ops"`
+	ReadOnly any          `json:"readOnly"` // false or the reason
+}
+
+type pageWriteOps struct {
+	Delete bool `json:"delete"`
 }
 
 type customIndexHandler struct {
+	ws          *writeSetup
 	baseHandler http.Handler
 	baseFS      fs.FS
 	thumbs      *thumbnailer
@@ -447,6 +461,16 @@ func (c *customIndexHandler) serveListing(w http.ResponseWriter, r *http.Request
 		ApplicationVersion:    internal.Version(),
 		ApplicationBuildstamp: internal.Buildstamp(),
 	}
+	if c.ws != nil {
+		params.Write = &pageWrite{Ops: pageWriteOps{Delete: c.ws.cfg.DeleteOn()}, ReadOnly: false}
+		dir := path
+		if dir == "." {
+			dir = ""
+		}
+		if reason := folderReason(c.baseFS, c.ws, dir); reason != "" {
+			params.Write.ReadOnly = reason
+		}
+	}
 
 	allFiles := map[string]any{}
 	archiveDirs := map[string]fs.DirEntry{}
@@ -611,7 +635,7 @@ func statEntries(ctx context.Context, entries []fs.DirEntry) ([]fs.FileInfo, err
 	return infos, ctx.Err()
 }
 
-func newCustomIndex(baseHandler http.Handler, baseFS fs.FS, mc *monitoringContext, thumbs *thumbnailer) (http.Handler, error) {
+func newCustomIndex(baseHandler http.Handler, baseFS fs.FS, mc *monitoringContext, thumbs *thumbnailer, ws *writeSetup) (http.Handler, error) {
 	tmpl, err := createTemplate(customIndexHTML)
 	if err != nil {
 		return nil, err
@@ -624,6 +648,7 @@ func newCustomIndex(baseHandler http.Handler, baseFS fs.FS, mc *monitoringContex
 		baseHandler: baseHandler,
 		baseFS:      baseFS,
 		thumbs:      thumbs,
+		ws:          ws,
 		metrics:     metrics,
 		tmpl:        tmpl,
 	}, nil

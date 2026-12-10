@@ -33,6 +33,7 @@ import (
 	gowsTesting "github.com/cloudfra/gowebserver/internal/gowebserver/testing"
 	"github.com/cloudfra/ufs"
 	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
 )
 
 func TestDirEntryString(t *testing.T) {
@@ -232,7 +233,7 @@ func TestCustomIndexFolderWithAMediaName(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer gowsTesting.DeferClose(t, nFS)()
-	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, &monitoringContext{}, nil)
+	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, &monitoringContext{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +276,7 @@ func TestCustomIndexNullRootNoRedirectLoop(t *testing.T) {
 	}
 	defer gowsTesting.DeferClose(t, nFS)()
 
-	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, &monitoringContext{}, nil)
+	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, &monitoringContext{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +327,7 @@ func TestCustomIndex(t *testing.T) {
 	defer gowsTesting.DeferClose(t, nFS)()
 
 	mc := &monitoringContext{}
-	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, mc, nil)
+	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, mc, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,4 +381,49 @@ func verifyCustomIndex(tb testing.TB, hc *http.Client, u string, substrs []strin
 	if missingSubstr {
 		tb.Logf("--- GET: %s\n\n%s", u, body)
 	}
+}
+
+func writeListing(t *testing.T, dir, url string, ws *writeSetup) string {
+	t.Helper()
+	nFS, err := ufs.New(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gowsTesting.DeferClose(t, nFS)()
+	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, &monitoringContext{}, nil, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	ci.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+	return rec.Body.String()
+}
+
+func TestListingWriteOff(t *testing.T) {
+	body := writeListing(t, t.TempDir(), "/", nil)
+	assert.NotContains(t, body, "write: {")
+	assert.NotContains(t, body, "write.js")
+	assert.NotContains(t, body, "select.js")
+}
+
+func TestListingWriteOn(t *testing.T) {
+	ws := &writeSetup{cfg: Write{Enabled: true, Delete: WriteDelete{Enabled: true}}, mounts: map[string]string{"": ""}}
+	body := writeListing(t, t.TempDir(), "/", ws)
+	assert.Contains(t, body, `write: {"ops":{"delete":true},"readOnly":false}`)
+	assert.Contains(t, body, "write.js")
+	assert.Contains(t, body, "select.js")
+}
+
+func TestListingWriteReadOnlyArchive(t *testing.T) {
+	dir := t.TempDir()
+	zip, err := os.ReadFile(gowsTesting.MustZipFilePath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "x.zip"), zip, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ws := &writeSetup{cfg: Write{Enabled: true, Delete: WriteDelete{Enabled: true}}, mounts: map[string]string{"": ""}}
+	body := writeListing(t, dir, "/x.zip.d/", ws)
+	assert.Contains(t, body, `"readOnly":"archive"`)
 }
