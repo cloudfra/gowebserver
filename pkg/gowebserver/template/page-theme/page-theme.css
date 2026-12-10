@@ -232,6 +232,20 @@
   }
 }
 
+/* The theme switching (page-theme.js): the new theme is revealed through
+   a circle growing from the theme button, which the script animates on
+   the new snapshot. The browser's own cross-fade is turned off, and the
+   new snapshot is drawn over the old one. */
+.theme-wipe::view-transition-old(root),
+.theme-wipe::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+.theme-wipe::view-transition-new(root) {
+  z-index: 1;
+}
+
 /* ===== Header ===== */
 .hero {
   padding: calc(28px + env(safe-area-inset-top)) max(var(--gutter), env(safe-area-inset-right)) 18px max(var(--gutter), env(safe-area-inset-left));
@@ -660,6 +674,19 @@
   88% {
     transform: rotate(-2deg) scaleX(1.0006);
   }
+}
+
+/* ===== Footer ===== */
+/* Centered at the bottom: after the content, or, when the content is
+   shorter than the window, at the window's bottom. The footer's parent
+   is a flex column at least as tall as the window (each page's own
+   rules), and margin-top: auto takes up what is left of it. */
+.site-footer {
+  margin-top: auto;
+  padding: 16px max(var(--gutter), env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--ink-3);
 }
 
 @media (prefers-reduced-motion: reduce) {

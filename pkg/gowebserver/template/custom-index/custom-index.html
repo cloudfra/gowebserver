@@ -441,7 +441,7 @@
         <button type="button" role="radio" aria-checked="true" data-density="comfortable" aria-label="Comfortable" title="Comfortable"><svg viewBox="0 0 24 24"><path d="M5 6.5h14M5 12h14M5 17.5h14" /></svg></button>
         <button type="button" role="radio" aria-checked="false" data-density="spacious" aria-label="Spacious" title="Spacious"><svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="6" rx="1.5" /><rect x="5" y="13.5" width="14" height="6" rx="1.5" /></svg></button>
       </div>
-      <button class="icon-btn" id="theme" type="button" aria-label="Theme: automatic">
+      <button class="icon-btn" id="theme" type="button" aria-label="Switch theme">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 010 16z" fill="currentColor" /></svg>
       </button>
     </div>
@@ -466,7 +466,7 @@
       <p class="empty" id="no-match" hidden><strong>No matches</strong>Nothing in this folder matches your filter.</p>
     </main>
 
-    <div class="footer">Go Web Server {{ .ApplicationVersion }}, {{ .ApplicationBuildstamp }}</div>
+    <footer class="site-footer">Go Web Server {{ .ApplicationVersion }}, {{ .ApplicationBuildstamp }}</footer>
   </div>
 
   <div class="scrub" id="scrub" aria-hidden="true"><div class="scrub-label" id="scrub-label"></div><div class="scrub-thumb" id="scrub-thumb"></div></div>

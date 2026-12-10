@@ -104,9 +104,15 @@ button {
   opacity: 1;
 }
 
+/* A column at least as tall as the window, so the footer (page-theme's
+   .site-footer) sits at its bottom when the folder holds little. */
 .page {
   position: relative;
   z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .summary {
@@ -2251,13 +2257,6 @@ main {
   font-size: 1.25rem;
   font-weight: 600;
   color: var(--ink);
-}
-
-.footer {
-  padding: 20px var(--gutter) calc(28px + env(safe-area-inset-bottom));
-  text-align: center;
-  font-size: 0.75rem;
-  color: var(--ink-3);
 }
 
 /* ===== Fast-scroll scrubber ===== */
