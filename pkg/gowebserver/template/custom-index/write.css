@@ -191,6 +191,66 @@
   max-width: 100%;
 }
 
+/* In a slide of the slideshow, the same stacked over the picture, which
+ * stays there behind it, dimmed and drained of color. The slideshow is
+ * dark whatever the page's theme, so its tombstone is light, and its
+ * Undo is a chip of the same glass as the slideshow's own buttons. */
+.slide > .tomb {
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px;
+  text-align: center;
+  background-color: rgba(9, 10, 12, 0.66);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.slide.tombed > :is(img, video) {
+  visibility: visible;
+  opacity: 0.18;
+  filter: grayscale(1);
+}
+
+.slide > .tomb .tomb-icon {
+  margin: 0;
+  width: 38px;
+  height: 38px;
+  fill: rgba(255, 255, 255, 0.12);
+}
+
+.slide > .tomb .tomb-name {
+  flex: none;
+  max-width: 34em;
+}
+
+.slide > .tomb .tomb-track {
+  stroke: rgba(255, 255, 255, 0.26);
+}
+
+.slide > .tomb .tomb-undo {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(20, 21, 26, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.slide > .tomb .tomb-undo:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.slide > .tomb .tomb-undo:disabled {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+/* The filmstrip thumbnail of an item on its way to the trash: the slide
+ * carries the tombstone, the thumbnail only goes gray. (Its .tombed is
+ * the slide's: on a thumbnail it would hide the picture.) */
+.ss-strip button.trashing {
+  opacity: 0.4;
+  filter: grayscale(1);
+}
+
 /* What's left of a tombstone as it crumbles. */
 .tomb-bit {
   position: fixed;

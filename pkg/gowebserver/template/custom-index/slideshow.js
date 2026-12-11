@@ -3,6 +3,9 @@ var slideshow = (function () {
   var dlg = $('ss'), stage = $('ss-stage');
   var frame = $('ss-frame'), btnAuto = $('ss-auto'), btnFull = $('ss-full'), btnOpen = $('ss-open'), btnDl = $('ss-dl');
   var btnPrev = $('ss-prev'), btnNext = $('ss-next'), strip = $('ss-strip');
+  // The Trash button is in the page only for a folder the server lets
+  // this page write to (custom-index.html).
+  var btnDel = $('ss-del');
   var ambient = Ambient($('ss-ambient'), function (src) { accent.from('ss', [{ el: src, w: 1 }]); });
   var RADIUS = 1, GAP = 24, AUTO_MS = 5000, STRIP_RADIUS = 12;
 
@@ -14,6 +17,16 @@ var slideshow = (function () {
 
   var fullscreenEnabled = doc.fullscreenEnabled || doc.webkitFullscreenEnabled;
   btnFull.hidden = !fullscreenEnabled;
+  if (btnDel) btnDel.hidden = !canTrash();
+
+  // Whether the folder's items can be moved to the trash, as the item's
+  // menu and the select mode ask it (select.js, mode.js): the delete
+  // operation is on and the folder isn't read-only. (Write being on at
+  // all is the template's gate, which also covers read-only folders.)
+  function canTrash() {
+    var w = CFG.write;
+    return !!(w && w.ops && w.ops.delete && !w.readOnly);
+  }
 
   function isFullscreen() {
     return !!(doc.fullscreenElement || doc.webkitFullscreenElement);
@@ -413,6 +426,13 @@ var slideshow = (function () {
       img.src = preview;
       div.appendChild(img);
     }
+    // What the slide shows, for write.js, which knows a row by its
+    // _file and a tile by its _item (tombedAt).
+    div._item = it;
+    // On its way to the trash (write.js): the slide says so, as the
+    // item's row and its tile do.
+    var tomb = tombFor(it.name);
+    if (tomb) drawTomb(div, it.name, tomb, false);
     div._k = k;
     return div;
   }
@@ -662,6 +682,9 @@ var slideshow = (function () {
       }
       if (b !== before) strip.insertBefore(b, before); else before = before.nextSibling;
       if (k === idx) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+      // On its way to the trash: the thumbnail says so too, dimmed, its
+      // slide carrying the tombstone itself.
+      b.classList.toggle('trashing', !!tombFor(list[k].name));
     }
     diagStrip('strip');
   }
@@ -1302,6 +1325,61 @@ var slideshow = (function () {
     };
   }
 
+  // ---- On the way to the trash (write.js) ----
+  // The same item shows in the list, the grid and here. write.js draws a
+  // tombstone on the rows and tiles it knows (elementsFor) and takes the
+  // entries out of the page when a delete is committed; a slide is
+  // neither a row nor a tile and the slideshow's own list of items is
+  // not the grid's, so it is told when a tombstone comes or goes
+  // (tombChanged) and when an item has gone for good (dropped).
+
+  // The item's tombstone, when this folder has write.js and it has one.
+  function tombFor(name) {
+    return typeof tombstones === 'object' ? tombstones.get(name) || null : null;
+  }
+
+  function tombChanged(name) {
+    if (!isOpen) return;
+    var t = tombFor(name);
+    if (t) slides.forEach(function (div, k) {
+      if (!div._tomb && list[k] && list[k].name === name) drawTomb(div, name, t, true);
+    });
+    // The Undo goes with the tombstone, and the focus goes back to the
+    // dialog, which is what takes the keys (as when the strip is hidden,
+    // under hideStrip).
+    var a = doc.activeElement;
+    if (!t && a !== dlg && a && a.closest && a.closest('.slide .tomb')) dlg.focus();
+    renderStrip();
+  }
+
+  // Their slides and filmstrip thumbnails go, and the slideshow steps on
+  // to the item that was behind, as the grid closes up.
+  function dropped(names) {
+    if (!isOpen) return;
+    for (var k = list.length - 1; k >= 0; k--) if (names.indexOf(list[k].name) >= 0) cutItem(k);
+  }
+
+  // What is after place k moves up a place: the slides and the
+  // thumbnails are keyed by place, and so are re-keyed whole.
+  function cutItem(k) {
+    var keep = [];
+    slides.forEach(function (div, j) { if (j === k) unmountSlide(div); else keep.push(div); });
+    slides.clear();
+    keep.forEach(function (div) {
+      if (div._k > k) div._k--;
+      slides.set(div._k, div);
+    });
+    Array.prototype.slice.call(strip.children).forEach(function (b) {
+      if (b._k === k) { if (b._img) thumbLoader.cancel(b._img); b.remove(); }
+      else if (b._k > k) b._k--;
+    });
+    list.splice(k, 1);
+    // Nothing left to show.
+    if (!list.length) { close(); return; }
+    if (idx > k) idx--;
+    go(Math.min(idx, list.length - 1));
+  }
+
   // ---- Open / close ----
   // at, for a video, is the time to start it at (a link to it), in
   // seconds; otherwise it starts where it was left this session.
@@ -1434,6 +1512,13 @@ var slideshow = (function () {
   btnFull.addEventListener('click', function (e) {
     if (!tapMissed(btnFull, e)) toggleFullscreen();
   });
+  // The slide's item goes where the list's Trash takes it: the server's
+  // undo window, the toast's Undo all and Ctrl/Cmd+Z all apply to it.
+  if (btnDel) btnDel.addEventListener('click', function (e) {
+    if (tapMissed(btnDel, e)) return;
+    var it = list[idx];
+    if (it) trashItems([it.name]);
+  });
 
   dlg.addEventListener('keydown', function (e) {
     if (!isOpen) return;
@@ -1469,6 +1554,9 @@ var slideshow = (function () {
       case 'End': go(list.length - 1); break;
       case ' ': setAuto(!auto); break;
       case 'f': if (fullscreenEnabled) btnFull.click(); break;
+      // Delete is nobody's here: the video dock takes neither it nor
+      // Backspace (vpKey, vpSliderKey), so it needs no modifier.
+      case 'Delete': if (btnDel && !btnDel.hidden) btnDel.click(); break;
       default: return;
     }
     e.preventDefault();
@@ -1489,5 +1577,5 @@ var slideshow = (function () {
   }
   addEventListener('resize', function () { if (isOpen) { relayoutSlides(); renderStrip(); } });
 
-  return { open: open, openFromHash: openFromHash, dock: dock, info: info };
+  return { open: open, openFromHash: openFromHash, dock: dock, info: info, tombChanged: tombChanged, dropped: dropped };
 })();
