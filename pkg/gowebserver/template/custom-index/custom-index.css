@@ -589,23 +589,54 @@ main {
    thumbnail (--bubble-from, its size to the bubble's, from the
    thumbnail's middle) with a little overshoot, and shrinking back into
    it. The strip's thumbnail shows until the sharper picture (and a
-   video, playing) comes in over it. It takes no pointer. Under the
-   global reduced-motion rule it just appears. */
+   video, playing) comes in over it. Open, it takes the pointer, which
+   can go onto it from the picture: there it lights up, lifts and
+   wobbles a little (.grab), a thing to pick up and pull off as a
+   picture in picture (.strip-pip, below). Closing, it takes none. Under
+   the global reduced-motion rule it just appears, and doesn't wobble.
+   Over the pictures in picture (31 to 44), so a new one is never hidden
+   behind one. */
 .hover-panel.strip-bubble {
   position: fixed;
-  z-index: 30;
+  z-index: 45;
   overflow: hidden;
   border-radius: 14px;
   background: var(--raised);
   box-shadow: var(--shadow-pop);
   pointer-events: none;
   transform: scale(var(--bubble-from, 0.2));
-  transition: opacity 0.18s, transform 0.22s var(--ease), visibility 0s 0.22s;
+  transition: opacity 0.18s, transform 0.22s var(--ease), visibility 0s 0.22s, box-shadow 0.18s, translate 0.18s var(--ease-out);
 }
 
 .hover-panel.strip-bubble.hp-open {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
   transform: none;
-  transition: opacity 0.12s, transform 0.42s cubic-bezier(0.34, 1.56, 0.64, 1), visibility 0s;
+  transition: opacity 0.12s, transform 0.42s cubic-bezier(0.34, 1.56, 0.64, 1), visibility 0s, box-shadow 0.18s, translate 0.18s var(--ease-out);
+}
+
+.hover-panel.strip-bubble.hp-open.grab {
+  translate: 0 -3px;
+  box-shadow: 0 0 0 2px var(--accent), var(--shadow-pop);
+  animation: bubble-jiggle 0.6s var(--ease-out);
+}
+
+/* rotate, not transform, so it plays over the growing. */
+@keyframes bubble-jiggle {
+  0% { rotate: 0deg; }
+  18% { rotate: -2.5deg; }
+  36% { rotate: 2deg; }
+  54% { rotate: -1.2deg; }
+  72% { rotate: 0.6deg; }
+  100% { rotate: 0deg; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hover-panel.strip-bubble.hp-open.grab {
+    translate: none;
+    animation: none;
+  }
 }
 
 .strip-bubble img,
@@ -640,6 +671,114 @@ main {
   white-space: nowrap;
   text-overflow: ellipsis;
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+}
+
+/* A bubble pulled off the list: a picture in picture (stripPips in
+   folders.js), floating over the page where it was dropped, sized and
+   stacked by the script. Its controls (play/pause for a video, close)
+   and its corner's grip show while the pointer or focus is on it, and
+   always where nothing hovers. */
+.strip-pip {
+  position: fixed;
+  z-index: 31;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.strip-pip.dragging {
+  cursor: grabbing;
+}
+
+.strip-pip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pip-bar {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  display: flex;
+  gap: 4px;
+}
+
+.pip-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  cursor: pointer;
+}
+
+.pip-btn:hover {
+  background: rgba(0, 0, 0, 0.75);
+}
+
+.pip-btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+
+.pip-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pip-play polygon {
+  fill: currentColor;
+}
+
+.pip-play .i-play,
+.strip-pip.paused .pip-play .i-pause {
+  display: none;
+}
+
+.strip-pip.paused .pip-play .i-play {
+  display: inline;
+}
+
+/* In from the corner, which the rounding cuts off. */
+.pip-resize {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  z-index: 1;
+  width: 20px;
+  height: 20px;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, rgba(255, 255, 255, 0.8) 50% 57%, transparent 57% 68%, rgba(255, 255, 255, 0.8) 68% 75%, transparent 75%);
+}
+
+@media (hover: hover) {
+  .pip-bar,
+  .pip-resize {
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+
+  .strip-pip:hover .pip-bar,
+  .strip-pip:hover .pip-resize,
+  .strip-pip:focus-within .pip-bar,
+  .strip-pip.dragging .pip-resize {
+    opacity: 1;
+  }
 }
 
 /* On a phone a row stacks its name over its date, so the strip goes on
@@ -2858,111 +2997,14 @@ main {
  * ic-cave) are in the shared page template, which the file viewer's
  * buttons use too. */
 
-/* Close: an old TV switching off. The X's strokes fold flat into one
- * line while the button squeezes, the line carries straight on into a
- * dot, the dot fades to nothing, then the X comes back and settles.
- * Once per hover, so it ends at rest. The strokes don't scale with
- * their transform, so the shrunk line stays a round dot, not a
- * squashed sliver. */
-.ss-btn :is(.i-x1, .i-x2) {
-  transform-origin: 12px 12px;
-  vector-effect: non-scaling-stroke;
-}
-
-.ss-btn:is(:hover, :focus-visible) .i-x1 {
-  animation: ss-tv-off-1 1.5s linear;
-}
-
-.ss-btn:is(:hover, :focus-visible) .i-x2 {
-  animation: ss-tv-off-2 1.5s linear;
-}
-
-/* The strokes are diagonals: -45deg and 45deg lay them flat. Transforms
-   apply right to left, so each is rotated flat first and then scaled
-   along its length; the other way round squashes it sideways. Each
-   segment sets its own easing, and nothing overshoots or holds still. */
-@keyframes ss-tv-off-1 {
-  0% {
-    transform: none;
-    animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
-  }
-
-  /* Flat, and still moving: the shrink carries straight on. */
-  16% {
-    transform: scaleX(0.9) rotate(-45deg);
-    animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
-  }
-
-  /* The dot keeps its size and fades out. */
-  36% {
-    transform: scaleX(0.02) rotate(-45deg);
-    opacity: 1;
-    animation-timing-function: cubic-bezier(0.4, 0, 0.7, 1);
-  }
-
-  58% {
-    transform: scaleX(0.02) rotate(-45deg);
-    opacity: 0;
-  }
-
-  66% {
-    transform: scale(0.7);
-    opacity: 0;
-    animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
-  }
-
-  100% {
-    transform: none;
-    opacity: 1;
-  }
-}
-
-@keyframes ss-tv-off-2 {
-  0% {
-    transform: none;
-    animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
-  }
-
-  /* Flat, and still moving: the shrink carries straight on. */
-  16% {
-    transform: scaleX(0.9) rotate(45deg);
-    animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
-  }
-
-  /* The dot keeps its size and fades out. */
-  36% {
-    transform: scaleX(0.02) rotate(45deg);
-    opacity: 1;
-    animation-timing-function: cubic-bezier(0.4, 0, 0.7, 1);
-  }
-
-  58% {
-    transform: scaleX(0.02) rotate(45deg);
-    opacity: 0;
-  }
-
-  66% {
-    transform: scale(0.7);
-    opacity: 0;
-    animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
-  }
-
-  100% {
-    transform: none;
-    opacity: 1;
-  }
-}
+/* Close: the TV switching off is every X's, the shared .close-x in the
+ * page template (page-theme.css). */
 
 /* ===== Button hover (this page's own) =====
  * The ring and squash every button gets are in the shared page
  * template (page-theme.html); these are the icons with their own
  * move. */
 @media (hover: hover), (any-hover: hover) {
-
-  /* Close: the icon squeezes as its strokes fold into a line. */
-  #ss-close:hover > svg {
-    animation: btn-shut 1.5s linear;
-  }
 
   /* Slideshow pill: the play triangle hops forward. */
   .pill:hover svg {
@@ -3000,24 +3042,6 @@ main {
 .search input:focus {
   --btn-inset: 0 0 0 3px var(--accent-soft);
 }
-
-@keyframes btn-shut {
-  0% {
-    scale: 1;
-    animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
-  }
-
-  16% {
-    scale: 1.04 0.86;
-    animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
-  }
-
-  36%,
-  100% {
-    scale: 1;
-  }
-}
-
 
 @keyframes ic-bob-up {
   50% {
@@ -4726,10 +4750,6 @@ main {
   color: var(--ssi-ink);
 }
 
-.ssi-x:active {
-  transform: scale(0.9);
-}
-
 .ssi-x svg {
   width: 18px;
   height: 18px;
@@ -5265,16 +5285,15 @@ summary:hover .ssi-chev {
 }
 
 /* ---- Its buttons, and the metadata viewer's, move as the dock's do ----
-   An icon button: a soft disc grows in behind it on hover, its icon
-   lifts a little (the close button's X turns a quarter), and pressed,
-   the icon gives; the button's own box never changes size. A line that
+   An X: a soft disc grows in behind it on hover, and its icon switches
+   off like an old TV, the shared .close-x (page-theme.css). A line that
    opens something (All metadata, a folded section) nudges its chevron
    on; tabs and small buttons ease their color and ground. */
 .ssi-x,
 .mv-close {
   position: relative;
   isolation: isolate;
-  transition: color 0.16s;
+  transition: color 0.16s, transform 0.2s var(--ease);
 }
 
 .ssi-x::before,
@@ -5295,26 +5314,11 @@ summary:hover .ssi-chev {
   background: transparent;
 }
 
-.ssi-x:active {
-  transform: none;
-}
-
-.ssi-x svg,
-.mv-close svg {
-  transition: scale 0.2s var(--ease), rotate 0.32s var(--ease);
-}
-
 @media (hover: hover), (any-hover: hover) {
   .ssi-x:hover::before,
   .mv-close:hover::before {
     opacity: 1;
     transform: none;
-  }
-
-  .ssi-x:hover svg,
-  .mv-close:hover svg {
-    scale: 1.1;
-    rotate: 90deg;
   }
 
   .ssi-all:hover .ssi-chev {
@@ -5333,12 +5337,6 @@ summary:hover .ssi-chev {
   .ssi-zbtn:hover:not(:disabled) {
     color: #fff;
   }
-}
-
-.ssi-x:active svg,
-.mv-close:active svg {
-  scale: 0.9;
-  transition-duration: 0.08s;
 }
 
 .ssi-x:active::before,
@@ -5380,8 +5378,6 @@ summary:hover .ssi-chev {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ssi-x svg,
-  .mv-close svg,
   .ssi-chev,
   .ssi-osm svg {
     scale: none !important;

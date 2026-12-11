@@ -280,7 +280,8 @@ class Element extends Node {
   load() { }
   pause() { this.paused = true; }
   play() { this.paused = false; return Promise.resolve(); }
-  setPointerCapture() { }
+  setPointerCapture(id) { this.captured = id; }
+  releasePointerCapture() { this.captured = undefined; }
 }
 
 // Whether el matches the last of the compound selectors in chain and has
