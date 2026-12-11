@@ -24,8 +24,9 @@ var POLL_BACKOFF_MAX_MS = 30000;
 // names at most WRITE_MAX_NAMES (the server's maxWritePaths); more go as
 // several.
 var BATCH_ANIMATED = 12, BATCH_STAGGER_MS = 30, WRITE_MAX_NAMES = 1000;
-// Looks whether items are still there (HEAD) go out so many at a time.
-var PROBES_AT_ONCE = 4;
+// Looks whether items are still there (HEAD) go out so many at a time,
+// and one not answered in LOOK_MS can't tell (asked again later).
+var PROBES_AT_ONCE = 4, LOOK_MS = 10000;
 // How often the page has walked its tombstones to plan the next status
 // request (for the tests: once a batch, not once an item).
 var writeStats = { checkWalks: 0 };
@@ -828,10 +829,19 @@ function nextProbe() {
 }
 
 function look(name) {
-  return fetch(entryURL(name), { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' }).then(function (res) {
+  var ctl = typeof AbortController === 'function' ? new AbortController() : null, timer = 0;
+  var late = new Promise(function (resolve) {
+    timer = setTimeout(function () {
+      if (ctl) ctl.abort();
+      resolve(null);
+    }, LOOK_MS);
+  });
+  var asked = fetch(entryURL(name), { method: 'HEAD', credentials: 'same-origin', cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (res) {
     if (res.status === 404 || res.status === 410) return false;
     return res.ok ? true : null;
-  }, function () { return null; }).then(function (there) {
+  }, function () { return null; });
+  return Promise.race([asked, late]).then(function (there) {
+    clearTimeout(timer);
     probing--;
     nextProbe();
     return there;
@@ -845,23 +855,17 @@ function look(name) {
 // told, the next poll asks again. undo: the person asked for it back
 // (the caller then says what came of it). Resolves to true when it came
 // back, 'gone' when it was already in the trash, else false.
-// The looks out, or back and not yet handled.
-var settling = 0;
 
 function settleUnknown(name, undo) {
   var t = tombstones.get(name);
   if (!t || t.probing) return Promise.resolve(false);
   t.probing = true;
   lock(t);
-  // A run of looks out at once plans the next status request once, when
-  // the last is handled, not once for each that comes back.
-  if (settling++ === 0) checkHold++;
+  // What comes back is handled with the next status request planned
+  // once (not once for each change it makes). Nothing is held while the
+  // look is out: the other tombstones' polls go on.
   return stillThere(name).then(function (there) {
-    try {
-      return quietly(function () { return settled(name, t, there, undo); });
-    } finally {
-      if (--settling === 0) releaseChecks();
-    }
+    return quietly(function () { return settled(name, t, there, undo); });
   });
 }
 

@@ -285,8 +285,8 @@ test('Shift+click selects the run from the item toggled last', async () => {
   assert.equal(await count(p), '3 selected');
 });
 
-test('the bar in the toolbar has room for its count and buttons, from a tablet\'s width up', async () => {
-  for (const width of [720, 960, 1024, 1280]) {
+test('the bar in the toolbar has room for a long count and its buttons, from a tablet\'s width up', async () => {
+  for (const width of [720, 960, 1000, 1024, 1100, 1280]) {
     const ctx = await b.browser.newContext({ viewport: { width, height: 600 } });
     const p = await ctx.newPage();
     try {
@@ -297,11 +297,19 @@ test('the bar in the toolbar has room for its count and buttons, from a tablet\'
       // Scrolled: the title, and the bar, in the toolbar.
       await p.evaluate(() => scrollTo(0, 600));
       await p.waitForFunction(() => document.getElementById('toolbar').classList.contains('title-docked'));
+      // A long count, as a Select all of a big folder tells it.
+      await p.evaluate(() => document.dispatchEvent(new CustomEvent('gows-selection', { detail: { count: 12345 } })));
       await p.waitForTimeout(500);
       const bad = await p.evaluate(() => {
         const bar = document.querySelector('.toolbar > .sel-bar'), out = [];
         const count = bar.querySelector('.sel-count');
+        if (count.textContent !== (12345).toLocaleString() + ' selected') out.push('the count says ' + count.textContent);
         if (count.scrollWidth > count.clientWidth + 1) out.push('the count is cut: ' + count.textContent);
+        // Beside the filter (not covering the toolbar), Done ends before it.
+        const filter = document.getElementById('filter'), done = bar.querySelector('[data-act="done"]');
+        if (getComputedStyle(bar).position !== 'absolute' && done.getBoundingClientRect().right > filter.getBoundingClientRect().left) {
+          out.push('Done overlaps the filter');
+        }
         bar.querySelectorAll('[data-act]').forEach((btn) => {
           const r = btn.getBoundingClientRect();
           const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
@@ -376,6 +384,9 @@ test('Undo all brings the three back, and the trash is as it was', async () => {
   await trashThree(p, names);
   await p.locator('.toast.show .toast-act').click();
   for (const n of names) await tombed(p, n, false);
+  // They come back unselected: the selection was what went.
+  assert.deepEqual(await checked(p), []);
+  assert.equal(await count(p), '0 selected');
   await neverTrashed(p, names, before);
 });
 

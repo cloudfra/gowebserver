@@ -1217,7 +1217,29 @@ test('a run of looks at forgotten deletes plans the next status request once', a
   }
   assert.equal(t.heads().length, n);
   assert.equal(t.d.tombstones.size, 0);
-  assert.ok(t.d.writeStats.checkWalks - was <= 2, 'walks: ' + (t.d.writeStats.checkWalks - was));
+  assert.ok(t.d.writeStats.checkWalks - was <= n + 2, 'one walk a result at most: ' + (t.d.writeStats.checkWalks - was));
+});
+
+test('a look that never answers holds up no one: the others are still polled, and it gives up in 10 s', async () => {
+  const t = setup(queue({ remaining: 2000, states: { 'id:a b.txt': { state: 'unknown' } } }));
+  await t.d.trashItems(['a b.txt']);
+  t.pg.fetch = ((orig) => (url, init) => {
+    if (init && init.method === 'HEAD') { t.sent.push({ url, init }); return new Promise(() => { }); }
+    return orig(url, init);
+  })(t.pg.fetch);
+  t.pg.tick(2250);
+  await t.pg.settle();
+  assert.equal(t.heads().length, 1, 'the look is out');
+  // Another item trashed now is polled when its window is over.
+  await t.d.trashItems(['Trip #1']);
+  const polls = () => t.gets().filter((u) => u.includes('Trip%20%231') || u.includes('Trip #1')).length;
+  for (let i = 0; i < 6; i++) await tickSettle(t, 500);
+  assert.ok(polls() >= 1, 'Trip #1 was polled: ' + JSON.stringify(t.gets()));
+  // The look gives up: the item stays locked and is asked again later.
+  for (let i = 0; i < 16; i++) await tickSettle(t, 500);
+  assert.ok(t.tomb('a b.txt'), 'its tombstone stays');
+  assert.equal(t.undoButton('a b.txt').disabled, true);
+  assert.ok(t.heads().length >= 2, 'looked at again: ' + t.heads().length);
 });
 
 test('an item\'s row and tile both rise with its stagger', async () => {
