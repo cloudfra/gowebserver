@@ -590,6 +590,8 @@
   --sel-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 }
 
+/* These heights are custom-index.css's .row height and .row-main
+ * padding (and, under 640px, their phone forms), each plus the line. */
 html.selecting .files-body .row {
   height: calc(var(--row-pad-y) * 2 + 25px + var(--sel-line-h));
 }
@@ -739,6 +741,7 @@ html.selecting .tile .side-badges {
 }
 
 @media (max-width: 640px) {
+  /* custom-index.css's phone .row and .row-main, plus the line. */
   html.selecting .files-body .row {
     height: calc((var(--row-pad-y) - 5px) * 2 + 44px + var(--sel-line-h));
   }
@@ -771,12 +774,154 @@ html.selecting .tile .side-badges {
   }
 }
 
+/* ===== The action bar (mode.js) =====
+ * html.sel-actions (in the mode): the page title gives way to the bar,
+ * and the toolbar's title to its copy, which shows (as the title would)
+ * once the title has traveled into the toolbar (title-docked,
+ * page-theme.js). html.sel-bar-out: the bar fading out after leaving. */
+.sel-bar {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+html.sel-actions .sel-bar,
+html.sel-bar-out .sel-bar {
+  display: flex;
+}
+
+.sel-count {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.sel-act {
+  flex: none;
+}
+
+.sel-act[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sel-act.sel-trash:not([aria-disabled="true"]) {
+  color: light-dark(#d93036, #ff5d63);
+}
+
+.sel-act.on {
+  margin-left: 4px;
+}
+
+/* The title gives way: it fades where it is (it still travels, unseen),
+ * and the bar takes its last line, at its size (.title's font-size and
+ * line-height, page-theme.css), adding no height to the header. The
+ * bar fades as the title would travel away, under the toolbar. */
+.hero .title {
+  transition: opacity 0.2s;
+}
+
+html.sel-actions .hero .title {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hero > .sel-bar {
+  font-size: clamp(1.75rem, 1.15rem + 2.6vw, 2.875rem);
+  height: 1.08em;
+  margin-top: -1.08em;
+  opacity: calc(1 - var(--title-p, 0));
+}
+
+.hero > .sel-bar .sel-count {
+  font-size: 0.78em;
+}
+
+.hero.title-docked > .sel-bar {
+  visibility: hidden;
+}
+
+/* In the toolbar: in the title's place, shown as the title would be. */
+html.sel-actions .tb-title,
+html.sel-bar-out .tb-title {
+  display: none;
+}
+
+.toolbar > .sel-bar {
+  flex: 0 1 auto;
+  gap: 6px;
+  visibility: hidden;
+  opacity: 0;
+}
+
+.toolbar.title-docked > .sel-bar {
+  visibility: visible;
+  opacity: 1;
+}
+
+.toolbar > .sel-bar .sel-count {
+  font-size: 1.0625rem;
+}
+
+/* Select is Done in the mode, and the bar has Done. */
+html.sel-actions #select {
+  display: none;
+}
+
+/* The toolbar has room for the actions' icons only, and Done. */
+@media (max-width: 1100px) {
+  .toolbar > .sel-bar .sel-act:not(.on) .sel-btn-label {
+    display: none;
+  }
+
+  .toolbar > .sel-bar .sel-act:not(.on) {
+    width: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+/* A phone's toolbar has no title: the bar covers the toolbar. */
+@media (max-width: 640px) {
+  .hero > .sel-bar .sel-act:not(.on) .sel-btn-label {
+    display: none;
+  }
+
+  .hero > .sel-bar .sel-act:not(.on) {
+    width: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .toolbar > .sel-bar {
+    position: absolute;
+    /* Above the toolbar's bottom line. */
+    inset: 0 0 1px;
+    z-index: 1;
+    padding: 0 max(var(--gutter), env(safe-area-inset-right)) 0 max(var(--gutter), env(safe-area-inset-left));
+    background: var(--bg);
+  }
+
+  .toolbar > .sel-bar .sel-count {
+    margin-right: auto;
+  }
+}
+
 /* Reduced motion: the mode changes at once (mode.js plays nothing). */
 @media (prefers-reduced-motion: reduce) {
   .files-body .row-icon,
   .media .tile,
   .sel-check,
-  .sel-check path {
+  .sel-check path,
+  .hero .title {
     transition: none;
   }
 }

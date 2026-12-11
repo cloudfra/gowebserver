@@ -19,6 +19,15 @@
 // added), from the Set and the facts details.js keeps, with no request.
 // Facts are asked only for the items within MODE_NEAR_PX of the screen,
 // once scrolling settles.
+//
+// The title bar holds the selection's actions: in the mode the page's
+// title gives way to the count ("3 selected"), Select all, Clear, Trash
+// and Done. There are two bars, the same: one over the page title in the
+// header, and one in the toolbar title's place, which shows once the
+// title has traveled into the toolbar (page-theme.js's title-docked;
+// write.css shows the one the title would be in). Every change to the
+// selection is told as gows-selection on the document, {count}; the
+// bars' counts follow it.
 
 // Checkboxes on screen pop in MODE_STAGGER_MS apart (the first
 // MODE_STAGGER_MAX; the rest with the last), and go out at half that.
@@ -28,6 +37,9 @@ var MODE_SPRING = 'cubic-bezier(.34,1.56,.64,1)';
 // How far past the screen the details line is asked for, and how long
 // scrolling rests before it is.
 var MODE_NEAR_PX = 300, MODE_SETTLE_MS = 150;
+// The bar's actions spring in MODE_BAR_STAGGER_MS apart, after the
+// count; the count rolls MODE_ROLL_MS when it changes.
+var MODE_BAR_STAGGER_MS = 40, MODE_BAR_POP_MS = 360, MODE_ROLL_MS = 220;
 
 // The names selected.
 var selected = new Set();
@@ -39,6 +51,19 @@ var modeOutTimer = 0;
 var modeAskTimer = 0;
 // The toolbar's Select (Done in the mode), when the folder is writable.
 var modeButton = null;
+// The action bars: [{el, count, acts: {all, clear, trash, done}}], the
+// header's first.
+var modeBars = [];
+// The count the bars show (-1: none yet, as the mode begins), and the
+// bars' way out, after leaving.
+var modeShown = -1, modeBarTimer = 0;
+// What the bars' buttons do, by data-act. Trash is write.js's (it sets
+// modeActions.trash).
+var modeActions = {
+  all: function () { selectAll(); },
+  clear: function () { clearSelection(); },
+  done: function () { leaveMode(); }
+};
 
 function inMode() {
   return modeOn;
@@ -229,6 +254,12 @@ function enterMode(firstName) {
     if (!had && modeNear(el, 0)) modeIn(el, i++);
   });
   modeSyncButton();
+  modeShown = -1;
+  modeBarIn();
+  modeChanged();
+  // Select's hidden in the mode (the bar has Done): its focus goes there.
+  var shown = modeBarShown();
+  if (modeButton && doc.activeElement === modeButton && shown && shown.acts.done) shown.acts.done.focus();
   modeAskNear();
 }
 
@@ -242,6 +273,10 @@ function leaveMode() {
   clearTimeout(modeAskTimer);
   modeAskTimer = 0;
   modeSyncButton();
+  var focused = modeBars.some(function (bar) { return bar.el.contains(doc.activeElement); });
+  modeBarOut();
+  if (focused && modeButton) modeButton.focus();
+  modeChanged();
   var i = 0;
   modeItems().forEach(function (el) {
     if (!el._selCheck) return;
@@ -279,6 +314,7 @@ function toggle(name) {
     modeMark(el);
     modeBounce(el);
   });
+  modeChanged();
   return on;
 }
 
@@ -297,12 +333,172 @@ function selectRange(from, to) {
   for (i = Math.min(a, b); i <= Math.max(a, b); i++) {
     if (!tombstones.has(order[i].name)) selected.add(order[i].name);
   }
+  modeRepaint();
+  var last = elementsFor(to);
+  if (last.length) modeBounce(last[0]);
+  modeChanged();
+}
+
+// The items in the page show the selection.
+function modeRepaint() {
   modeItems().forEach(function (el) {
     if (el._selCheck) modePaint(el, modeEntry(el));
   });
-  var last = elementsFor(to);
-  if (last.length) modeBounce(last[0]);
 }
+
+// Tells the page the selection changed.
+function modeChanged() {
+  doc.dispatchEvent(new CustomEvent('gows-selection', { detail: { count: selected.size } }));
+}
+
+// Selects every item the page shows now, as filtered: the list's and
+// the grid's, the rows and tiles not built included (the filter's lists,
+// not the DOM). Not those with a tombstone.
+function selectAll() {
+  if (!modeOn) return;
+  [vis.files, vis.videos, vis.photos].forEach(function (list) {
+    for (var i = 0; i < list.length; i++) {
+      if (!tombstones.has(list[i].name)) selected.add(list[i].name);
+    }
+  });
+  modeRepaint();
+  modeChanged();
+}
+
+// Empties the selection; the mode stays.
+function clearSelection() {
+  if (!modeOn) return;
+  selected.clear();
+  modeLast = null;
+  modeRepaint();
+  modeChanged();
+}
+
+// The item named has a tombstone now (write.js): it can't stay selected.
+function modeForget(name) {
+  if (!modeOn || !selected.delete(name)) return;
+  if (modeLast === name) modeLast = null;
+  elementsFor(name).forEach(function (el) {
+    if (el._selCheck) modePaint(el, modeEntry(el));
+  });
+  modeChanged();
+}
+
+// ===== The action bar =====
+
+var MODE_BAR_ACTS = [
+  { act: 'all', label: 'Select all', svg: '<rect x="7.5" y="7.5" width="13" height="13" rx="3.5" /><path d="M4 15.5V7a3.5 3.5 0 013.5-3.5H16" /><path d="M10.6 14.1l2.2 2.2 4.2-4.6" />' },
+  { act: 'clear', label: 'Clear', svg: '<circle cx="12" cy="12" r="8.5" /><path d="M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6" />' },
+  { act: 'trash', label: 'Trash', svg: '<use href="#ui-trash" />', op: 'delete' },
+  { act: 'done', label: 'Done', svg: '<path d="M5.5 12.5l4.2 4.2 8.8-9.4" />' }
+];
+
+// A bar (where: 'hero' or 'toolbar'), with the actions ops allows.
+function modeBarMake(where, ops) {
+  var el = doc.createElement('div');
+  el.className = 'sel-bar sel-bar-' + where;
+  el.setAttribute('role', 'toolbar');
+  el.setAttribute('aria-label', 'Selection');
+  // Only fixed markup here: the count is set as text (modeBarSync).
+  el.innerHTML = '<span class="sel-count" aria-live="polite"></span>' + MODE_BAR_ACTS.filter(function (a) {
+    return !a.op || (ops && ops[a.op]);
+  }).map(function (a) {
+    return '<button type="button" class="icon-btn sel-btn sel-act' + (a.act === 'done' ? ' on' : '') + (a.act === 'trash' ? ' sel-trash' : '') +
+      '" data-act="' + a.act + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + a.svg + '</svg><span class="sel-btn-label">' + a.label + '</span></button>';
+  }).join('');
+  var bar = { el: el, count: el.querySelector('.sel-count'), acts: {} };
+  el.querySelectorAll('[data-act]').forEach(function (b) { bar.acts[b.getAttribute('data-act')] = b; });
+  el.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-act]');
+    if (!b) return;
+    if (b.getAttribute('aria-disabled') === 'true') { e.preventDefault(); return; }
+    var run = modeActions[b.getAttribute('data-act')];
+    if (run) run();
+  });
+  return bar;
+}
+
+function modeAble(b, on, title) {
+  if (!b) return;
+  b.setAttribute('aria-disabled', on ? 'false' : 'true');
+  b.title = title;
+}
+
+// The bars show the count n (rolling to it, when it changed in the mode)
+// and what can be done with n items.
+function modeBarSync(n) {
+  var text = n + ' selected', roll = modeShown >= 0 && n !== modeShown;
+  modeBars.forEach(function (bar) {
+    bar.count.textContent = text;
+    if (roll) {
+      playMotion(bar.count, [
+        { transform: 'translateY(' + (n > modeShown ? '' : '-') + '0.45em)', opacity: 0 },
+        { transform: 'none', opacity: 1 }
+      ], { duration: MODE_ROLL_MS, easing: MODE_SPRING });
+    }
+    modeAble(bar.acts.all, true, 'Select all shown');
+    modeAble(bar.acts.clear, n > 0, n ? 'Clear the selection' : 'Nothing selected');
+    modeAble(bar.acts.trash, n > 0, n ? 'Move ' + plural(n, 'item', 'items') + ' to the trash' : 'Select items to move them to the trash');
+    modeAble(bar.acts.done, true, 'Done selecting (Esc)');
+  });
+  modeShown = n;
+}
+
+// The bar on screen: the toolbar's once the title has traveled there.
+function modeBarShown() {
+  var tb = $('toolbar');
+  return modeBars[tb && tb.classList.contains('title-docked') && modeBars.length > 1 ? 1 : 0] || null;
+}
+
+// Entering: the title gives way (write.css), the count fades up and the
+// actions spring in beside it, one after another.
+function modeBarIn() {
+  if (!modeBars.length) return;
+  clearTimeout(modeBarTimer);
+  modeBarTimer = 0;
+  root.classList.remove('sel-bar-out');
+  root.classList.add('sel-actions');
+  modeBars.forEach(function (bar) {
+    modeBarCancel(bar);
+    playMotion(bar.count, [
+      { transform: 'translateY(0.3em)', opacity: 0 },
+      { transform: 'none', opacity: 1 }
+    ], { duration: MODE_FADE_MS, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+    bar.el.querySelectorAll('[data-act]').forEach(function (b, i) {
+      playMotion(b, [
+        { transform: 'scale(0.6)', opacity: 0 },
+        { transform: 'scale(1.06)', opacity: 1, offset: 0.6 },
+        { transform: 'scale(1)', opacity: 1 }
+      ], { duration: MODE_BAR_POP_MS, delay: (i + 1) * MODE_BAR_STAGGER_MS, easing: MODE_SPRING, fill: 'backwards' });
+    });
+  });
+}
+
+// The way out of the bar's elements, called off.
+function modeBarCancel(bar) {
+  if (bar.out) bar.out.forEach(function (a) { a.cancel(); });
+  bar.out = null;
+}
+
+// Leaving: the bar fades out (at once with reduced motion), then the
+// title is back alone.
+function modeBarOut() {
+  if (!modeBars.length) return;
+  root.classList.remove('sel-actions');
+  if (reducedMotion.matches) return;
+  root.classList.add('sel-bar-out');
+  modeBars.forEach(function (bar) {
+    bar.out = [bar.count].concat(Array.prototype.slice.call(bar.el.querySelectorAll('[data-act]'))).map(function (el) {
+      return playMotion(el, [{ opacity: 1 }, { opacity: 0, transform: 'scale(0.92)' }], { duration: MODE_OUT_MS, easing: 'ease-in', fill: 'forwards' });
+    }).filter(Boolean);
+  });
+  modeBarTimer = setTimeout(function () {
+    modeBarTimer = 0;
+    root.classList.remove('sel-bar-out');
+    modeBars.forEach(modeBarCancel);
+  }, MODE_OUT_MS);
+}
+
 
 function modeSyncButton() {
   if (!modeButton) return;
@@ -331,6 +527,15 @@ function modeSyncButton() {
     });
     modeButton = b;
     modeSyncButton();
+
+    // The action bars: after the page title, and after the toolbar's.
+    [['hero', $('title')], ['toolbar', $('tb-title')]].forEach(function (p) {
+      if (!p[1] || !p[1].parentNode) return;
+      var made = modeBarMake(p[0], w.ops);
+      p[1].parentNode.insertBefore(made.el, p[1].nextSibling);
+      modeBars.push(made);
+    });
+    modeBarSync(0);
   }
 
   // In the mode a click toggles, and nothing opens: not a link, not the
@@ -387,6 +592,12 @@ function modeSyncButton() {
       var it = modeEntry(el);
       if (el._selLine && got.has(it.name)) modePaint(el, it);
     });
+  });
+
+  // The bars' counts follow the selection (not on the way out: the bar
+  // fades with what it had).
+  doc.addEventListener('gows-selection', function (e) {
+    if (modeOn) modeBarSync(e.detail.count);
   });
 
   addEventListener('scroll', function () { if (modeOn) modeAskSoon(); }, { passive: true });

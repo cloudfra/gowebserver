@@ -7103,6 +7103,7 @@
       --sel-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
     }
 
+     
     html.selecting .files-body .row {
       height: calc(var(--row-pad-y) * 2 + 25px + var(--sel-line-h));
     }
@@ -7252,6 +7253,7 @@
     }
 
     @media (max-width: 640px) {
+       
       html.selecting .files-body .row {
         height: calc((var(--row-pad-y) - 5px) * 2 + 44px + var(--sel-line-h));
       }
@@ -7285,11 +7287,146 @@
     }
 
      
+    .sel-bar {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    html.sel-actions .sel-bar,
+    html.sel-bar-out .sel-bar {
+      display: flex;
+    }
+
+    .sel-count {
+      flex: 0 1 auto;
+      min-width: 0;
+      margin-right: 6px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    .sel-act {
+      flex: none;
+    }
+
+    .sel-act[aria-disabled="true"] {
+      opacity: 0.4;
+      cursor: default;
+    }
+
+    .sel-act.sel-trash:not([aria-disabled="true"]) {
+      color: light-dark(#d93036, #ff5d63);
+    }
+
+    .sel-act.on {
+      margin-left: 4px;
+    }
+
+     
+    .hero .title {
+      transition: opacity 0.2s;
+    }
+
+    html.sel-actions .hero .title {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .hero > .sel-bar {
+      font-size: clamp(1.75rem, 1.15rem + 2.6vw, 2.875rem);
+      height: 1.08em;
+      margin-top: -1.08em;
+      opacity: calc(1 - var(--title-p, 0));
+    }
+
+    .hero > .sel-bar .sel-count {
+      font-size: 0.78em;
+    }
+
+    .hero.title-docked > .sel-bar {
+      visibility: hidden;
+    }
+
+     
+    html.sel-actions .tb-title,
+    html.sel-bar-out .tb-title {
+      display: none;
+    }
+
+    .toolbar > .sel-bar {
+      flex: 0 1 auto;
+      gap: 6px;
+      visibility: hidden;
+      opacity: 0;
+    }
+
+    .toolbar.title-docked > .sel-bar {
+      visibility: visible;
+      opacity: 1;
+    }
+
+    .toolbar > .sel-bar .sel-count {
+      font-size: 1.0625rem;
+    }
+
+     
+    html.sel-actions #select {
+      display: none;
+    }
+
+     
+    @media (max-width: 1100px) {
+      .toolbar > .sel-bar .sel-act:not(.on) .sel-btn-label {
+        display: none;
+      }
+
+      .toolbar > .sel-bar .sel-act:not(.on) {
+        width: 38px;
+        padding: 0;
+        justify-content: center;
+      }
+    }
+
+     
+    @media (max-width: 640px) {
+      .hero > .sel-bar .sel-act:not(.on) .sel-btn-label {
+        display: none;
+      }
+
+      .hero > .sel-bar .sel-act:not(.on) {
+        width: 38px;
+        padding: 0;
+        justify-content: center;
+      }
+
+      .toolbar > .sel-bar {
+        position: absolute;
+         
+        inset: 0 0 1px;
+        z-index: 1;
+        padding: 0 max(var(--gutter), env(safe-area-inset-right)) 0 max(var(--gutter), env(safe-area-inset-left));
+        background: var(--bg);
+      }
+
+      .toolbar > .sel-bar .sel-count {
+        margin-right: auto;
+      }
+    }
+
+     
     @media (prefers-reduced-motion: reduce) {
       .files-body .row-icon,
       .media .tile,
       .sel-check,
-      .sel-check path {
+      .sel-check path,
+      .hero .title {
         transition: none;
       }
     }
@@ -15829,6 +15966,8 @@
         var t = { id: id, deadline: deadline, due: Math.max(now, deadline + STATUS_LAG_MS), locked: left <= UNDO_MARGIN_MS, undoing: false, probing: false, els: had ? had.els : [] };
         tombstones.set(name, t);
         tombIds.set(id, name);
+        
+        if (typeof modeForget === 'function') modeForget(name);
         syncWatch();
         elementsFor(name).forEach(function (el) { drawTomb(el, name, t, rise); });
         if (!t.locked) t.lockTimer = setTimeout(function () { lock(t); }, left - UNDO_MARGIN_MS);
@@ -16343,7 +16482,10 @@
       var LONG_PRESS_MS = 500, LONG_PRESS_SLOP = 10;
       
       
+      
+      
       var pressed = null;
+      var PRESS_CLICK_MS = 400;
 
       
       function pressSwallowed(el, e) {
@@ -16700,17 +16842,42 @@
           var el = itemElement(e.target);
           if (!el || tombstones.has(itemName(el)) || (e.target.closest && e.target.closest('.swipe-panel'))) return;
           held = { el: el, x: e.clientX, y: e.clientY, id: e.pointerId, type: e.pointerType, timer: setTimeout(pressFire, LONG_PRESS_MS) };
+          
+          
+          doc.addEventListener('pointermove', pressMove);
+          doc.addEventListener('pointerup', pressLift);
+          doc.addEventListener('pointercancel', pressLift);
         }
 
         function pressMove(e) {
           if (held && e.pointerId === held.id && Math.hypot(e.clientX - held.x, e.clientY - held.y) >= LONG_PRESS_SLOP) pressEnd();
         }
 
+        function pressLift(e) {
+          if (held && e.pointerId === held.id) pressEnd();
+        }
+
         function pressEnd() {
           if (!held) return;
           clearTimeout(held.timer);
           held = null;
+          pressUnlisten();
         }
+
+        function pressUnlisten() {
+          doc.removeEventListener('pointermove', pressMove);
+          doc.removeEventListener('pointerup', pressLift);
+          doc.removeEventListener('pointercancel', pressLift);
+        }
+
+        
+        
+        function pressLetGo() {
+          var p = pressed;
+          if (p) setTimeout(function () { if (pressed === p) pressed = null; }, PRESS_CLICK_MS);
+        }
+        doc.addEventListener('pointerup', pressLetGo);
+        doc.addEventListener('pointercancel', pressLetGo);
 
         
         
@@ -16719,6 +16886,7 @@
           held = null;
           if (!p) return;
           clearTimeout(p.timer);
+          pressUnlisten();
           if (!p.el.isConnected) return;
           pressed = p.el;
           finger = null;
@@ -16784,7 +16952,6 @@
         }
 
         function onMove(e) {
-          pressMove(e);
           var f = finger;
           if (!f || e.pointerId !== f.id) return;
           var dx = e.clientX - f.x, dy = e.clientY - f.y;
@@ -16866,6 +17033,9 @@
         }, true);
 
         doc.addEventListener('keydown', function (e) {
+          
+          
+          if (!/^(Shift|Control|Alt|Meta)$/.test(e.key)) pressed = null;
           if (e.key === 'Escape' && swipeOpen) {
             closeSwipe();
             e.preventDefault();
@@ -17133,6 +17303,15 @@
       
       
       
+      
+      
+      
+      
+      
+      
+      
+      
+      
 
       
       
@@ -17142,6 +17321,9 @@
       
       
       var MODE_NEAR_PX = 300, MODE_SETTLE_MS = 150;
+      
+      
+      var MODE_BAR_STAGGER_MS = 40, MODE_BAR_POP_MS = 360, MODE_ROLL_MS = 220;
 
       
       var selected = new Set();
@@ -17153,6 +17335,19 @@
       var modeAskTimer = 0;
       
       var modeButton = null;
+      
+      
+      var modeBars = [];
+      
+      
+      var modeShown = -1, modeBarTimer = 0;
+      
+      
+      var modeActions = {
+        all: function () { selectAll(); },
+        clear: function () { clearSelection(); },
+        done: function () { leaveMode(); }
+      };
 
       function inMode() {
         return modeOn;
@@ -17343,6 +17538,12 @@
           if (!had && modeNear(el, 0)) modeIn(el, i++);
         });
         modeSyncButton();
+        modeShown = -1;
+        modeBarIn();
+        modeChanged();
+        
+        var shown = modeBarShown();
+        if (modeButton && doc.activeElement === modeButton && shown && shown.acts.done) shown.acts.done.focus();
         modeAskNear();
       }
 
@@ -17356,6 +17557,10 @@
         clearTimeout(modeAskTimer);
         modeAskTimer = 0;
         modeSyncButton();
+        var focused = modeBars.some(function (bar) { return bar.el.contains(doc.activeElement); });
+        modeBarOut();
+        if (focused && modeButton) modeButton.focus();
+        modeChanged();
         var i = 0;
         modeItems().forEach(function (el) {
           if (!el._selCheck) return;
@@ -17393,6 +17598,7 @@
           modeMark(el);
           modeBounce(el);
         });
+        modeChanged();
         return on;
       }
 
@@ -17411,12 +17617,172 @@
         for (i = Math.min(a, b); i <= Math.max(a, b); i++) {
           if (!tombstones.has(order[i].name)) selected.add(order[i].name);
         }
+        modeRepaint();
+        var last = elementsFor(to);
+        if (last.length) modeBounce(last[0]);
+        modeChanged();
+      }
+
+      
+      function modeRepaint() {
         modeItems().forEach(function (el) {
           if (el._selCheck) modePaint(el, modeEntry(el));
         });
-        var last = elementsFor(to);
-        if (last.length) modeBounce(last[0]);
       }
+
+      
+      function modeChanged() {
+        doc.dispatchEvent(new CustomEvent('gows-selection', { detail: { count: selected.size } }));
+      }
+
+      
+      
+      
+      function selectAll() {
+        if (!modeOn) return;
+        [vis.files, vis.videos, vis.photos].forEach(function (list) {
+          for (var i = 0; i < list.length; i++) {
+            if (!tombstones.has(list[i].name)) selected.add(list[i].name);
+          }
+        });
+        modeRepaint();
+        modeChanged();
+      }
+
+      
+      function clearSelection() {
+        if (!modeOn) return;
+        selected.clear();
+        modeLast = null;
+        modeRepaint();
+        modeChanged();
+      }
+
+      
+      function modeForget(name) {
+        if (!modeOn || !selected.delete(name)) return;
+        if (modeLast === name) modeLast = null;
+        elementsFor(name).forEach(function (el) {
+          if (el._selCheck) modePaint(el, modeEntry(el));
+        });
+        modeChanged();
+      }
+
+      
+
+      var MODE_BAR_ACTS = [
+        { act: 'all', label: 'Select all', svg: '<rect x="7.5" y="7.5" width="13" height="13" rx="3.5" /><path d="M4 15.5V7a3.5 3.5 0 013.5-3.5H16" /><path d="M10.6 14.1l2.2 2.2 4.2-4.6" />' },
+        { act: 'clear', label: 'Clear', svg: '<circle cx="12" cy="12" r="8.5" /><path d="M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6" />' },
+        { act: 'trash', label: 'Trash', svg: '<use href="#ui-trash" />', op: 'delete' },
+        { act: 'done', label: 'Done', svg: '<path d="M5.5 12.5l4.2 4.2 8.8-9.4" />' }
+      ];
+
+      
+      function modeBarMake(where, ops) {
+        var el = doc.createElement('div');
+        el.className = 'sel-bar sel-bar-' + where;
+        el.setAttribute('role', 'toolbar');
+        el.setAttribute('aria-label', 'Selection');
+        
+        el.innerHTML = '<span class="sel-count" aria-live="polite"></span>' + MODE_BAR_ACTS.filter(function (a) {
+          return !a.op || (ops && ops[a.op]);
+        }).map(function (a) {
+          return '<button type="button" class="icon-btn sel-btn sel-act' + (a.act === 'done' ? ' on' : '') + (a.act === 'trash' ? ' sel-trash' : '') +
+            '" data-act="' + a.act + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + a.svg + '</svg><span class="sel-btn-label">' + a.label + '</span></button>';
+        }).join('');
+        var bar = { el: el, count: el.querySelector('.sel-count'), acts: {} };
+        el.querySelectorAll('[data-act]').forEach(function (b) { bar.acts[b.getAttribute('data-act')] = b; });
+        el.addEventListener('click', function (e) {
+          var b = e.target.closest && e.target.closest('[data-act]');
+          if (!b) return;
+          if (b.getAttribute('aria-disabled') === 'true') { e.preventDefault(); return; }
+          var run = modeActions[b.getAttribute('data-act')];
+          if (run) run();
+        });
+        return bar;
+      }
+
+      function modeAble(b, on, title) {
+        if (!b) return;
+        b.setAttribute('aria-disabled', on ? 'false' : 'true');
+        b.title = title;
+      }
+
+      
+      
+      function modeBarSync(n) {
+        var text = n + ' selected', roll = modeShown >= 0 && n !== modeShown;
+        modeBars.forEach(function (bar) {
+          bar.count.textContent = text;
+          if (roll) {
+            playMotion(bar.count, [
+              { transform: 'translateY(' + (n > modeShown ? '' : '-') + '0.45em)', opacity: 0 },
+              { transform: 'none', opacity: 1 }
+            ], { duration: MODE_ROLL_MS, easing: MODE_SPRING });
+          }
+          modeAble(bar.acts.all, true, 'Select all shown');
+          modeAble(bar.acts.clear, n > 0, n ? 'Clear the selection' : 'Nothing selected');
+          modeAble(bar.acts.trash, n > 0, n ? 'Move ' + plural(n, 'item', 'items') + ' to the trash' : 'Select items to move them to the trash');
+          modeAble(bar.acts.done, true, 'Done selecting (Esc)');
+        });
+        modeShown = n;
+      }
+
+      
+      function modeBarShown() {
+        var tb = $('toolbar');
+        return modeBars[tb && tb.classList.contains('title-docked') && modeBars.length > 1 ? 1 : 0] || null;
+      }
+
+      
+      
+      function modeBarIn() {
+        if (!modeBars.length) return;
+        clearTimeout(modeBarTimer);
+        modeBarTimer = 0;
+        root.classList.remove('sel-bar-out');
+        root.classList.add('sel-actions');
+        modeBars.forEach(function (bar) {
+          modeBarCancel(bar);
+          playMotion(bar.count, [
+            { transform: 'translateY(0.3em)', opacity: 0 },
+            { transform: 'none', opacity: 1 }
+          ], { duration: MODE_FADE_MS, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+          bar.el.querySelectorAll('[data-act]').forEach(function (b, i) {
+            playMotion(b, [
+              { transform: 'scale(0.6)', opacity: 0 },
+              { transform: 'scale(1.06)', opacity: 1, offset: 0.6 },
+              { transform: 'scale(1)', opacity: 1 }
+            ], { duration: MODE_BAR_POP_MS, delay: (i + 1) * MODE_BAR_STAGGER_MS, easing: MODE_SPRING, fill: 'backwards' });
+          });
+        });
+      }
+
+      
+      function modeBarCancel(bar) {
+        if (bar.out) bar.out.forEach(function (a) { a.cancel(); });
+        bar.out = null;
+      }
+
+      
+      
+      function modeBarOut() {
+        if (!modeBars.length) return;
+        root.classList.remove('sel-actions');
+        if (reducedMotion.matches) return;
+        root.classList.add('sel-bar-out');
+        modeBars.forEach(function (bar) {
+          bar.out = [bar.count].concat(Array.prototype.slice.call(bar.el.querySelectorAll('[data-act]'))).map(function (el) {
+            return playMotion(el, [{ opacity: 1 }, { opacity: 0, transform: 'scale(0.92)' }], { duration: MODE_OUT_MS, easing: 'ease-in', fill: 'forwards' });
+          }).filter(Boolean);
+        });
+        modeBarTimer = setTimeout(function () {
+          modeBarTimer = 0;
+          root.classList.remove('sel-bar-out');
+          modeBars.forEach(modeBarCancel);
+        }, MODE_OUT_MS);
+      }
+
 
       function modeSyncButton() {
         if (!modeButton) return;
@@ -17445,6 +17811,15 @@
           });
           modeButton = b;
           modeSyncButton();
+
+          
+          [['hero', $('title')], ['toolbar', $('tb-title')]].forEach(function (p) {
+            if (!p[1] || !p[1].parentNode) return;
+            var made = modeBarMake(p[0], w.ops);
+            p[1].parentNode.insertBefore(made.el, p[1].nextSibling);
+            modeBars.push(made);
+          });
+          modeBarSync(0);
         }
 
         
@@ -17501,6 +17876,12 @@
             var it = modeEntry(el);
             if (el._selLine && got.has(it.name)) modePaint(el, it);
           });
+        });
+
+        
+        
+        doc.addEventListener('gows-selection', function (e) {
+          if (modeOn) modeBarSync(e.detail.count);
         });
 
         addEventListener('scroll', function () { if (modeOn) modeAskSoon(); }, { passive: true });

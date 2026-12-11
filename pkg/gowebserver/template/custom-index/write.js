@@ -450,6 +450,8 @@ function tombstone(name, id, remaining, rise, since) {
   var t = { id: id, deadline: deadline, due: Math.max(now, deadline + STATUS_LAG_MS), locked: left <= UNDO_MARGIN_MS, undoing: false, probing: false, els: had ? had.els : [] };
   tombstones.set(name, t);
   tombIds.set(id, name);
+  // A tombstone's item can't be selected (mode.js, when the page has it).
+  if (typeof modeForget === 'function') modeForget(name);
   syncWatch();
   elementsFor(name).forEach(function (el) { drawTomb(el, name, t, rise); });
   if (!t.locked) t.lockTimer = setTimeout(function () { lock(t); }, left - UNDO_MARGIN_MS);

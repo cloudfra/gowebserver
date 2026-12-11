@@ -37,8 +37,11 @@ var KEY_MENU_MS = 1000;
 // (more is a scroll, or a swipe).
 var LONG_PRESS_MS = 500, LONG_PRESS_SLOP = 10;
 // The row or tile a long press went off on: the click its release ends
-// in is the press's, not the item's. Until that click or the next press.
+// in is the press's, not the item's. Until that click, the next press or
+// key, or PRESS_CLICK_MS after the pointer lifts (a finger's press the
+// browser took over ends in no click at all).
 var pressed = null;
+var PRESS_CLICK_MS = 400;
 
 // Whether click e on el is the one a long press ends in; it's swallowed.
 function pressSwallowed(el, e) {
@@ -395,17 +398,42 @@ function closeSwipe(instant) {
     var el = itemElement(e.target);
     if (!el || tombstones.has(itemName(el)) || (e.target.closest && e.target.closest('.swipe-panel'))) return;
     held = { el: el, x: e.clientX, y: e.clientY, id: e.pointerId, type: e.pointerType, timer: setTimeout(pressFire, LONG_PRESS_MS) };
+    // The pointer may leave the list or the grid while it's held (a
+    // mouse dragged out): the document hears it, only while it's held.
+    doc.addEventListener('pointermove', pressMove);
+    doc.addEventListener('pointerup', pressLift);
+    doc.addEventListener('pointercancel', pressLift);
   }
 
   function pressMove(e) {
     if (held && e.pointerId === held.id && Math.hypot(e.clientX - held.x, e.clientY - held.y) >= LONG_PRESS_SLOP) pressEnd();
   }
 
+  function pressLift(e) {
+    if (held && e.pointerId === held.id) pressEnd();
+  }
+
   function pressEnd() {
     if (!held) return;
     clearTimeout(held.timer);
     held = null;
+    pressUnlisten();
   }
+
+  function pressUnlisten() {
+    doc.removeEventListener('pointermove', pressMove);
+    doc.removeEventListener('pointerup', pressLift);
+    doc.removeEventListener('pointercancel', pressLift);
+  }
+
+  // The pointer lifted (or the browser took it), wherever it was: a
+  // press that went off keeps its click only a moment.
+  function pressLetGo() {
+    var p = pressed;
+    if (p) setTimeout(function () { if (pressed === p) pressed = null; }, PRESS_CLICK_MS);
+  }
+  doc.addEventListener('pointerup', pressLetGo);
+  doc.addEventListener('pointercancel', pressLetGo);
 
   // The press went off: the select mode, with the item in it (or, in a
   // read-only folder, a shake). Not a swipe, and not a click.
@@ -414,6 +442,7 @@ function closeSwipe(instant) {
     held = null;
     if (!p) return;
     clearTimeout(p.timer);
+    pressUnlisten();
     if (!p.el.isConnected) return;
     pressed = p.el;
     finger = null;
@@ -479,7 +508,6 @@ function closeSwipe(instant) {
   }
 
   function onMove(e) {
-    pressMove(e);
     var f = finger;
     if (!f || e.pointerId !== f.id) return;
     var dx = e.clientX - f.x, dy = e.clientY - f.y;
@@ -561,6 +589,9 @@ function closeSwipe(instant) {
   }, true);
 
   doc.addEventListener('keydown', function (e) {
+    // A key's click (Enter) is never a long press's. A modifier held
+    // through the press isn't a key's.
+    if (!/^(Shift|Control|Alt|Meta)$/.test(e.key)) pressed = null;
     if (e.key === 'Escape' && swipeOpen) {
       closeSwipe();
       e.preventDefault();

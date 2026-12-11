@@ -43,11 +43,12 @@ const FINE = '(hover: hover) and (pointer: fine), (any-hover: hover) and (any-po
 function setup(opts) {
   opts = opts || {};
   const details = [], held = [];
-  const pg = page('<p id="summary"></p><p id="no-match" hidden></p><div class="toolbar" id="toolbar"><input id="filter">' +
+  const pg = page('<header class="hero" id="hero"><nav id="crumbs"></nav><h1 class="title" id="title">Trip</h1><p id="summary"></p></header>' +
+    '<p id="no-match" hidden></p><div class="toolbar" id="toolbar"><span class="tb-title" id="tb-title">Trip</span><input id="filter">' +
     '<button id="theme"></button></div><div id="files-body"></div><div id="media"></div><div id="elsewhere"></div>', {
     media: Object.assign({ [FINE]: true }, opts.media),
     globals: {
-      GOWS: { sort: 'name', thumbs: false, videoThumbs: false, files: FILES, media: MEDIA, write: opts.write || { ops: { delete: true }, readOnly: false } },
+      GOWS: { sort: 'name', thumbs: false, videoThumbs: false, files: opts.files || FILES, media: opts.mediaItems || MEDIA, write: opts.write || { ops: { delete: true }, readOnly: false } },
       IntersectionObserver: class { observe() { } unobserve() { } },
       CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
       Event: class { constructor(type, init) { this.type = type; this.bubbles = !!(init && init.bubbles); } },
@@ -64,7 +65,7 @@ function setup(opts) {
   pg.grid = { relayout: () => { } };
   const d = load(pg, ['page-theme/hover-panel.js', 'custom-index/util.js', 'custom-index/data.js', 'custom-index/folders.js', 'custom-index/list.js',
     'custom-index/write.js', 'custom-index/select.js', 'custom-index/details.js', 'custom-index/mode.js'],
-  ['all', 'applyFilter', 'fileList', 'enterMode', 'leaveMode', 'inMode', 'selected', 'toggle', 'selectRange', 'tombstone']);
+  ['all', 'applyFilter', 'fileList', 'enterMode', 'leaveMode', 'inMode', 'selected', 'toggle', 'selectRange', 'tombstone', 'selectAll', 'clearSelection']);
   d.applyFilter('');
   const doc = pg.document;
   const rowOf = (name) => d.fileList.rows().find((r) => r._file.name === name) || null;
@@ -439,4 +440,241 @@ test('entering again while leaving keeps the items as they are', () => {
   assert.ok(checkOf(row));
   assert.ok(row.classList.contains('selected'));
   (checkOf(row).animations || []).filter((a) => a.options.fill === 'forwards').forEach((a) => assert.notEqual(a.playState, 'finished', 'the way out was called off'));
+});
+
+// ===== The action bar =====
+
+const bars = (t) => [t.doc.querySelector('#hero .sel-bar'), t.doc.querySelector('#toolbar .sel-bar')];
+const countOf = (bar) => bar.querySelector('.sel-count').textContent;
+const act = (bar, name) => bar.querySelector('[data-act=' + name + ']');
+const acts = (bar) => bar.querySelectorAll('[data-act]').map((b) => b.getAttribute('data-act'));
+const actions = (t) => t.doc.documentElement.classList.contains('sel-actions');
+
+// n files, every third with "x" in its name.
+function many(n) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const name = 'f' + String(i).padStart(5, '0') + (i % 3 ? '' : 'x') + '.dat';
+    out.push([0, name, name, 'text', 100 + i, '2024-01-01']);
+  }
+  return out;
+}
+
+test('the bar: over the title in the header, in the title\'s place in the toolbar', () => {
+  const t = setup();
+  const [hero, tb] = bars(t);
+  assert.ok(hero && tb, 'both bars');
+  assert.ok(t.doc.getElementById('title').nextSibling === hero, 'after the page title');
+  assert.ok(t.doc.getElementById('tb-title').nextSibling === tb, 'after the toolbar\'s title');
+  for (const bar of [hero, tb]) {
+    assert.deepEqual(acts(bar), ['all', 'clear', 'trash', 'done']);
+    assert.deepEqual(bar.querySelectorAll('[data-act] .sel-btn-label').map((l) => l.textContent), ['Select all', 'Clear', 'Trash', 'Done']);
+  }
+  assert.ok(!actions(t), 'not shown outside the mode');
+  t.d.enterMode('a b.txt');
+  assert.ok(actions(t), 'the title gives way to the bar');
+  assert.deepEqual(bars(t).map(countOf), ['1 selected', '1 selected']);
+  t.d.toggle('c.mp3');
+  t.d.toggle('d.txt');
+  assert.deepEqual(bars(t).map(countOf), ['3 selected', '3 selected'], 'the toolbar mirrors the header');
+  t.d.toggle('d.txt');
+  t.d.toggle('c.mp3');
+  t.d.toggle('a b.txt');
+  assert.deepEqual(bars(t).map(countOf), ['0 selected', '0 selected']);
+});
+
+test('no bar without delete: Trash left out; none at all read-only', () => {
+  const t = setup({ write: { ops: {}, readOnly: false } });
+  assert.deepEqual(acts(bars(t)[0]), ['all', 'clear', 'done']);
+  const ro = setup({ write: { ops: { delete: true }, readOnly: true } });
+  assert.deepEqual(bars(ro), [null, null]);
+});
+
+test('a selection change is told (gows-selection) with the count', () => {
+  const t = setup();
+  const seen = [];
+  t.doc.addEventListener('gows-selection', (e) => seen.push(e.detail.count));
+  t.d.enterMode('a b.txt');
+  t.d.toggle('c.mp3');
+  t.d.selectRange('c.mp3', 'd.txt');
+  t.d.tombstone('d.txt', 'id1', 15000, false, 0);
+  click(act(bars(t)[0], 'all'));
+  click(act(bars(t)[0], 'clear'));
+  t.d.toggle('c.mp3');
+  t.d.leaveMode();
+  // Select all: Trip #1, a b.txt, c.mp3 and the grid's two; not d.txt.
+  assert.deepEqual(seen, [1, 2, 3, 2, 5, 0, 1, 0]);
+});
+
+test('Select all takes what the filter shows, rows not built included; clearing the filter adds nothing', () => {
+  const files = many(1200);
+  const t = setup({ files });
+  t.d.applyFilter('x');
+  const shown = files.filter((f) => f[2].includes('x')).map((f) => f[2]);
+  assert.ok(t.d.fileList.rows().length < shown.length, 'not every row is built');
+  t.d.enterMode();
+  t.d.tombstone(shown[5], 'id1', 15000, false, 0);
+  click(act(bars(t)[1], 'all'));
+  const want = shown.filter((n) => n !== shown[5]);
+  assert.deepEqual(t.sel(), want.slice().sort(), 'the filtered files, but not a tombstone\'s');
+  assert.deepEqual(bars(t).map(countOf), [want.length + ' selected', want.length + ' selected']);
+  t.d.applyFilter('');
+  assert.equal(t.d.selected.size, want.length, 'the rest aren\'t added');
+  const row = t.rowOf('f00001.dat');
+  assert.ok(row, 'built');
+  assert.ok(!row.classList.contains('selected'), 'a row built now isn\'t selected');
+});
+
+test('Select all takes the grid\'s too, as filtered', () => {
+  const t = setup();
+  t.d.applyFilter('.mp');
+  t.d.enterMode();
+  t.d.selectAll();
+  assert.deepEqual(t.sel(), ['c.mp3', 'v.mp4']);
+  const tile = t.tileFor('v.mp4');
+  t.d.leaveMode();
+  t.d.enterMode();
+  t.d.selectAll();
+  assert.ok(tile.classList.contains('selected'), 'a tile in the page shows it');
+});
+
+test('Clear empties the selection and stays; Trash is off with nothing selected, and says why', () => {
+  const t = setup();
+  t.d.enterMode();
+  for (const bar of bars(t)) {
+    assert.equal(act(bar, 'trash').getAttribute('aria-disabled'), 'true');
+    assert.match(act(bar, 'trash').title, /Select/);
+    assert.equal(act(bar, 'clear').getAttribute('aria-disabled'), 'true');
+  }
+  t.d.toggle('a b.txt');
+  t.d.toggle('d.txt');
+  for (const bar of bars(t)) {
+    assert.equal(act(bar, 'trash').getAttribute('aria-disabled'), 'false');
+    assert.equal(act(bar, 'trash').title, 'Move 2 items to the trash');
+  }
+  t.d.toggle('d.txt');
+  assert.equal(act(bars(t)[0], 'trash').title, 'Move 1 item to the trash');
+  click(act(bars(t)[0], 'clear'));
+  assert.ok(t.d.inMode(), 'still in the mode');
+  assert.deepEqual(t.sel(), []);
+  assert.ok(!t.rowOf('a b.txt').classList.contains('selected'), 'the rows show it');
+  assert.equal(act(bars(t)[1], 'trash').getAttribute('aria-disabled'), 'true');
+  const e = click(act(bars(t)[0], 'trash'));
+  assert.ok(e.defaultPrevented, 'a disabled button does nothing');
+});
+
+test('Done leaves; the focus goes from the toolbar\'s Select to the shown bar\'s Done and back', () => {
+  const t = setup();
+  const b = t.button();
+  b.focus();
+  click(b);
+  assert.ok(t.doc.activeElement === act(bars(t)[0], 'done'), 'the header\'s, the title not having traveled');
+  click(t.doc.activeElement);
+  assert.ok(!t.d.inMode());
+  assert.ok(t.doc.activeElement === b, 'back to Select');
+  t.doc.getElementById('toolbar').classList.add('title-docked');
+  click(b);
+  assert.ok(t.doc.activeElement === act(bars(t)[1], 'done'), 'the toolbar\'s, once the title is there');
+  t.doc.body.fire('keydown', { key: 'Escape', cancelable: true });
+  assert.ok(t.doc.activeElement === b);
+});
+
+test('names never reach the bar, nor as HTML', () => {
+  const name = '<img src=x onerror=alert(1)>.txt';
+  const t = setup({ files: [[0, 'evil.txt', name, 'text', 10, '2024-01-01']] });
+  t.d.enterMode(name);
+  for (const bar of bars(t)) {
+    assert.equal(countOf(bar), '1 selected');
+    assert.equal(bar.querySelectorAll('img').length, 0);
+    assert.ok(!bar.textContent.includes('img'));
+    bar.querySelectorAll('[data-act]').forEach((b) => assert.ok(!b.title.includes('img')));
+  }
+});
+
+test('with motion: the actions spring in, staggered; the count rolls; leaving fades the bar out', () => {
+  const t = setup();
+  t.d.enterMode();
+  const springs = bars(t)[0].querySelectorAll('[data-act]').map((b) => (b.animations || [])[0]);
+  springs.forEach((a) => assert.ok(a, 'each springs in'));
+  assert.deepEqual(springs.map((a) => a.options.delay), [40, 80, 120, 160]);
+  const count = bars(t)[0].querySelector('.sel-count');
+  const before = (count.animations || []).length;
+  t.d.toggle('a b.txt');
+  assert.equal(count.animations.length, before + 1, 'the count rolls');
+  t.d.leaveMode();
+  assert.ok(!actions(t), 'the title comes back');
+  assert.ok(t.doc.documentElement.classList.contains('sel-bar-out'), 'the bar fades out first');
+  t.pg.tick(1000);
+  assert.ok(!t.doc.documentElement.classList.contains('sel-bar-out'));
+  t.d.enterMode();
+  t.d.leaveMode();
+  t.d.enterMode();
+  assert.ok(!t.doc.documentElement.classList.contains('sel-bar-out'), 'entering again calls the way out off');
+  t.pg.tick(1000);
+  assert.ok(actions(t));
+});
+
+test('reduced motion: the bar swaps at once', () => {
+  const t = setup({ media: { [REDUCE]: true } });
+  t.d.enterMode();
+  t.d.toggle('a b.txt');
+  for (const bar of bars(t)) bar.querySelectorAll('*').forEach((el) => assert.deepEqual(el.animations, undefined));
+  t.d.leaveMode();
+  assert.ok(!t.doc.documentElement.classList.contains('sel-bar-out'));
+});
+
+test('a tombstone\'s item leaves the selection', () => {
+  const t = setup();
+  t.d.enterMode('a b.txt');
+  t.d.toggle('d.txt');
+  t.d.tombstone('d.txt', 'id1', 15000, false, 0);
+  assert.deepEqual(t.sel(), ['a b.txt']);
+  assert.equal(countOf(bars(t)[0]), '1 selected');
+});
+
+// ===== The long press, carried from select.js =====
+
+test('a finger\'s long press with no click after it doesn\'t eat a later Enter', () => {
+  const t = setup();
+  const row = t.rowOf('a b.txt');
+  row.fire('pointerdown', at('touch', 100, 140));
+  t.pg.tick(500);
+  assert.ok(t.d.inMode());
+  // The browser took the touch over (its own menu, a scroll): no click.
+  row.fire('pointercancel', at('touch', 100, 140));
+  const other = t.rowOf('d.txt');
+  other.querySelector('.row-main').fire('keydown', { key: 'Enter' });
+  const e = click(other.querySelector('.name'));
+  assert.ok(t.d.selected.has('d.txt'), 'the Enter\'s click toggles');
+  assert.ok(e.defaultPrevented);
+  t.d.leaveMode();
+  // And on its own, in a while, it's let go too.
+  row.fire('pointerdown', at('mouse', 100, 140));
+  t.pg.tick(500);
+  row.fire('pointerup', at('mouse', 100, 140));
+  t.pg.tick(1000);
+  click(row.querySelector('.name'));
+  assert.ok(!t.d.selected.has('a b.txt'), 'a later click on the same row is a click');
+});
+
+test('a mouse pressed on a row and dragged out of the list isn\'t a long press', () => {
+  const t = setup();
+  const row = t.rowOf('a b.txt');
+  const before = (t.doc.listeners.pointermove || []).length;
+  row.fire('pointerdown', at('mouse', 100, 140));
+  assert.equal((t.doc.listeners.pointermove || []).length, before + 1, 'the document listens while it\'s held');
+  t.pg.tick(200);
+  t.doc.getElementById('elsewhere').fire('pointermove', at('mouse', 100, 160));
+  t.pg.tick(400);
+  assert.ok(!t.d.inMode());
+  assert.equal((t.doc.listeners.pointermove || []).length, before, 'and stops once it isn\'t');
+  row.fire('pointerdown', at('mouse', 100, 140));
+  t.pg.tick(200);
+  t.doc.getElementById('elsewhere').fire('pointerup', at('mouse', 100, 140));
+  t.pg.tick(400);
+  assert.ok(!t.d.inMode(), 'released outside: no press either');
+  row.fire('pointerdown', at('mouse', 100, 140));
+  t.pg.tick(500);
+  assert.ok(t.d.inMode(), 'held still, it goes off');
+  assert.equal((t.doc.listeners.pointermove || []).length, before);
 });
