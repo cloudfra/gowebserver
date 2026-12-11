@@ -128,6 +128,10 @@ function openItemMenu(el, name, x, y) {
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', name);
   var actions = itemActions(name);
+  // A grid tile's Picture in picture: lifted where it is (grid.js), as
+  // its P key does. Not in the select mode, where nothing opens.
+  var it = el && el._item;
+  if (it && grid && grid.lift && !inMode()) actions.push({ icon: 'ui-pip', label: 'Picture in picture', plain: true, run: function () { grid.lift(it); } });
   // Select: the select mode (mode.js), with this item in it.
   if (!inMode() && writeAnyOn()) actions.push({ icon: 'ui-select', label: 'Select', plain: true, run: function () { enterMode(name); } });
   menu.innerHTML = actions.map(function (a) {

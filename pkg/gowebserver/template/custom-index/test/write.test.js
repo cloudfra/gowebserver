@@ -70,7 +70,7 @@ function setup(answer, opts) {
   filter.value = opts.filter || '';
   // The page's scripts run this long after its load began.
   if (opts.startAt) pg.tick(opts.startAt);
-  const d = load(pg, ['custom-index/util.js', 'custom-index/data.js', 'custom-index/folders.js', 'custom-index/list.js', 'custom-index/write.js'],
+  const d = load(pg, ['custom-index/util.js', 'custom-index/data.js', 'custom-index/pip.js', 'custom-index/folders.js', 'custom-index/list.js', 'custom-index/write.js'],
     ['all', 'listEntries', 'vis', 'applyFilter', 'fileList', 'writeRequest', 'dropEntries', 'toast', 'shake', 'trashItems',
       'tombstone', 'tombstones', 'undoDelete', 'undoLatest', 'undoAll', 'writeStats', 'UNDO_MARGIN_MS', 'SHAKE_G', 'SHAKE_WINDOW_MS']);
   d.applyFilter(filter.value);
