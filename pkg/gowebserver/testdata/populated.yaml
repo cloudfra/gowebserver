@@ -35,3 +35,10 @@ debug:
   endpoint: /debugging
   shutdown: true
   diagnostics: /var/log/gowebserver-diagnostics.log
+write:
+  enabled: true
+  allowedOrigins:
+    - https://files.example.com
+  delete:
+    enabled: true
+    undo: 0s

@@ -53,12 +53,17 @@ func isSupportedGit(filePath string) bool {
 // newHandlerFromFS serves the content at fsSpec: the file browser, the
 // text viewer, thumbnails (when thumbs is set), videos' metadata and every
 // photo's, video's and song's details (with ff, which may be nil, for
-// what needs ffmpeg).
-func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer, ff *ffmpeg.FFmpeg) (http.Handler, func() error, error) {
+// what needs ffmpeg). The last parameter is what writes need, nil when they are off.
+func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer, ff *ffmpeg.FFmpeg, ws *writeSetup) (http.Handler, func() error, error) {
 	ctx := context.Background()
 	// fsSpec is probably breaking this.
 	if !isSupportedGit(fsSpec) && isSupportedHTTP(fsSpec) {
 		handler, err := newHTTPReverseProxy(fsSpec, mc)
+		if err == nil && ws != nil {
+			// Its mount's reason is "proxy": writes are refused here, not
+			// passed on.
+			handler = newWriteHandler(handler, nil, ws, mc)
+		}
 		return handler, nilFuncWithError, err
 	}
 
@@ -67,7 +72,7 @@ func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer,
 		return nil, nilFuncWithError, err
 	}
 
-	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, mc, thumbs)
+	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, mc, thumbs, ws)
 	if err != nil {
 		return nil, nilFuncWithError, err
 	}
@@ -80,7 +85,11 @@ func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer,
 		h = thumbs.handler(rv, nFS, fsSpec)
 	}
 	vm := newVideoMetaHandler(h, nFS, fsSpec, thumbs, ff)
-	return newMediaInfoHandler(vm, nFS, vm), nFS.Close, nil
+	h = newMediaInfoHandler(vm, nFS, vm)
+	if ws != nil {
+		h = newWriteHandler(h, nFS, ws, mc)
+	}
+	return h, nFS.Close, nil
 }
 
 func cleanPath(path string) string {
@@ -245,9 +254,27 @@ type customIndexReport struct {
 	Diagnostics           string
 	ApplicationVersion    string
 	ApplicationBuildstamp string
+	// Write is what the page may write here, nil when writes are off.
+	Write *pageWrite
+}
+
+// pageWrite is GOWS.write: the operations on and, for a folder that
+// can't be written, why ("archive", "git", "proxy", "unsupported").
+type pageWrite struct {
+	Ops pageWriteOps `json:"ops"`
+	// Undo is the window of a queued delete in milliseconds; Pending the
+	// deletes of this folder still waiting in it (never null).
+	Undo     int64           `json:"undo"`
+	Pending  []pendingStatus `json:"pending"`
+	ReadOnly any             `json:"readOnly"` // false or the reason
+}
+
+type pageWriteOps struct {
+	Delete bool `json:"delete"`
 }
 
 type customIndexHandler struct {
+	ws          *writeSetup
 	baseHandler http.Handler
 	baseFS      fs.FS
 	thumbs      *thumbnailer
@@ -438,6 +465,30 @@ func (c *customIndexHandler) serveListing(w http.ResponseWriter, r *http.Request
 		ApplicationVersion:    internal.Version(),
 		ApplicationBuildstamp: internal.Buildstamp(),
 	}
+	if c.ws != nil {
+		// The page's undo windows are counted from its load: a copy from
+		// the cache (back, forward) would offer an Undo too late.
+		w.Header().Set("Cache-Control", "no-store")
+		params.Write = &pageWrite{
+			Ops:      pageWriteOps{Delete: c.ws.cfg.DeleteOn()},
+			Undo:     c.ws.cfg.Delete.Undo.Milliseconds(),
+			Pending:  []pendingStatus{},
+			ReadOnly: false,
+		}
+		dir := path
+		if dir == "." {
+			dir = ""
+		}
+		if c.ws.queue != nil {
+			// The write handler keys its queue by the trimmed request path.
+			if p := c.ws.queue.Pending(c.ws, strings.Trim(dir, "/")); len(p) > 0 {
+				params.Write.Pending = p
+			}
+		}
+		if reason := folderReason(c.baseFS, c.ws, dir); reason != "" {
+			params.Write.ReadOnly = reason
+		}
+	}
 
 	allFiles := map[string]any{}
 	archiveDirs := map[string]fs.DirEntry{}
@@ -602,7 +653,7 @@ func statEntries(ctx context.Context, entries []fs.DirEntry) ([]fs.FileInfo, err
 	return infos, ctx.Err()
 }
 
-func newCustomIndex(baseHandler http.Handler, baseFS fs.FS, mc *monitoringContext, thumbs *thumbnailer) (http.Handler, error) {
+func newCustomIndex(baseHandler http.Handler, baseFS fs.FS, mc *monitoringContext, thumbs *thumbnailer, ws *writeSetup) (http.Handler, error) {
 	tmpl, err := createTemplate(customIndexHTML)
 	if err != nil {
 		return nil, err
@@ -615,6 +666,7 @@ func newCustomIndex(baseHandler http.Handler, baseFS fs.FS, mc *monitoringContex
 		baseHandler: baseHandler,
 		baseFS:      baseFS,
 		thumbs:      thumbs,
+		ws:          ws,
 		metrics:     metrics,
 		tmpl:        tmpl,
 	}, nil

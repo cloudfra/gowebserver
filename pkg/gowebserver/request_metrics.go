@@ -39,6 +39,7 @@ const (
 	handlerVideoMeta = "videometa" // a video's metadata, preview sprite or subtitles as WebVTT (videometa.go)
 	handlerMediaInfo = "mediainfo" // a photo's, video's or song's details for the info panel, and its world map (mediainfo.go)
 	handlerUpload    = "upload"
+	handlerWrite     = "write" // a change to a folder's files: POST FOLDER/?write (write.go)
 	handlerProxy     = "proxy" // passed on to another server
 	handlerIndex     = "index" // the list of served paths
 	handlerDebug     = "debug"
@@ -97,7 +98,7 @@ func newRequestMetrics(mc *monitoringContext) (*requestMetrics, error) {
 		return nil, err
 	}
 	if rm.firstByte, err = m.Float64Histogram("http_server_time_to_first_byte_seconds",
-		metric.WithDescription("From a request arriving to the first byte of its response, by handler (file, listing, thumbnail, videometa, richview, upload, proxy, index, debug)."),
+		metric.WithDescription("From a request arriving to the first byte of its response, by handler (file, listing, thumbnail, videometa, mediainfo, richview, upload, write, proxy, index, debug)."),
 		metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(durationSeconds...)); err != nil {
 		return nil, err
 	}

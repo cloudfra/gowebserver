@@ -92,7 +92,7 @@ test('the color is the vivid one, whatever else is in view', async () => {
   const a = accent();
   assert.ok(isRed(await a.vividColor([{ el: img('gray.jpg', GRAY), w: 2 }, { el: img('red.jpg', RED), w: 1 }])));
   assert.ok(isBlue(await a.vividColor([{ el: img('blue.jpg', BLUE), w: 1 }])));
-  assert.equal(await a.vividColor([{ el: img('gray.jpg', GRAY), w: 1 }]), null);
+  assert.ok(await a.vividColor([{ el: img('gray.jpg', GRAY), w: 1 }]) === null);
 });
 
 test('a photo is read once, even as a new element', async () => {
@@ -146,7 +146,7 @@ test('a large photo the browser did not keep is left out, and asked for once', a
   const gone = big('gone.jpg', RED);
   // Never decoded on the spot: the color comes from the others.
   assert.ok(isBlue(await a.vividColor([{ el: gone, w: 1 }, { el: big('blue.jpg', BLUE), w: 1 }])));
-  assert.equal(await a.vividColor([{ el: gone, w: 1 }]), null);
+  assert.ok(await a.vividColor([{ el: gone, w: 1 }]) === null);
   assert.equal(a.drawn.length, 0);
   assert.equal(a.fetched.filter((f) => f[0] === 'gone.jpg').length, 1);
 });
@@ -155,7 +155,7 @@ test('a browser that never finds one in its cache draws them as before', async (
   const names = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.jpg'];
   const a = accent({ bitmaps: true, uncached: names });
   const photos = names.map((n) => big(n, RED));
-  assert.equal(await a.vividColor(photos.slice(0, 3).map((el) => ({ el, w: 1 }))), null);
+  assert.ok(await a.vividColor(photos.slice(0, 3).map((el) => ({ el, w: 1 }))) === null);
   // The fourth miss in a row with nothing ever found: it can't be asked.
   assert.ok(isRed(await a.vividColor([{ el: photos[3], w: 1 }])));
   assert.ok(isRed(await a.vividColor([{ el: photos[4], w: 1 }])));
@@ -190,7 +190,7 @@ test('a photo that went away while its bitmap was made is not read', async () =>
   const gone = big('red.jpg', RED);
   const pending = a.vividColor([{ el: gone, w: 1 }]);
   gone.currentSrc = '';
-  assert.equal(await pending, null);
+  assert.ok(await pending === null);
   assert.equal(a.drawn.length, 0);
   // It wasn't remembered as colorless either.
   assert.ok(isRed(await a.vividColor([{ el: img('red.jpg', RED), w: 1 }])));

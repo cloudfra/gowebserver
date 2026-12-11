@@ -19,6 +19,9 @@
     {{template "page-style"}}
 
     {{include "custom-index.css"}}
+{{- if .Write}}
+    {{include "write.css"}}
+{{- end}}
   </style>
 </head>
 
@@ -413,6 +416,25 @@
       <symbol id="vd-check" viewBox="0 0 24 24">
         <path d="M5.5 12.5l4.2 4.2L18.5 7.8" />
       </symbol>
+{{- if .Write}}
+      <!-- A trash can (write.js); its lid (.t-lid) flips open as an item
+           drops in. -->
+      <symbol id="ui-trash" viewBox="0 0 24 24" overflow="visible">
+        <g class="t-lid">
+          <path d="M3.5 6.5h17" />
+          <path d="M9.5 6.5v-2a1 1 0 011-1h3a1 1 0 011 1v2" />
+        </g>
+        <path d="M5.5 6.5l1.1 12.6a2 2 0 002 1.9h6.8a2 2 0 002-1.9l1.1-12.6" />
+        <path d="M10 10.5v6M14 10.5v6" />
+      </symbol>
+      <!-- A headstone, where a deleted item was until it's undone or gone
+           (write.js). -->
+      <symbol id="ui-tomb" viewBox="0 0 24 24" overflow="visible">
+        <path d="M6 20.5V10a6 6 0 0112 0v10.5z" />
+        <path d="M12 8.5v6M9.5 11h5" />
+        <path d="M3.5 20.5h17" />
+      </symbol>
+{{- end}}
     </defs>
   </svg>
 
@@ -528,7 +550,9 @@
       // [isVideo, url, name, size, unix mtime, a video's sidecars (badges, see videometa.go)]
       media: [
         {{- range $.DirEntries}}{{if .IsImage}}[0,{{urlEncode .Name}},{{.Name}},{{.Size}},{{.ModTime.Unix}}],{{else if .IsVideo}}[1,{{urlEncode .Name}},{{.Name}},{{.Size}},{{.ModTime.Unix}}{{if .Badges}},{{.Badges}}{{end}}],{{end}}{{end -}}
-      ]
+      ]{{if .Write}},
+      // What the page may write here (see write.go): ops and a reason the folder is read-only.
+      write: {{.Write}}{{end}}
     };
   </script>
   <script>
@@ -563,7 +587,13 @@
       {{include "info.js"}}
 
       {{include "slideshow.js"}}
+{{if .Write}}
+      {{include "write.js"}}
 
+      {{include "select.js"}}
+
+      {{include "details.js"}}
+{{end}}
       {{include "main.js"}}
     })();
   </script>

@@ -171,6 +171,17 @@ groups:
           summary: Uploads to gowebserver {{ $labels.instance }} are failing
           description: '{{ $value | humanize }} uploads could not be stored in 15 minutes. Check the space and permissions of the upload directory.'
 
+  - name: gowebserver-writes
+    rules:
+      - alert: GowebserverWriteFailures
+        expr: sum by (instance) (increase(write_items_total{job="gowebserver", result=~"no-trash|io"}[15m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: gowebserver {{ $labels.instance }} can't move files to the trash
+          description: '{{ $value | humanize }} items could not be moved to the trash in 15 minutes. Check that the served disks have a trash the server can use (no-trash) and their health (io).'
+
   - name: gowebserver-resources
     rules:
       - alert: GowebserverHighMemory

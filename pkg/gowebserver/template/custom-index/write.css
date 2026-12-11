@@ -1,0 +1,567 @@
+/* ===== Writing: the fall, the tombstone, undo (write.js) =====
+ * A trashed row or tile falls out of its place: a copy of it (.ghost,
+ * .fall-ghost) is put over the page where it is, and write.js drops it
+ * off the bottom of the window (Web Animations). The item itself stays
+ * where it is, so the virtualized list and grid don't move, and shows
+ * its tombstone (.tomb) instead of itself (.tombed) until the delete is
+ * done or undone. Undone, a copy (.fly-back) flies back up into the
+ * place, where the item shows again once it has landed (.landing). */
+.ghost {
+  position: fixed;
+  z-index: 50;
+  margin: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+/* A row picked up is a card: it has the surface the list's box gave it. */
+.row.ghost {
+  border-top-color: transparent;
+  border-radius: 12px;
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+}
+
+.tile.ghost {
+  box-shadow: var(--shadow-pop);
+}
+
+/* Tiles built again once the item's gone show their pictures at once
+ * (settle in write.js). */
+.media.settling .tile img,
+.media.settling .tile video {
+  transition: none;
+}
+
+/* The item under its tombstone is there, but not to be seen, clicked or
+ * tabbed to; as its copy lands it's there to take the focus. */
+.tombed > :not(.tomb) {
+  visibility: hidden;
+}
+
+.landing > :not(.tomb) {
+  opacity: 0;
+}
+
+.tombed {
+  cursor: default;
+}
+
+/* The tombstone: in a row, a line (headstone, name struck through, the
+ * ring, Undo); in a tile, the same stacked in its middle. */
+.tomb {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* The headstone in the middle of the row's 72 px icon column, the
+   * name where the row's name was. */
+  padding: 0 14px 0 25px;
+  color: var(--ink-3);
+  font: 500 0.875rem/1.2 var(--font-ui);
+  background:
+    repeating-linear-gradient(-45deg, transparent 0 10px, color-mix(in srgb, var(--ink) 3%, transparent) 10px 20px);
+}
+
+.tomb.sinking {
+  pointer-events: none;
+}
+
+.tomb-icon {
+  flex: none;
+  margin-right: 13px;
+  width: 22px;
+  height: 22px;
+  overflow: visible;
+  fill: color-mix(in srgb, var(--ink) 8%, transparent);
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tomb-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-decoration-thickness: 1.5px;
+}
+
+/* The ring runs down the undo window; with reduced motion it's the
+ * seconds left, as text (.counting). */
+.tomb-ring {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+
+.tomb-dial {
+  width: 24px;
+  height: 24px;
+  transform: rotate(-90deg) scaleY(-1);
+  fill: none;
+  stroke-width: 2.4;
+}
+
+.tomb-track {
+  stroke: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.tomb-arc {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+
+.tomb-secs {
+  position: absolute;
+  font: 650 0.6875rem/1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.tomb.counting .tomb-dial {
+  display: none;
+}
+
+.tomb.locked .tomb-ring {
+  display: none;
+}
+
+.tomb-undo {
+  flex: none;
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--raised);
+  color: var(--ink);
+  font: 650 0.8125rem/1 var(--font-ui);
+  cursor: pointer;
+  box-shadow: var(--shadow);
+  transition: transform 0.15s var(--ease-out), background-color 0.15s;
+}
+
+.tomb-undo:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 10%, var(--raised));
+}
+
+.tomb-undo:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.tomb-undo:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tomb-undo:disabled {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-3);
+  font-weight: 500;
+  cursor: default;
+}
+
+.tile > .tomb {
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+  text-align: center;
+  background-color: var(--tile);
+}
+
+.tile > .tomb .tomb-icon {
+  margin: 0;
+  width: 34px;
+  height: 34px;
+}
+
+.tile > .tomb .tomb-name {
+  flex: none;
+  max-width: 100%;
+}
+
+/* What's left of a tombstone as it crumbles. */
+.tomb-bit {
+  position: fixed;
+  z-index: 50;
+  width: 8px;
+  height: 6px;
+  border-radius: 1px 3px;
+  background: var(--ink-3);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Hinged at its right end, so it opens toward what's coming. */
+.t-lid {
+  transform-box: view-box;
+  transform-origin: 20.5px 6.5px;
+  animation: var(--lid) trash-lid 1s both;
+}
+
+@keyframes trash-lid {
+  0%,
+  18% {
+    transform: rotate(0);
+    animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1.3);
+  }
+
+  30%,
+  42% {
+    transform: rotate(42deg);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.5);
+  }
+
+  50% {
+    transform: rotate(-8deg);
+    animation-timing-function: ease-out;
+  }
+
+  57% {
+    transform: rotate(4deg);
+  }
+
+  64%,
+  100% {
+    transform: rotate(0);
+  }
+}
+
+/* What the server refused: a shake, and a red ring for a while. */
+.shake {
+  --danger: #e5484d;
+  outline: 2px solid var(--danger);
+  outline-offset: -2px;
+  animation: shake 0.3s ease-in-out;
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    translate: 0;
+  }
+
+  17%,
+  50%,
+  83% {
+    translate: -6px;
+  }
+
+  33%,
+  67% {
+    translate: 6px;
+  }
+}
+
+/* One message at a time, at the bottom of the window; a click puts it
+ * away. A new one replaces the last with a bounce (.bump). */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(24px, calc(env(safe-area-inset-bottom) + 12px));
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 11px 18px 11px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  font: 500 0.875rem/1.35 var(--font-ui);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 24px);
+  transition: transform 0.35s var(--ease-out), opacity 0.2s;
+}
+
+.toast.show {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+
+.toast::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dot, var(--accent));
+}
+
+.toast[data-kind="ok"] {
+  --dot: #30a46c;
+}
+
+.toast[data-kind="error"] {
+  --dot: #e5484d;
+}
+
+.toast.bump {
+  animation: toast-bump 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes toast-bump {
+  0% {
+    scale: 0.92;
+  }
+
+  60% {
+    scale: 1.04;
+  }
+
+  100% {
+    scale: 1;
+  }
+}
+
+/* ===== One item's menu (select.js) =====
+ * The menu pops out of the pointer with a spring; select.js plays it
+ * (Web Animations), and plays nothing with reduced motion. Red is the
+ * color of what moves to the trash. */
+.item-menu,
+.swipe-panel {
+  /* By the theme's color-scheme (page-theme.css). */
+  --danger: light-dark(#d93036, #ff5d63);
+  --danger-ink: light-dark(#fff, #1a0607);
+}
+
+/* A finger swipes a row or a tile sideways for its actions or details;
+ * up and down still scroll, and two fingers still zoom. */
+.files-body .row,
+.media .tile {
+  touch-action: pan-y pinch-zoom;
+}
+
+.item-menu {
+  position: fixed;
+  z-index: 46;
+  min-width: 184px;
+  padding: 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  font: 500 0.875rem/1.2 var(--font-ui);
+}
+
+.item-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px 9px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--danger);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+
+.item-menu-item:hover,
+.item-menu-item:focus-visible {
+  /* The trash can's lid flips open (.t-lid, write.css above). */
+  --lid: ;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  outline: none;
+}
+
+.item-menu-item svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ===== Swipes: an item's actions or details, in line (select.js) =====
+ * The panel is a child of the row or tile, just outside its edge (the
+ * actions at its left, the details at its right); every child of the
+ * item, the panel too, slides --swipe-x along with a transform, so the
+ * list and the grid lay out nothing new. The row clips what's slid out
+ * of it (a tile already does). While the finger drags it (.swipe-drag)
+ * it follows at once; let go, it springs. With reduced motion nothing
+ * slides: the panel fades in over the item (.swipe-still). */
+.files-body .row.swiping {
+  clip-path: inset(0);
+}
+
+.files-body .row.swiping > *,
+.media .tile.swiping > * {
+  transform: translateX(var(--swipe-x, 0));
+  transition: transform 0.32s cubic-bezier(0.34, 1.3, 0.64, 1);
+  will-change: transform;
+}
+
+.files-body .row.swiping.swipe-drag > *,
+.media .tile.swiping.swipe-drag > * {
+  transition: none;
+}
+
+.swipe-panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: stretch;
+  font: 500 0.8125rem/1.25 var(--font-ui);
+}
+
+.swipe-actions {
+  right: 100%;
+}
+
+.swipe-details {
+  left: 100%;
+  width: 80%;
+  max-width: 220px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 10px;
+  color: var(--ink-2);
+  background: var(--raised);
+  font-variant-numeric: tabular-nums;
+}
+
+.files-body .row .swipe-details {
+  width: auto;
+  max-width: 80%;
+}
+
+/* Red is the color of what moves to the trash. */
+.swipe-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 88px;
+  padding: 0 14px;
+  border: 0;
+  background: var(--danger);
+  color: var(--danger-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.files-body .row .swipe-action {
+  flex-direction: row;
+  gap: 8px;
+}
+
+.swipe-action svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.swipe-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  list-style: none;
+}
+
+.files-body .row .swipe-lines {
+  flex-direction: row;
+  gap: 10px;
+}
+
+/* A tile's lines wrap (it has the height); a row's stay on its line. */
+.swipe-lines li {
+  overflow-wrap: anywhere;
+}
+
+.files-body .row .swipe-lines li {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.swipe-lines li:first-child {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.swipe-spin {
+  width: 18px;
+  height: 18px;
+  border: 2px solid color-mix(in srgb, var(--ink) 15%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: swipe-spin 0.8s linear infinite;
+}
+
+@keyframes swipe-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* Reduced motion: the item stays; its panel fades in over it, and out. */
+.swiping.swipe-still > .swipe-panel {
+  inset: 0;
+  width: auto;
+  max-width: none;
+  justify-content: center;
+  transform: none;
+  animation: swipe-fade 0.16s ease-out;
+}
+
+.swiping.swipe-still > .swipe-actions {
+  background: color-mix(in srgb, var(--raised) 85%, transparent);
+}
+
+.swiping.swipe-still > .swipe-panel.closing {
+  opacity: 0;
+  transition: opacity 0.16s ease-out;
+}
+
+@keyframes swipe-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swipe-spin {
+    animation: swipe-pulse 1.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes swipe-pulse {
+  to {
+    opacity: 0.35;
+  }
+}

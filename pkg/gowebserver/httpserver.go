@@ -55,6 +55,7 @@ type webServerImpl struct {
 	monitoringCtx       *monitoringContext
 	requestMetrics      *requestMetrics
 	ffmpeg              *ffmpeg.FFmpeg // nil when ffmpeg is unavailable
+	write               Write
 
 	httpListenPort  int
 	httpsListenPort int
@@ -151,14 +152,27 @@ func (ws *webServerImpl) Serve(wait func()) error {
 	}
 	allCleanups = append(allCleanups, thumbs.close)
 
+	setup, mountSetups := writeSetups(ws.write, ws.fileSystemServePath)
+	// With delete on, a writable local directory is opened in ufs's trash
+	// mode, so that whatever removes from it moves to the trash.
+	open := func(localPath string) string {
+		if ws.write.DeleteOn() {
+			if uri, ok := trashURI(localPath); ok {
+				return uri
+			}
+		}
+		return localPath
+	}
+
 	mounts := map[string]string{}
 	rootPath := ""
 	for _, paths := range ws.fileSystemServePath {
 		slog.Info("Endpoint", "localPath", paths.localPath, "http", paths.httpPath)
+		key := strings.Trim(paths.httpPath, "/")
 		if paths.httpPath == "" || paths.httpPath == "/" {
-			rootPath = paths.localPath
+			rootPath = open(paths.localPath)
 		} else {
-			mounts[strings.TrimLeft(paths.httpPath, "/")] = paths.localPath
+			mounts[key] = open(paths.localPath)
 		}
 	}
 
@@ -176,7 +190,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		ws.addHandler(serverMux, "/", indexHandler, handlerIndex)
 
 		for _, paths := range ws.fileSystemServePath {
-			fsHandler, cleanup, err := newHandlerFromFS(paths.localPath, ws.monitoringCtx, thumbs, ws.ffmpeg)
+			fsHandler, cleanup, err := newHandlerFromFS(open(paths.localPath), ws.monitoringCtx, thumbs, ws.ffmpeg, mountSetups[paths.httpPath])
 			if err != nil {
 				return err
 			}
@@ -193,7 +207,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		if err != nil {
 			return err
 		}
-		fsHandler, cleanup, err := newHandlerFromFS(fsSpec, ws.monitoringCtx, thumbs, ws.ffmpeg)
+		fsHandler, cleanup, err := newHandlerFromFS(fsSpec, ws.monitoringCtx, thumbs, ws.ffmpeg, setup)
 		if err != nil {
 			return err
 		}
@@ -296,6 +310,11 @@ func (ws *webServerImpl) Serve(wait func()) error {
 	}()
 
 	wait()
+	// What's queued is committed now, while the filesystems it trashes
+	// through are still open: the cleanups close them.
+	if setup != nil {
+		setup.queue.Close()
+	}
 	return nil
 }
 
@@ -377,6 +396,7 @@ func New(conf *Config) (WebServer, error) {
 		uploadHTTPPath:      conf.Upload.Endpoint,
 		verbose:             conf.Verbose,
 		ffmpeg:              ff,
+		write:               conf.Write,
 	}
 
 	return ws, nil

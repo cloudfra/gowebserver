@@ -73,6 +73,12 @@ var (
 	// Thumbnail Flags
 	thumbnailsEnabledFlag   = flag.Bool("thumbnails.enabled", true, "Serve resized images and video frames when a file is requested with width or height query parameters.")
 	thumbnailsCachePathFlag = flag.String("thumbnails.cachepath", "", "BoltDB file that caches thumbnails across restarts. Empty uses <user cache dir>/gowebserver/thumbnails.db; \"memory:\" keeps them in memory only.")
+
+	// Write Flags
+	writeEnabledFlag        = flag.Bool("write.enabled", false, "Allow changes to served folders (the master switch for -write.delete.enabled). There is no login: put the server behind a proxy that controls access.")
+	writeAllowedOriginsFlag = flag.String("write.allowedorigins", "", "Comma-separated origins (scheme://host[:port]) besides the server's own that may make write requests.")
+	writeDeleteEnabledFlag  = flag.Bool("write.delete.enabled", false, "Allow moving files and folders to the trash. Requires -write.enabled.")
+	writeDeleteUndoFlag     = flag.Duration("write.delete.undo", defaultDeleteUndo, "How long a delete waits, undoable, before it goes to the trash; 0: at once.")
 )
 
 // HTTP holds the configuration for HTTP serving.
@@ -141,6 +147,43 @@ type Config struct {
 	FFmpeg     FFmpeg     `yaml:"ffmpeg"`
 	Thumbnails Thumbnails `yaml:"thumbnails"`
 	Debug      Debug      `yaml:"debug"`
+	Write      Write      `yaml:"write"`
+}
+
+// Write configures changes to served folders. All of it is off unless set,
+// and there is no login: it belongs behind a proxy that controls access.
+type Write struct {
+	// Enabled is the master switch; each operation also needs its own.
+	Enabled bool `yaml:"enabled"`
+	// AllowedOrigins are the origins (scheme://host[:port]), besides the
+	// server's own, that may make write requests.
+	AllowedOrigins []string `yaml:"allowedOrigins"`
+	// Delete configures moving files and folders to the trash.
+	Delete WriteDelete `yaml:"delete"`
+}
+
+// WriteDelete configures deleting to the trash.
+type WriteDelete struct {
+	Enabled bool `yaml:"enabled"`
+	// Undo is how long a delete waits, undoable, before it goes to the
+	// trash. 0 trashes at once; negative is an error.
+	Undo time.Duration `yaml:"undo"`
+}
+
+// defaultDeleteUndo is WriteDelete.Undo when none is set.
+const defaultDeleteUndo = 15 * time.Second
+
+// validate is an error for a setting that can't be used.
+func (c *Config) validate() error {
+	if c.Write.Delete.Undo < 0 {
+		return fmt.Errorf("write.delete.undo is %v, but can't be negative", c.Write.Delete.Undo)
+	}
+	return nil
+}
+
+// DeleteOn is whether deleting is allowed: Enabled and Delete.Enabled.
+func (w Write) DeleteOn() bool {
+	return w.Enabled && w.Delete.Enabled
 }
 
 // FFmpeg configures the ffmpeg binary used for video features.
@@ -213,6 +256,9 @@ func Load() (*Config, error) {
 		if err != nil {
 			slog.Warn("Error Loading File", "error", err, "configFile", *configFileFlag)
 		}
+	}
+	if err := conf.validate(); err != nil {
+		return nil, err
 	}
 	return conf, nil
 }
@@ -288,7 +334,7 @@ func loadFromFlags() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Config{
+	conf := &Config{
 		Verbose:           *verboseFlag,
 		Serve:             sl,
 		ConfigurationFile: *configFileFlag,
@@ -336,7 +382,16 @@ func loadFromFlags() (*Config, error) {
 			Enabled:   *thumbnailsEnabledFlag,
 			CachePath: *thumbnailsCachePathFlag,
 		},
-	}, nil
+		Write: Write{
+			Enabled:        *writeEnabledFlag,
+			AllowedOrigins: splitList(*writeAllowedOriginsFlag),
+			Delete:         WriteDelete{Enabled: *writeDeleteEnabledFlag, Undo: *writeDeleteUndoFlag},
+		},
+	}
+	if err := conf.validate(); err != nil {
+		return nil, err
+	}
+	return conf, nil
 }
 
 func serveList(paths string, servePaths string) ([]Serve, error) {
@@ -356,4 +411,16 @@ func serveList(paths string, servePaths string) ([]Serve, error) {
 	}
 
 	return sl, nil
+}
+
+// splitList splits a comma-separated list, trimming each item and dropping
+// the empty ones. It returns nil for no items.
+func splitList(s string) []string {
+	var items []string
+	for _, item := range strings.Split(s, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			items = append(items, item)
+		}
+	}
+	return items
 }

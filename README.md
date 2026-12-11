@@ -100,6 +100,32 @@ debug:
 
 They used to be `monitoring.debugEndpoint` (`-monitoring.debugendpoint`) and a top-level `debug: true` (`-debug`). A configuration file that still uses those stops the server at startup with an error saying where each one is now.
 
+## Writing
+
+Changing the served folders is off by default. Each operation has its own switch, and `write.enabled` is the master switch for all of them:
+
+```yaml
+write:
+  enabled: false              # master switch (-write.enabled)
+  allowedOrigins: []          # other origins that may make write requests, e.g. https://files.example.com (-write.allowedorigins, comma-separated)
+  delete:
+    enabled: false            # move files and folders to the trash (-write.delete.enabled)
+    undo: 15s                 # how long a delete can be undone before it goes to the trash; 0: at once (-write.delete.undo)
+```
+
+| Flag                    | YAML                   | Meaning                                                                                                                          |
+| ----------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `-write.enabled`        | `write.enabled`        | Master switch; nothing below works without it.                                                                                   |
+| `-write.allowedorigins` | `write.allowedOrigins` | Comma-separated origins (`scheme://host[:port]`) besides the server's own that may make write requests. Empty items are dropped. |
+| `-write.delete.enabled` | `write.delete.enabled` | Allow moving files and folders to the trash. Needs `-write.enabled`.                                                             |
+| `-write.delete.undo`    | `write.delete.undo`    | How long a delete waits, undoable, before it goes to the trash (default `15s`); `0` trashes at once. Can't be negative.          |
+
+With delete on, the file browser's item menu (right-click a row or a photo, or press the menu key) has "Move to trash". On a touch screen, swipe an item right to show the same actions beside it; swipe a photo or video left to show its details (size, length, camera). There is no confirmation: the item falls out of its place and a tombstone with Undo takes it for `write.delete.undo` (15 seconds by default), while the server holds the delete, and it is then moved. Undo, Ctrl+Z (Cmd+Z on a Mac) or a shake of a phone or tablet takes back the latest delete. Reloading the page keeps the tombstones, and their Undo, until the time is up. Nothing is deleted for good: the item goes to the operating system's trash (the freedesktop trash on Linux), from which it can be put back. An item the trash can't take (on Windows, one too big for the Recycle Bin, or on a drive with the bin turned off) isn't deleted: the file browser says so. A video's subtitles, chapters and other files beside it go with it.
+
+Some folders can't be written, and the file browser says why when you try: folders inside an archive (`x.zip.d/`), git repositories, proxied sites, and served folders whose path has a `#` or `?`.
+
+Writes have no login. Anyone who can reach the server can make them, so turn them on only behind a proxy that controls access.
+
 ## Diagnostics
 
 To find out where browsing is slow or goes wrong, `-debug.diagnostics=FILE` (`diagnostics: FILE` under `debug:` in the configuration file) has the server and the file browser write what happened to `FILE`, one event a line, as plain text you can read before passing it on. It's off by default.

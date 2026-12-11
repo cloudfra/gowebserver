@@ -16,6 +16,7 @@ package gowebserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +25,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -33,6 +35,8 @@ import (
 	gowsTesting "github.com/cloudfra/gowebserver/internal/gowebserver/testing"
 	"github.com/cloudfra/ufs"
 	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDirEntryString(t *testing.T) {
@@ -232,7 +236,7 @@ func TestCustomIndexFolderWithAMediaName(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer gowsTesting.DeferClose(t, nFS)()
-	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, &monitoringContext{}, nil)
+	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, &monitoringContext{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +279,7 @@ func TestCustomIndexNullRootNoRedirectLoop(t *testing.T) {
 	}
 	defer gowsTesting.DeferClose(t, nFS)()
 
-	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, &monitoringContext{}, nil)
+	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, &monitoringContext{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +330,7 @@ func TestCustomIndex(t *testing.T) {
 	defer gowsTesting.DeferClose(t, nFS)()
 
 	mc := &monitoringContext{}
-	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, mc, nil)
+	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, mc, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,4 +384,117 @@ func verifyCustomIndex(tb testing.TB, hc *http.Client, u string, substrs []strin
 	if missingSubstr {
 		tb.Logf("--- GET: %s\n\n%s", u, body)
 	}
+}
+
+func writeListing(t *testing.T, dir, url string, ws *writeSetup) string {
+	t.Helper()
+	return writeListingResponse(t, dir, url, ws).Body.String()
+}
+
+// writeListingResponse is the response to GET url of dir's file browser,
+// with the write setup ws.
+func writeListingResponse(t *testing.T, dir, url string, ws *writeSetup) *httptest.ResponseRecorder {
+	t.Helper()
+	nFS, err := ufs.New(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gowsTesting.DeferClose(t, nFS)()
+	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, &monitoringContext{}, nil, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	ci.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+	return rec
+}
+
+// With writes on, a listing is never kept: one shown again from the
+// cache (back, forward) would offer its Undo late. Off, it's as it was.
+func TestListingWriteNoStore(t *testing.T) {
+	off := writeListingResponse(t, t.TempDir(), "/", nil)
+	require.Equal(t, http.StatusOK, off.Code)
+	assert.Empty(t, off.Header().Values("Cache-Control"))
+
+	ws := &writeSetup{cfg: Write{Enabled: true, Delete: WriteDelete{Enabled: true}}, mounts: map[string]string{"": ""}}
+	on := writeListingResponse(t, t.TempDir(), "/", ws)
+	require.Equal(t, http.StatusOK, on.Code)
+	assert.Equal(t, "no-store", on.Header().Get("Cache-Control"))
+}
+
+func TestListingWriteOff(t *testing.T) {
+	body := writeListing(t, t.TempDir(), "/", nil)
+	assert.NotContains(t, body, "write: {")
+	assert.NotContains(t, body, "function writeRequest(")
+	assert.NotContains(t, body, "function openItemMenu(")
+	assert.NotContains(t, body, `id="ui-trash"`)
+	assert.NotContains(t, body, `id="ui-tomb"`)
+	assert.NotContains(t, body, ".tomb-undo")
+}
+
+func TestListingWriteOn(t *testing.T) {
+	ws := &writeSetup{cfg: Write{Enabled: true, Delete: WriteDelete{Enabled: true}}, mounts: map[string]string{"": ""}}
+	body := writeListing(t, t.TempDir(), "/", ws)
+	assert.Contains(t, body, `write: {"ops":{"delete":true},"undo":0,"pending":[],"readOnly":false}`)
+	assert.Contains(t, body, "function writeRequest(")
+	assert.Contains(t, body, "function openItemMenu(")
+	assert.Contains(t, body, `id="ui-trash"`)
+	assert.Contains(t, body, `id="ui-tomb"`)
+	assert.Contains(t, body, ".tomb-undo")
+}
+
+func TestListingWriteReadOnlyArchive(t *testing.T) {
+	dir := t.TempDir()
+	zip, err := os.ReadFile(gowsTesting.MustZipFilePath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "x.zip"), zip, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ws := &writeSetup{cfg: Write{Enabled: true, Delete: WriteDelete{Enabled: true}}, mounts: map[string]string{"": ""}}
+	body := writeListing(t, dir, "/x.zip.d/", ws)
+	assert.Contains(t, body, `"readOnly":"archive"`)
+}
+
+// pageWriteJSON parses GOWS.write out of a listing.
+func pageWriteJSON(t *testing.T, body string) pageWrite {
+	t.Helper()
+	const key = "write: "
+	i := strings.Index(body, key)
+	require.GreaterOrEqual(t, i, 0, "no write: in the page")
+	var pw pageWrite
+	dec := json.NewDecoder(strings.NewReader(body[i+len(key):]))
+	require.NoError(t, dec.Decode(&pw))
+	return pw
+}
+
+func TestListingWritePending(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o755))
+	writeFile(t, filepath.Join(dir, "Trip #1"), "a")
+	odd := `a&b "c".txt`
+	if runtime.GOOS == "windows" {
+		odd = `a&b 'c'.txt` // Windows names can't hold a double quote
+	}
+	writeFile(t, filepath.Join(dir, odd), "b")
+	ts, ws, _ := queuedTestServer(t, dir, 15*time.Second, nil)
+	postDelete(t, ts, "/", "Trip #1")
+	postDelete(t, ts, "/", odd)
+
+	pw := pageWriteJSON(t, writeListing(t, dir, "/", ws))
+	assert.Equal(t, int64(15000), pw.Undo)
+	names := make([]string, 0, len(pw.Pending))
+	for _, p := range pw.Pending {
+		names = append(names, p.Name)
+		assert.Equal(t, "pending", p.State)
+		assert.NotEmpty(t, p.ID)
+		assert.Positive(t, p.Remaining)
+		assert.LessOrEqual(t, p.Remaining, int64(15000))
+	}
+	assert.ElementsMatch(t, []string{"Trip #1", odd}, names)
+
+	sub := writeListing(t, dir, "/sub/", ws)
+	assert.Contains(t, sub, `"pending":[]`)
+	assert.Empty(t, pageWriteJSON(t, sub).Pending)
 }

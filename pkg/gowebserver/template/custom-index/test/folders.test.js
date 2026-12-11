@@ -136,7 +136,7 @@ test('a strip of the folder\'s photos goes between its name and its size, throug
   const s = strip(row);
   assert.ok(s, 'a strip');
   assert.equal(s.getAttribute('aria-hidden'), 'true');
-  assert.equal(s.nextSibling, row.querySelector('.meta'), 'between the name and the size');
+  assert.ok(s.nextSibling === row.querySelector('.meta'), 'between the name and the size');
   assert.ok(row.classList.contains('has-strip'));
   // Heavy thumbnails: two of HTTP/1.1's four slots at a time.
   assert.deepEqual(t.pg.requests.map((r) => r.url), ['Trip/a%20b.jpg', 'Trip/c.jpg'].map((u) => u + '?width=128&height=128&fit=outside'));
@@ -173,7 +173,7 @@ test('a name too long to leave room gets no strip', async () => {
   const t = setup([['Big', 'folder']], COVERS, { room: 0 });
   t.seen([t.rows[0]]);
   await t.settle();
-  assert.equal(strip(t.rows[0]), null);
+  assert.ok(strip(t.rows[0]) === null);
   assert.ok(!t.rows[0].classList.contains('has-strip'));
   assert.deepEqual(t.pg.requests, []);
 });
@@ -197,7 +197,7 @@ test('videos need video thumbnails', async () => {
   const t = setup([['Clips', 'folder'], ['Mixed', 'folder']], COVERS, { videoThumbs: false });
   t.seen([...t.rows]);
   await t.settle();
-  assert.equal(strip(t.rows[0]), null, 'no strip of videos that can\'t be shown');
+  assert.ok(strip(t.rows[0]) === null, 'no strip of videos that can\'t be shown');
   assert.equal(stripImgs(t.rows[1]).length, 1, 'only the photo');
 });
 
@@ -206,7 +206,7 @@ test('a strip from a folder below; none for an empty folder', async () => {
   t.seen([...t.rows]);
   await t.settle();
   assert.equal(t.pg.requests[0].url, 'Years/2024/x.jpg?width=128&height=128&fit=outside');
-  assert.equal(strip(t.rows[1]), null);
+  assert.ok(strip(t.rows[1]) === null);
 });
 
 test('a couple of folders are asked about at a time', async () => {
@@ -304,7 +304,7 @@ test('resting on a folder with a strip plays its photos over the strip, after a 
   const row = t.rows[0];
   hover(row.querySelector('.name'));
   t.pg.tick(DWELL - 1);
-  assert.equal(show(row), null, 'not as the pointer crosses it');
+  assert.ok(show(row) === null, 'not as the pointer crosses it');
   t.pg.tick(1);
   const panel = show(row);
   assert.ok(panel, 'a panel');
@@ -348,7 +348,7 @@ test('leaving the row closes the slideshow at once, leaving the strip', async ()
   t.pg.tick(0);
   assert.ok(!show(row).classList.contains('hp-open'), 'fading out');
   t.pg.tick(STEP * 3);
-  assert.equal(show(row), null, 'and gone');
+  assert.ok(show(row) === null, 'and gone');
   assert.ok(strip(row));
 });
 
@@ -360,17 +360,17 @@ test('the next row waits out its own dwell: a sweep down the list plays nothing'
   // Rows touch: the pointer goes straight from one to the next.
   hover(t.rows[1]);
   t.pg.tick(0);
-  assert.equal(show(t.rows[1]), null, 'not at once');
+  assert.ok(show(t.rows[1]) === null, 'not at once');
   t.pg.tick(DWELL / 3);
   hover(t.rows[2]);
   t.pg.tick(DWELL - 1);
-  assert.equal(show(t.rows[1]), null, 'passed over');
-  assert.equal(show(t.rows[2]), null);
+  assert.ok(show(t.rows[1]) === null, 'passed over');
+  assert.ok(show(t.rows[2]) === null);
   assert.equal(t.pg.requests.length, asked, 'and nothing was fetched for them');
   t.pg.tick(1);
   assert.ok(show(t.rows[2]), 'the one it rests on plays');
   t.pg.tick(STEP);
-  assert.equal(show(t.rows[0]), null, 'the first is long gone');
+  assert.ok(show(t.rows[0]) === null, 'the first is long gone');
 });
 
 test('a folder of fewer photos than fit fills every slot, all the way round the loop', async () => {
@@ -400,7 +400,7 @@ test('closing fades the slideshow out with its pictures in place', async () => {
   t.pg.tick(0);
   assert.ok(loaded.every((img) => img.src), 'still showing as it fades');
   t.pg.tick(300);
-  assert.equal(show(row), null, 'then gone');
+  assert.ok(show(row) === null, 'then gone');
   assert.ok(fr.every((img) => !img._thumb || img._thumb === ''), 'and nothing left loading');
 });
 
@@ -415,7 +415,7 @@ test('no slideshow for a finger, without a mouse, with reduced motion, or with o
     const t = await strips([[name, 'folder']], opts);
     hover(t.rows[0], pointer);
     t.pg.tick(DWELL * 2);
-    assert.equal(show(t.rows[0]), null, why);
+    assert.ok(show(t.rows[0]) === null, why);
   }
 });
 
@@ -423,11 +423,11 @@ test('no slideshow for a row with no strip, or before its strip is in', async ()
   const t = setup([['Big', 'folder']], COVERS);
   hover(t.rows[0]);
   t.pg.tick(DWELL);
-  assert.equal(show(t.rows[0]), null, 'not before');
+  assert.ok(show(t.rows[0]) === null, 'not before');
   const u = await strips([['Big', 'folder']], { room: 0 });
   hover(u.rows[0]);
   u.pg.tick(DWELL);
-  assert.equal(strip(u.rows[0]), null);
+  assert.ok(strip(u.rows[0]) === null);
 });
 
 // The list drops every row and builds them again: a filter that shows
@@ -448,7 +448,7 @@ test('a row built again shows its strip and color once near the screen, without 
   rebuild(t);
   const row = t.current()[0];
   assert.notEqual(row, t.rows[0], 'a new row');
-  assert.equal(strip(row), null, 'not before it is near the screen');
+  assert.ok(strip(row) === null, 'not before it is near the screen');
   assert.deepEqual(t.observed(), [row], 'but watched for it');
   t.seen([row]);
   assert.ok(strip(row), 'then with its strip');
@@ -582,7 +582,7 @@ test('a dwell on a row the list drops before it ends opens nothing', async () =>
   t.pg.tick(DWELL / 2);
   rebuild(t);
   t.pg.tick(DWELL);
-  assert.equal(show(row), null, 'nothing on the dropped row');
+  assert.ok(show(row) === null, 'nothing on the dropped row');
   const again = t.current()[0];
   t.seen([again]);
   hover(again);
@@ -657,7 +657,7 @@ test('along the strip the bubble moves at once; off the pictures it goes', async
   assert.equal(openBubble(t).querySelector('.strip-bubble-name').textContent, 'c.jpg', 'no dwell');
   hover(t.rows[0].querySelector('.name'));
   t.pg.tick(BUBBLE_GRACE);
-  assert.equal(openBubble(t), null, 'closed');
+  assert.ok(openBubble(t) === null, 'closed');
   t.pg.tick(300);
   assert.equal(bubbles(t).length, 0, 'and gone once faded');
 });
@@ -683,7 +683,7 @@ test('on a playing slideshow, a picture holds it still and bubbles out over it',
   // Back onto the row: the bubble goes, the slideshow steps on.
   hover(row.querySelector('.name'));
   t.pg.tick(BUBBLE_GRACE);
-  assert.equal(openBubble(t), null);
+  assert.ok(openBubble(t) === null);
   assert.ok(show(row).classList.contains('hp-open'), 'still playing');
   await run(t, STEP);
   assert.equal(shift(row), 'translateX(88px)', 'and stepping again');
@@ -694,7 +694,7 @@ test('on a playing slideshow, a picture holds it still and bubbles out over it',
   assert.ok(openBubble(t));
   hover(t.pg.document.body);
   t.pg.tick(BUBBLE_GRACE);
-  assert.equal(openBubble(t), null);
+  assert.ok(openBubble(t) === null);
   assert.ok(!show(row).classList.contains('hp-open'), 'the slideshow too');
 });
 
@@ -703,7 +703,7 @@ test('resting on a picture before the row\'s dwell plays no slideshow', async ()
   const row = t.rows[0];
   hover(stripImgs(row)[0]);
   t.pg.tick(DWELL * 2);
-  assert.equal(show(row), null);
+  assert.ok(show(row) === null);
   assert.equal(bubbles(t).length, 1);
 });
 
@@ -721,7 +721,7 @@ test('a video bubbles out playing, muted, and lets go of it when it closes', asy
   hover(t.pg.document.body);
   t.pg.tick(BUBBLE_GRACE);
   assert.equal(v.paused, true);
-  assert.equal(v.getAttribute('src'), null);
+  assert.ok(v.getAttribute('src') === null);
 });
 
 test('no bubble for a finger, or for a picture not in yet', async () => {
@@ -741,14 +741,14 @@ test('a bubble goes when the list drops its row, or the page scrolls', async () 
   t.pg.tick(BUBBLE_DWELL);
   t.pg.frame();
   t.applyFilter('big');
-  assert.equal(openBubble(t), null, 'dropped');
+  assert.ok(openBubble(t) === null, 'dropped');
   const row = t.current()[0];
   hover(stripImgs(row)[0]);
   t.pg.tick(BUBBLE_DWELL);
   t.pg.frame();
   assert.ok(openBubble(t));
   t.pg.window.fire('scroll');
-  assert.equal(openBubble(t), null, 'scrolled');
+  assert.ok(openBubble(t) === null, 'scrolled');
 });
 
 // ===== The strip never blanks out =====

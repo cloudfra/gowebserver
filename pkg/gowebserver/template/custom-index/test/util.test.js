@@ -71,7 +71,7 @@ test('store reads, writes and removes, and survives storage that throws', () => 
   u.store('k', null);
   assert.equal('k' in pg.stored, false);
   pg.localStorage.getItem = () => { throw new Error('blocked'); };
-  assert.equal(u.store('k'), null);
+  assert.ok(u.store('k') === null);
 });
 
 test('without server thumbnails a tile shows the file itself', () => {

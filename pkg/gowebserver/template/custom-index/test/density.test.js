@@ -107,14 +107,14 @@ test('the arrow keys choose the next or last density, and move the focus with it
   const key = (k) => t.button(t.checked()[0]).fire('keydown', { key: k });
   key('ArrowRight');
   assert.equal(t.density(), 'spacious');
-  assert.equal(t.pg.document.activeElement, t.button('spacious'));
+  assert.ok(t.pg.document.activeElement === t.button('spacious'));
   key('ArrowRight');
   assert.equal(t.density(), 'spacious', 'stays at the end');
   key('Home');
   assert.equal(t.density(), 'compact');
   key('ArrowDown');
   assert.equal(t.density(), undefined, 'comfortable');
-  assert.equal(t.pg.document.activeElement, t.button('comfortable'));
+  assert.ok(t.pg.document.activeElement === t.button('comfortable'));
   const e = t.button('comfortable').fire('keydown', { key: 'a' });
   assert.ok(!e.defaultPrevented, 'other keys are left alone');
 });
