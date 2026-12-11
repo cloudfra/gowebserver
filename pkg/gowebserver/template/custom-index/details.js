@@ -205,7 +205,9 @@ function detailsSend(batch) {
     body: JSON.stringify({ names: batch })
   }).then(function (res) {
     if (!res.ok) throw new Error('status ' + res.status);
-    return res.json();
+    // Not JSON (a server without ?details answers with the listing):
+    // asking again wouldn't change that.
+    return res.json().catch(function () { return { results: batch.map(function (n) { return { name: n, error: 'unavailable' }; }) }; });
   }).then(function (body) {
     var got = [];
     ((body && body.results) || []).forEach(function (r) {

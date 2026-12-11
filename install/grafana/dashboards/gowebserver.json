@@ -468,7 +468,7 @@
     {
       "type": "timeseries",
       "title": "Requests by handler",
-      "description": "What answered: file (a file's bytes), listing (the file browser's page), thumbnail, videometa (a video's metadata, preview sprite or subtitles), mediainfo (a photo's, video's or song's details for the slideshow's info panel, and its world map), richview (the text viewer), details (the select mode's facts per item), upload, proxy, index (the list of served paths).",
+      "description": "What answered: file (a file's bytes), listing (the file browser's page), thumbnail, videometa (a video's metadata, preview sprite or subtitles), mediainfo (a photo's, video's or song's details for the slideshow's info panel, and its world map), richview (the text viewer), write (a change to a folder's files: moving to the trash, undoing it, what became of it), details (the select mode's facts per item), upload, proxy, index (the list of served paths).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

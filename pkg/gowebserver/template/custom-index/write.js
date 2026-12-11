@@ -39,6 +39,13 @@ var LAND_EASE = 'cubic-bezier(.34,1.56,.64,1)';
 // within SHAKE_WINDOW_MS; then it's let be for SHAKE_QUIET_MS.
 var SHAKE_G = 2.5 * 9.81, SHAKE_WINDOW_MS = 800, SHAKE_QUIET_MS = 1000;
 
+// Whether any write operation is on, as the server's Write.AnyOn: only
+// then does it answer ?details, and is there anything to select for.
+function writeAnyOn() {
+  var ops = CFG.write && CFG.write.ops;
+  return !!ops && Object.keys(ops).some(function (k) { return ops[k] === true; });
+}
+
 // Posts {op, paths} to the folder. Resolves to the server's answer
 // ({results: [...]}) or rejects with {status, error, reason}: status 0
 // and error "network" when the server couldn't be reached.

@@ -16107,6 +16107,13 @@
 
       
       
+      function writeAnyOn() {
+        var ops = CFG.write && CFG.write.ops;
+        return !!ops && Object.keys(ops).some(function (k) { return ops[k] === true; });
+      }
+
+      
+      
       
       function writeRequest(op, paths) {
         return writePost({ op: op, paths: paths });
@@ -17404,7 +17411,7 @@
         menu.setAttribute('aria-label', name);
         var actions = itemActions(name);
         
-        if (!inMode()) actions.push({ icon: 'ui-select', label: 'Select', plain: true, run: function () { enterMode(name); } });
+        if (!inMode() && writeAnyOn()) actions.push({ icon: 'ui-select', label: 'Select', plain: true, run: function () { enterMode(name); } });
         menu.innerHTML = actions.map(function (a) {
           return '<button type="button" class="item-menu-item' + (a.plain ? ' plain' : '') + '" role="menuitem" tabindex="-1">' +
             svgUse(a.icon) + '<span>' + escapeHTML(a.label) + '</span></button>';
@@ -17675,6 +17682,8 @@
           if (e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return;
           var el = itemElement(e.target);
           if (!el || tombstones.has(itemName(el)) || (e.target.closest && e.target.closest('.swipe-panel'))) return;
+          
+          if (!writeAnyOn()) return;
           held = { el: el, x: e.clientX, y: e.clientY, id: e.pointerId, type: e.pointerType, timer: setTimeout(pressFire, LONG_PRESS_MS) };
           
           
@@ -18100,7 +18109,9 @@
           body: JSON.stringify({ names: batch })
         }).then(function (res) {
           if (!res.ok) throw new Error('status ' + res.status);
-          return res.json();
+          
+          
+          return res.json().catch(function () { return { results: batch.map(function (n) { return { name: n, error: 'unavailable' }; }) }; });
         }).then(function (body) {
           var got = [];
           ((body && body.results) || []).forEach(function (r) {
@@ -18344,7 +18355,7 @@
 
       
       function enterMode(firstName) {
-        if (!CFG.write || CFG.write.readOnly) return;
+        if (!CFG.write || CFG.write.readOnly || !writeAnyOn()) return;
         if (firstName != null && tombstones.has(firstName)) firstName = null;
         if (modeOn) {
           if (firstName != null && !selected.has(firstName)) toggle(firstName);
@@ -18692,7 +18703,9 @@
 
       (function () {
         var w = CFG.write;
-        if (!w) return;
+        
+        
+        if (!w || !writeAnyOn()) return;
         var boxes = [$('files-body'), $('media')].filter(Boolean);
 
         

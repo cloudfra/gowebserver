@@ -129,7 +129,7 @@ function openItemMenu(el, name, x, y) {
   menu.setAttribute('aria-label', name);
   var actions = itemActions(name);
   // Select: the select mode (mode.js), with this item in it.
-  if (!inMode()) actions.push({ icon: 'ui-select', label: 'Select', plain: true, run: function () { enterMode(name); } });
+  if (!inMode() && writeAnyOn()) actions.push({ icon: 'ui-select', label: 'Select', plain: true, run: function () { enterMode(name); } });
   menu.innerHTML = actions.map(function (a) {
     return '<button type="button" class="item-menu-item' + (a.plain ? ' plain' : '') + '" role="menuitem" tabindex="-1">' +
       svgUse(a.icon) + '<span>' + escapeHTML(a.label) + '</span></button>';
@@ -400,6 +400,8 @@ function closeSwipe(instant) {
     if (e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return;
     var el = itemElement(e.target);
     if (!el || tombstones.has(itemName(el)) || (e.target.closest && e.target.closest('.swipe-panel'))) return;
+    // No select mode with no operation on: a long press is the browser's.
+    if (!writeAnyOn()) return;
     held = { el: el, x: e.clientX, y: e.clientY, id: e.pointerId, type: e.pointerType, timer: setTimeout(pressFire, LONG_PRESS_MS) };
     // The pointer may leave the list or the grid while it's held (a
     // mouse dragged out): the document hears it, only while it's held.

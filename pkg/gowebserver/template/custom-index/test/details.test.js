@@ -110,7 +110,7 @@ function batches(answer) {
         const a = answer(body.names, sent.length - 1);
         if (a instanceof Error) return Promise.reject(a);
         if (a && a.pending) return new Promise((resolve) => { a.pending.push(() => resolve(a.reply)); });
-        return Promise.resolve({ ok: a.status === 200, status: a.status, json: () => Promise.resolve(a.body) });
+        return Promise.resolve({ ok: a.status === 200, status: a.status, json: () => (a.html ? Promise.reject(new SyntaxError('Unexpected token <')) : Promise.resolve(a.body)) });
       },
     },
   });
@@ -187,6 +187,17 @@ test('detailsWanted: an error answer is cached as {error} and not asked again', 
   await flush();
   assert.deepEqual(plain(d.detailsCached('gone')), { error: 'not-found' });
   d.detailsWanted(['gone']);
+  assert.equal(sent.length, 1);
+});
+
+test('detailsWanted: an answer that isn\'t JSON (no ?details there) is cached as {error}, not asked again', async () => {
+  const { d, sent } = batches(() => ({ status: 200, html: true }));
+  d.detailsWanted(['a.jpg', 'b.mp4']);
+  await flush();
+  assert.deepEqual(plain(d.detailsCached('a.jpg')), { error: 'unavailable' });
+  assert.deepEqual(plain(d.detailsCached('b.mp4')), { error: 'unavailable' });
+  d.detailsWanted(['a.jpg', 'b.mp4']);
+  await flush();
   assert.equal(sent.length, 1);
 });
 

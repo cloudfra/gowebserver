@@ -66,6 +66,7 @@ type detailsResult struct {
 	H        int     `json:"h,omitempty"`
 	Duration float64 `json:"duration,omitempty"` // seconds
 	Bitrate  int64   `json:"bitrate,omitempty"`  // bits per second
+	// Taken is for later use: the select mode's line doesn't show it yet.
 	// Taken is RFC 3339 with the time's UTC offset when the file gives
 	// one; a camera's wall clock has none and is sent without ("2024-10-12T21:04:00").
 	Taken string `json:"taken,omitempty"`

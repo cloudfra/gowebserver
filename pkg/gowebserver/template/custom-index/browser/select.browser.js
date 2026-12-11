@@ -433,6 +433,27 @@ test('without the flags there is no Select, and a long press opens as a click', 
   }
 });
 
+test('writes on but no operation: no Select, a long press is a click, and ?details is never asked', async () => {
+  const bare = await serve({ files: { 'a b.txt': 'a few words\n' }, args: ['-write.enabled'] });
+  try {
+    const p = b.page;
+    const asked = [];
+    const hear = (r) => { if (r.url().includes('?details')) asked.push(r.url()); };
+    p.on('request', hear);
+    await p.goto(bare.url);
+    await row(p, 'a b.txt').waitFor();
+    assert.equal(await p.locator('#select').count(), 0);
+    assert.equal(await p.locator('.sel-bar').count(), 0);
+    await mousePress(p, rowMain(p, 'a b.txt'), 650);
+    await p.waitForURL(/a%20b\.txt\?view=rich$/);
+    assert.equal(await selecting(p), false);
+    p.off('request', hear);
+    assert.deepEqual(asked, []);
+  } finally {
+    bare.close();
+  }
+});
+
 test('nothing went wrong along the way', () => {
   assert.deepEqual(b.problems, []);
 });

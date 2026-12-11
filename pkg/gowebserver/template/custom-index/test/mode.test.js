@@ -488,9 +488,17 @@ test('the bar: over the title in the header, in the title\'s place in the toolba
   assert.deepEqual(bars(t).map(countOf), ['0 selected', '0 selected']);
 });
 
-test('no bar without delete: Trash left out; none at all read-only', () => {
+test('no operation on: no Select, no bars, and a long press is the browser\'s; none at all read-only', () => {
   const t = setup({ write: { ops: {}, readOnly: false } });
-  assert.deepEqual(acts(bars(t)[0]), ['all', 'clear', 'done']);
+  assert.deepEqual(bars(t), [null, null]);
+  assert.equal(t.button(), null, 'no Select');
+  press(t, t.rowOf('a b.txt').querySelector('.name'));
+  assert.ok(!t.d.inMode(), 'a long press doesn\'t enter');
+  t.d.enterMode('a b.txt');
+  assert.ok(!t.d.inMode(), 'nor anything else');
+  assert.equal(t.details.length, 0, 'and ?details is never asked');
+  const off = setup({ write: { ops: { delete: false }, readOnly: false } });
+  assert.equal(off.button(), null);
   const ro = setup({ write: { ops: { delete: true }, readOnly: true } });
   assert.deepEqual(bars(ro), [null, null]);
 });

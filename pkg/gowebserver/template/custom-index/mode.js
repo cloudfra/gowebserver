@@ -226,7 +226,7 @@ function modeStopPreviews() {
 
 // Enters the mode, with the item named firstName selected when given.
 function enterMode(firstName) {
-  if (!CFG.write || CFG.write.readOnly) return;
+  if (!CFG.write || CFG.write.readOnly || !writeAnyOn()) return;
   if (firstName != null && tombstones.has(firstName)) firstName = null;
   if (modeOn) {
     if (firstName != null && !selected.has(firstName)) toggle(firstName);
@@ -574,7 +574,9 @@ function modeFollowSoon() {
 
 (function () {
   var w = CFG.write;
-  if (!w) return;
+  // Nothing to select for with no operation on (nor the server's
+  // ?details to ask).
+  if (!w || !writeAnyOn()) return;
   var boxes = [$('files-body'), $('media')].filter(Boolean);
 
   // The toolbar's Select, before the theme switch.
