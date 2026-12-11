@@ -16176,11 +16176,16 @@
       
       
       
+      
+      
       var toastEl = doc.createElement('div');
       toastEl.className = 'toast';
-      toastEl.setAttribute('role', 'status');
-      toastEl.setAttribute('aria-live', 'polite');
       doc.body.appendChild(toastEl);
+      var toastLive = doc.createElement('div');
+      toastLive.className = 'sr-only toast-live';
+      toastLive.setAttribute('role', 'status');
+      toastLive.setAttribute('aria-live', 'polite');
+      doc.body.appendChild(toastLive);
       var toastTimer = 0;
       
       var toastBatch = null;
@@ -16204,13 +16209,16 @@
       function toast(text, kind, batch) {
         clearTimeout(toastTimer);
         var again = toastEl.classList.contains('show');
-        
         toastEl.inert = false;
         toastEl.textContent = '';
         var words = doc.createElement('span');
         words.className = 'toast-text';
+        
+        words.setAttribute('aria-hidden', 'true');
         words.textContent = text;
         toastEl.appendChild(words);
+        
+        toastLive.textContent = toastLive.textContent === text ? text + '\u00a0' : text;
         toastBatch = batch && batch.live > 0 ? batch : null;
         if (toastBatch) {
           var sep = doc.createElement('span');
@@ -16515,10 +16523,14 @@
         try {
           return fn();
         } finally {
-          if (--checkHold === 0 && checkWanted) {
-            checkWanted = false;
-            scheduleCheck();
-          }
+          releaseChecks();
+        }
+      }
+
+      function releaseChecks() {
+        if (--checkHold === 0 && checkWanted) {
+          checkWanted = false;
+          scheduleCheck();
         }
       }
 
@@ -16640,6 +16652,9 @@
         if (typeof modeForget === 'function') modeForget(name);
         syncWatch();
         elementsFor(name).forEach(function (el) { drawTomb(el, name, t, rise); });
+        
+        
+        t.lag = 0;
         if (!t.locked) t.lockTimer = setTimeout(function () { lock(t); }, left - UNDO_MARGIN_MS);
         if (!t.locked && reducedMotion.matches) tickSecs(t);
         scheduleCheck();
@@ -16681,8 +16696,6 @@
             { transform: 'translateY(0px)', opacity: 1 }
           ], { duration: reducedMotion.matches ? FADE_MS : 420, delay: reducedMotion.matches ? 0 : 140 + t.lag, easing: LAND_EASE, fill: 'backwards' });
         }
-        
-        t.lag = 0;
       }
 
       
@@ -16895,30 +16908,46 @@
       
       
       
+      
+      var settling = 0;
+
       function settleUnknown(name, undo) {
         var t = tombstones.get(name);
         if (!t || t.probing) return Promise.resolve(false);
         t.probing = true;
         lock(t);
+        
+        
+        if (settling++ === 0) checkHold++;
         return stillThere(name).then(function (there) {
-          if (tombstones.get(name) !== t) return false;
-          t.probing = false;
-          if (there === true) {
-            bringBack(name, { focus: undo });
-            if (!undo) toast('The delete was canceled', 'info');
-            return true;
+          try {
+            return quietly(function () { return settled(name, t, there, undo); });
+          } finally {
+            if (--settling === 0) releaseChecks();
           }
-          if (there === false) {
-            bury(name);
-            if (!undo) toast('Moved to the trash', 'ok');
-            return 'gone';
-          }
-          
-          t.backoff = backoffAfter(t.backoff);
-          t.due = Math.max(t.due, performance.now() + t.backoff);
-          scheduleCheck();
-          return false;
         });
+      }
+
+      
+      
+      function settled(name, t, there, undo) {
+        if (tombstones.get(name) !== t) return false;
+        t.probing = false;
+        if (there === true) {
+          bringBack(name, { focus: undo });
+          if (!undo) toast('The delete was canceled', 'info');
+          return true;
+        }
+        if (there === false) {
+          bury(name);
+          if (!undo) toast('Moved to the trash', 'ok');
+          return 'gone';
+        }
+        
+        t.backoff = backoffAfter(t.backoff);
+        t.due = Math.max(t.due, performance.now() + t.backoff);
+        scheduleCheck();
+        return false;
       }
 
       

@@ -206,7 +206,7 @@ test('a toast replaces the last, and goes after 4 s or on a click', () => {
   assert.equal(el.length, 1);
   assert.equal(el[0].textContent, 'two');
   assert.equal(el[0].dataset.kind, 'error');
-  assert.equal(el[0].getAttribute('aria-live'), 'polite');
+  assert.equal(el[0].getAttribute('aria-live'), null, 'read out from its live node');
   assert.ok(el[0].classList.contains('show'));
   t.pg.tick(3999);
   assert.ok(el[0].classList.contains('show'));
@@ -1162,4 +1162,77 @@ test('a tombstone drawn again later rises with no stagger', async () => {
   const t = setup(queue(), { files: many(5) });
   await t.d.trashItems(manyNames(5));
   assert.equal(t.d.tombstones.get('f4.txt').lag, 0);
+});
+
+// ===== Task 5's review, carried =====
+
+test('every toast is announced: its words go to a live node there from the start, never inert', async () => {
+  const t = setup(queue(), { files: many(3) });
+  const live = t.doc.querySelector('.toast-live');
+  assert.ok(live, 'there before any toast');
+  assert.equal(live.getAttribute('role'), 'status');
+  assert.equal(live.getAttribute('aria-live'), 'polite');
+  assert.ok(live.classList.contains('sr-only'));
+  assert.ok(!t.doc.querySelector('.toast').contains(live), 'not inside the toast, which is inert while put away');
+  assert.equal(t.doc.querySelector('.toast').inert, true);
+  t.d.toast('one', 'info');
+  assert.equal(live.textContent, 'one');
+  assert.equal(t.doc.querySelector('.toast .toast-text').getAttribute('aria-hidden'), 'true', 'not read twice');
+  t.pg.tick(4000);
+  assert.equal(t.doc.querySelector('.toast').inert, true, 'put away');
+  assert.ok(!live.inert);
+  t.d.toast('two', 'error');
+  assert.equal(live.textContent, 'two');
+  // The same words again still change the region.
+  t.d.toast('two', 'error');
+  assert.notEqual(live.textContent, 'two');
+  assert.equal(live.textContent.trim(), 'two');
+  // A batch's toast too, with its Undo all still a button in the toast.
+  await t.d.trashItems(manyNames(3));
+  assert.equal(live.textContent, '3 items moved to the trash');
+  assert.ok(t.undoAllButton());
+});
+
+test('a run of looks at forgotten deletes plans the next status request once', async () => {
+  const n = 20;
+  const t = setup(queue({ remaining: 2000, states: Object.fromEntries(manyNames(n).map((x) => ['id:' + x, { state: 'unknown' }])) }), { files: many(n) });
+  await t.d.trashItems(manyNames(n));
+  const pend = [];
+  t.pg.fetch = ((orig) => (url, init) => {
+    if (init && init.method === 'HEAD') {
+      t.sent.push({ url, init });
+      // Half are gone, half still there.
+      const there = pend.length % 2 === 0;
+      return new Promise((resolve) => pend.push(() => resolve({ ok: there, status: there ? 200 : 404 })));
+    }
+    return orig(url, init);
+  })(t.pg.fetch);
+  t.pg.tick(2250);
+  await t.pg.settle();
+  const was = t.d.writeStats.checkWalks;
+  // They come back one at a time, each in its own turn.
+  for (let i = 0; i < 40 && (pend.length || t.heads().length < n); i++) {
+    if (pend.length) pend.shift()();
+    await t.pg.settle();
+  }
+  assert.equal(t.heads().length, n);
+  assert.equal(t.d.tombstones.size, 0);
+  assert.ok(t.d.writeStats.checkWalks - was <= 2, 'walks: ' + (t.d.writeStats.checkWalks - was));
+});
+
+test('an item\'s row and tile both rise with its stagger', async () => {
+  // A photo is in the list and in the grid.
+  const t = setup(queue(), { files: many(2).concat([[0, 'p.jpg', 'p.jpg', 'image', 10, '2024-01-01']]) });
+  const it = t.d.all.find((m) => m.name === 'p.jpg');
+  const tile = t.pg.tileFor(it);
+  const name = 'p.jpg';
+  assert.ok(t.rowOf(name), 'it has a row too');
+  await t.d.trashItems(['f0.txt', name]);
+  const delays = [t.rowOf(name), tile].map((el) => {
+    const a = (el.querySelector('.tomb').animations || [])[0];
+    return a && a.options.delay;
+  });
+  assert.ok(delays[0] > 140, 'the row: ' + delays[0]);
+  assert.equal(delays[1], delays[0], 'the tile, the same');
+  assert.equal(t.d.tombstones.get(name).lag, 0, 'none for one built later');
 });

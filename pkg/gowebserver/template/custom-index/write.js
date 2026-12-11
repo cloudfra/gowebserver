@@ -111,13 +111,18 @@ function refocus(pos, input) {
 
 // ===== Toast =====
 // One message at a time at the bottom of the window; a new one takes
-// the old one's place with a bounce. It's a live region from the start,
-// so that a screen reader reads the first one too.
+// the old one's place with a bounce. What it says is read out from
+// toastLive, a live region there from the start and never inert (the
+// toast is, while put away, which would take a region on it out of
+// what a screen reader hears), so that every message is announced.
 var toastEl = doc.createElement('div');
 toastEl.className = 'toast';
-toastEl.setAttribute('role', 'status');
-toastEl.setAttribute('aria-live', 'polite');
 doc.body.appendChild(toastEl);
+var toastLive = doc.createElement('div');
+toastLive.className = 'sr-only toast-live';
+toastLive.setAttribute('role', 'status');
+toastLive.setAttribute('aria-live', 'polite');
+doc.body.appendChild(toastLive);
 var toastTimer = 0;
 // The batch whose Undo all the toast offers, while it does.
 var toastBatch = null;
@@ -141,13 +146,16 @@ function hideToast() {
 function toast(text, kind, batch) {
   clearTimeout(toastTimer);
   var again = toastEl.classList.contains('show');
-  // Back in the page before its words change, so they're announced.
   toastEl.inert = false;
   toastEl.textContent = '';
   var words = doc.createElement('span');
   words.className = 'toast-text';
+  // Read out from toastLive, not twice.
+  words.setAttribute('aria-hidden', 'true');
   words.textContent = text;
   toastEl.appendChild(words);
+  // The same words again are a change too (a space told apart).
+  toastLive.textContent = toastLive.textContent === text ? text + '\u00a0' : text;
   toastBatch = batch && batch.live > 0 ? batch : null;
   if (toastBatch) {
     var sep = doc.createElement('span');
@@ -452,10 +460,14 @@ function holdChecks(fn) {
   try {
     return fn();
   } finally {
-    if (--checkHold === 0 && checkWanted) {
-      checkWanted = false;
-      scheduleCheck();
-    }
+    releaseChecks();
+  }
+}
+
+function releaseChecks() {
+  if (--checkHold === 0 && checkWanted) {
+    checkWanted = false;
+    scheduleCheck();
   }
 }
 
@@ -577,6 +589,9 @@ function tombstone(name, id, remaining, rise, since, batch, lag) {
   if (typeof modeForget === 'function') modeForget(name);
   syncWatch();
   elementsFor(name).forEach(function (el) { drawTomb(el, name, t, rise); });
+  // The lag is the first rise's, its row's and its tile's; one built
+  // again later has none.
+  t.lag = 0;
   if (!t.locked) t.lockTimer = setTimeout(function () { lock(t); }, left - UNDO_MARGIN_MS);
   if (!t.locked && reducedMotion.matches) tickSecs(t);
   scheduleCheck();
@@ -618,8 +633,6 @@ function drawTomb(el, name, t, rise) {
       { transform: 'translateY(0px)', opacity: 1 }
     ], { duration: reducedMotion.matches ? FADE_MS : 420, delay: reducedMotion.matches ? 0 : 140 + t.lag, easing: LAND_EASE, fill: 'backwards' });
   }
-  // The lag is the first rise's; a row built again later has none.
-  t.lag = 0;
 }
 
 // Shows how long tomb's delete can still be undone: its ring runs down
@@ -832,30 +845,46 @@ function look(name) {
 // told, the next poll asks again. undo: the person asked for it back
 // (the caller then says what came of it). Resolves to true when it came
 // back, 'gone' when it was already in the trash, else false.
+// The looks out, or back and not yet handled.
+var settling = 0;
+
 function settleUnknown(name, undo) {
   var t = tombstones.get(name);
   if (!t || t.probing) return Promise.resolve(false);
   t.probing = true;
   lock(t);
+  // A run of looks out at once plans the next status request once, when
+  // the last is handled, not once for each that comes back.
+  if (settling++ === 0) checkHold++;
   return stillThere(name).then(function (there) {
-    if (tombstones.get(name) !== t) return false;
-    t.probing = false;
-    if (there === true) {
-      bringBack(name, { focus: undo });
-      if (!undo) toast('The delete was canceled', 'info');
-      return true;
+    try {
+      return quietly(function () { return settled(name, t, there, undo); });
+    } finally {
+      if (--settling === 0) releaseChecks();
     }
-    if (there === false) {
-      bury(name);
-      if (!undo) toast('Moved to the trash', 'ok');
-      return 'gone';
-    }
-    // Asked again later each time it can't be told; locked meanwhile.
-    t.backoff = backoffAfter(t.backoff);
-    t.due = Math.max(t.due, performance.now() + t.backoff);
-    scheduleCheck();
-    return false;
   });
+}
+
+// What the look at the item named (t its tombstone) found: there, true
+// when it's still there, false when it's gone, null when it can't be told.
+function settled(name, t, there, undo) {
+  if (tombstones.get(name) !== t) return false;
+  t.probing = false;
+  if (there === true) {
+    bringBack(name, { focus: undo });
+    if (!undo) toast('The delete was canceled', 'info');
+    return true;
+  }
+  if (there === false) {
+    bury(name);
+    if (!undo) toast('Moved to the trash', 'ok');
+    return 'gone';
+  }
+  // Asked again later each time it can't be told; locked meanwhile.
+  t.backoff = backoffAfter(t.backoff);
+  t.due = Math.max(t.due, performance.now() + t.backoff);
+  scheduleCheck();
+  return false;
 }
 
 // Whether t's window is over, by the clock: its lock timer can come
