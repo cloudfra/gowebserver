@@ -72,7 +72,7 @@ function setup(answer, opts) {
   if (opts.startAt) pg.tick(opts.startAt);
   const d = load(pg, ['custom-index/util.js', 'custom-index/data.js', 'custom-index/folders.js', 'custom-index/list.js', 'custom-index/write.js'],
     ['all', 'listEntries', 'vis', 'applyFilter', 'fileList', 'writeRequest', 'dropEntries', 'toast', 'shake', 'trashItems',
-      'tombstone', 'tombstones', 'undoDelete', 'undoLatest', 'UNDO_MARGIN_MS', 'SHAKE_G', 'SHAKE_WINDOW_MS']);
+      'tombstone', 'tombstones', 'undoDelete', 'undoLatest', 'undoAll', 'UNDO_MARGIN_MS', 'SHAKE_G', 'SHAKE_WINDOW_MS']);
   d.applyFilter(filter.value);
   const rowOf = (name) => d.fileList.rows().find((r) => r._file.name === name) || null;
   const doc = pg.document;
@@ -81,6 +81,8 @@ function setup(answer, opts) {
     names: () => plain(d.listEntries.map((f) => f.name)),
     summary: () => doc.getElementById('summary').textContent,
     toastText: () => (doc.querySelector('.toast') || { textContent: '' }).textContent,
+    toastWords: () => (doc.querySelector('.toast .toast-text') || { textContent: '' }).textContent,
+    undoAllButton: () => { const b = doc.querySelector('.toast.show .toast-act'); return b && b.isConnected ? b : null; },
     tomb: (name) => { const r = rowOf(name); return r && r.querySelector('.tomb'); },
     undoButton: (name) => { const r = rowOf(name); return r && r.querySelector('.tomb-undo'); },
     gets: () => sent.filter((s) => !s.init || !s.init.method || s.init.method === 'GET').map((s) => s.url),
@@ -165,10 +167,11 @@ test('trashItems failure', async () => {
   assert.ok(!row.classList.contains('shake'), 'the red ring goes after 2 s');
 });
 
-test('trashItems with several failures counts them', async () => {
-  const t = setup({ status: 200, body: { results: [{ path: 'Trip #1', ok: false, error: 'io' }, { path: 'a b.txt', ok: false, error: 'io' }] } });
+test('trashItems with several failures counts them, with the first one\'s words', async () => {
+  const t = setup({ status: 200, body: { results: [{ path: 'Trip #1', ok: false, error: 'io', message: 'in use' }, { path: 'a b.txt', ok: false, error: 'io', message: 'gone' }] } });
   await t.d.trashItems(['Trip #1', 'a b.txt']);
-  assert.equal(t.toastText(), "2 items couldn't be moved");
+  assert.equal(t.toastText(), "2 couldn't be moved: in use");
+  assert.ok(t.undoAllButton() === null, 'nothing to undo');
 });
 
 test('trashItems read-only', async () => {
@@ -886,4 +889,156 @@ test('a lock timer that comes late: no undo once the time has passed', async () 
   assert.ok(!e.defaultPrevented, 'Ctrl+Z has nothing to undo');
   assert.equal(t.posts().length, 1, 'no undo sent');
   assert.equal(t.undoButton('Trip #1').textContent, 'Moving to the trash…', 'locked then');
+});
+
+// ===== Many at once =====
+
+const many = (n) => Array.from({ length: n }, (_, i) => [0, 'f' + i + '.txt', 'f' + i + '.txt', 'text', i, '2024-01-01']);
+const manyNames = (n) => Array.from({ length: n }, (_, i) => 'f' + i + '.txt');
+
+test('three at once: one request, three tombstones, a toast with Undo all', async () => {
+  const t = setup(queue(), { files: many(3) });
+  await t.d.trashItems(manyNames(3));
+  assert.deepEqual(t.posts(), [{ op: 'delete', paths: manyNames(3) }]);
+  for (const n of manyNames(3)) assert.ok(t.tomb(n), n + ' has its tombstone');
+  assert.equal(t.toastWords(), '3 items moved to the trash');
+  assert.equal(t.undoAllButton().textContent, 'Undo all');
+  t.pg.tick(10000);
+  assert.ok(t.undoAllButton(), 'it stays while they can be undone');
+});
+
+test('Undo all: one undo request with every id; each comes back', async () => {
+  const t = setup(queue(), { files: many(3) });
+  await t.d.trashItems(manyNames(3));
+  const rows = manyNames(3).map(t.rowOf);
+  t.undoAllButton().click();
+  await t.pg.settle();
+  assert.deepEqual(t.posts()[1], { op: 'undo', ids: manyNames(3).map((n) => 'id:' + n) });
+  assert.equal(t.posts().length, 2, 'one request');
+  assert.equal(t.d.tombstones.size, 0);
+  rows.forEach((r) => assert.ok(!r.classList.contains('tombed')));
+  assert.equal(t.doc.querySelectorAll('.fly-back').length, 3, 'each flies back');
+  assert.ok(!t.doc.querySelector('.toast').classList.contains('show'), 'the toast goes');
+  t.pg.tick(2000);
+  assert.deepEqual(t.names(), manyNames(3));
+});
+
+test('undoAll resolves to how many came back', async () => {
+  const t = setup(queue(), { files: many(3) });
+  await t.d.trashItems(manyNames(3));
+  assert.equal(await t.d.undoAll(['id:f0.txt', 'id:f2.txt', 'id:nothing']), 2);
+  assert.deepEqual(t.posts()[1], { op: 'undo', ids: ['id:f0.txt', 'id:f2.txt'] });
+  assert.equal(await t.d.undoAll(['id:nothing']), 0);
+  assert.equal(t.posts().length, 2, 'nothing to undo, nothing sent');
+});
+
+test('a mixed batch: the refused one is counted with its words; Undo all is for the rest', async () => {
+  const server = queue();
+  const t = setup((url, init) => {
+    const a = server(url, init);
+    if (init && init.method === 'POST' && JSON.parse(init.body).op === 'delete') {
+      a.body.results[1] = { path: 'f1.txt', ok: false, error: 'permission', message: 'not allowed' };
+    }
+    return a;
+  }, { files: many(3) });
+  await t.d.trashItems(manyNames(3));
+  assert.ok(t.tomb('f0.txt') && t.tomb('f2.txt'));
+  assert.ok(t.tomb('f1.txt') === null);
+  assert.ok(t.rowOf('f1.txt').classList.contains('shake'), 'the refused one shakes');
+  assert.equal(t.toastWords(), "2 items moved to the trash · 1 couldn't be moved: not allowed");
+  assert.equal(t.doc.querySelector('.toast').dataset.kind, 'error');
+  t.undoAllButton().click();
+  await t.pg.settle();
+  assert.deepEqual(t.posts()[1], { op: 'undo', ids: ['id:f0.txt', 'id:f2.txt'] });
+});
+
+test('more than 1000: two delete requests, one batch', async () => {
+  const t = setup(queue(), { files: many(1001) });
+  await t.d.trashItems(manyNames(1001));
+  const posts = t.posts();
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0].paths.length, 1000);
+  assert.deepEqual(posts[1].paths, ['f1000.txt']);
+  assert.equal(t.d.tombstones.size, 1001);
+  assert.equal(t.toastWords(), '1,001 items moved to the trash');
+  t.undoAllButton().click();
+  await t.pg.settle();
+  const undos = t.posts().slice(2);
+  assert.deepEqual(undos.map((p) => p.ids.length), [1000, 1], 'undone in requests the server takes');
+  assert.equal(t.d.tombstones.size, 0);
+});
+
+test('the status of more than 1000 is asked 1000 at a time', async () => {
+  const t = setup(queue({ remaining: 3000 }), { files: many(1001) });
+  await t.d.trashItems(manyNames(1001));
+  await tickSettle(t, 3250);
+  await tickSettle(t, 0);
+  const asked = t.gets().map((u) => u.split('ids=')[1].split(',').length);
+  assert.deepEqual(asked, [1000, 1]);
+});
+
+test('Ctrl+Z undoes the latest batch whole', async () => {
+  const t = setup(queue(), { files: many(5) });
+  await t.d.trashItems(['f0.txt']);
+  t.pg.tick(1000);
+  await t.d.trashItems(['f1.txt', 'f2.txt', 'f3.txt']);
+  t.doc.body.fire('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+  await t.pg.settle();
+  assert.deepEqual(t.posts()[2], { op: 'undo', ids: ['id:f1.txt', 'id:f2.txt', 'id:f3.txt'] });
+  assert.deepEqual([...t.d.tombstones.keys()], ['f0.txt']);
+  t.doc.body.fire('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+  await t.pg.settle();
+  assert.deepEqual(t.posts()[3], { op: 'undo', ids: ['id:f0.txt'] }, 'then the one before');
+});
+
+test('a batch undone in part: Undo all and Ctrl+Z take what is left', async () => {
+  const t = setup(queue(), { files: many(3) });
+  await t.d.trashItems(manyNames(3));
+  await t.d.undoDelete('id:f1.txt');
+  t.doc.body.fire('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+  await t.pg.settle();
+  assert.deepEqual(t.posts()[2], { op: 'undo', ids: ['id:f0.txt', 'id:f2.txt'] });
+});
+
+test('Undo all goes once none of the batch can be undone', async () => {
+  const t = setup(queue({ remaining: 5000 }), { files: many(3) });
+  await t.d.trashItems(manyNames(3));
+  t.pg.tick(3999);
+  assert.ok(t.undoAllButton());
+  t.pg.tick(1);
+  assert.ok(t.undoAllButton() === null, 'every window is over');
+});
+
+test('only 12 fall, 30 ms apart; the rest just get their tombstones', async () => {
+  const t = setup(queue(), { files: many(40) });
+  const rows = manyNames(40).map(t.rowOf);
+  assert.ok(rows.every(Boolean), 'all 40 rows are built');
+  await t.d.trashItems(manyNames(40));
+  const ghosts = t.doc.querySelectorAll('.fall-ghost');
+  assert.equal(ghosts.length, 12);
+  const delays = ghosts.map((g) => g.animations[g.animations.length - 1].options.delay || 0);
+  assert.deepEqual(delays, Array.from({ length: 12 }, (_, i) => i * 30));
+  assert.equal(t.d.tombstones.size, 40);
+  rows.forEach((r) => assert.ok(r.querySelector('.tomb'), 'every one has its tombstone'));
+  t.undoAllButton().click();
+  await t.pg.settle();
+  assert.equal(t.doc.querySelectorAll('.fly-back').length, 12, 'only 12 fly back');
+  rows.forEach((r) => assert.ok(!r.classList.contains('tombed'), 'every one is back'));
+});
+
+test('reduced motion: a batch falls without a stagger', async () => {
+  const t = setup(queue(), { files: many(3), media: { '(prefers-reduced-motion: reduce)': true } });
+  await t.d.trashItems(manyNames(3));
+  const ghosts = t.doc.querySelectorAll('.fall-ghost');
+  assert.equal(ghosts.length, 3);
+  ghosts.forEach((g) => g.animations.forEach((a) => assert.ok(!a.options.delay)));
+});
+
+test('a name in the toast is text', async () => {
+  const name = '<img src=x onerror=alert(1)>.txt';
+  const t = setup({ status: 200, body: { results: [{ path: name, ok: false, error: 'io', message: 'in use' }] } },
+    { files: FILES.concat([[0, 'x', name, 'text', 3, '2024-01-03']]) });
+  await t.d.trashItems([name]);
+  assert.equal(t.toastText(), "Couldn't move " + name + ': in use');
+  assert.ok(t.doc.querySelector('.toast img') === null, 'no markup from the name');
 });

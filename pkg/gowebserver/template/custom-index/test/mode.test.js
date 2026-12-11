@@ -42,7 +42,7 @@ const FINE = '(hover: hover) and (pointer: fine), (any-hover: hover) and (any-po
 // and answered from FACTS; opts.hold keeps the answers back.
 function setup(opts) {
   opts = opts || {};
-  const details = [], held = [];
+  const details = [], held = [], writes = [];
   const pg = page('<header class="hero" id="hero"><nav id="crumbs"></nav><h1 class="title" id="title">Trip</h1><p id="summary"></p></header>' +
     '<p id="no-match" hidden></p><div class="toolbar" id="toolbar"><span class="tb-title" id="tb-title">Trip</span><input id="filter">' +
     '<button id="theme"></button></div><div id="files-body"></div><div id="media"></div><div id="elsewhere"></div>', {
@@ -53,7 +53,13 @@ function setup(opts) {
       CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
       Event: class { constructor(type, init) { this.type = type; this.bubbles = !!(init && init.bubbles); } },
       fetch: (url, init) => {
-        const names = JSON.parse(init.body).names;
+        const body = init && init.body ? JSON.parse(init.body) : {};
+        if (opts.server && (body.op || !init || !init.method)) {
+          writes.push(body);
+          const a = opts.server(url, init);
+          return Promise.resolve({ ok: a.status === 200, status: a.status, json: () => Promise.resolve(a.body) });
+        }
+        const names = body.names;
         details.push(plain(names));
         const reply = { ok: true, status: 200, json: () => Promise.resolve({ results: names.map((n) => FACTS[n] || { name: n, size: 1 }) }) };
         if (opts.hold) return new Promise((resolve) => held.push(() => resolve(reply)));
@@ -70,7 +76,7 @@ function setup(opts) {
   const doc = pg.document;
   const rowOf = (name) => d.fileList.rows().find((r) => r._file.name === name) || null;
   return {
-    pg, d, doc, details, held, rowOf,
+    pg, d, doc, details, held, rowOf, writes,
     tileFor: (name, rect) => {
       const a = doc.createElement('a');
       a.className = 'tile';
@@ -726,4 +732,47 @@ test('a mouse pressed on a row and dragged out of the list isn\'t a long press',
   t.pg.tick(500);
   assert.ok(t.d.inMode(), 'held still, it goes off');
   assert.equal((t.doc.listeners.pointermove || []).length, before);
+});
+
+// ===== Trash in the bar =====
+
+// The server, queueing every delete but those named in refuse.
+const queueing = (refuse) => (url, init) => {
+  const b = JSON.parse(init.body);
+  if (b.op === 'delete') {
+    return { status: 200, body: { results: b.paths.map((p) => (refuse && refuse[p] ? { path: p, ok: false, error: 'permission', message: refuse[p] } : { path: p, ok: true, id: 'id:' + p, remaining: 15000 })) } };
+  }
+  return { status: 200, body: { results: b.ids.map((id) => ({ id, state: 'canceled' })) } };
+};
+
+test('the bar\'s Trash trashes the selection: the queued ones leave it, the mode stays', async () => {
+  const t = setup({ server: queueing() });
+  t.d.enterMode('a b.txt');
+  t.d.toggle('c.mp3');
+  t.d.toggle('d.txt');
+  click(act(bars(t)[0], 'trash'));
+  await t.pg.settle();
+  assert.deepEqual(t.writes, [{ op: 'delete', paths: ['a b.txt', 'c.mp3', 'd.txt'] }]);
+  assert.deepEqual(t.sel(), []);
+  assert.ok(t.d.inMode(), 'still in the mode');
+  assert.equal(countOf(bars(t)[0]), '0 selected');
+  for (const n of ['a b.txt', 'c.mp3', 'd.txt']) assert.ok(t.rowOf(n).querySelector('.tomb'), n);
+  assert.equal(t.toastText().startsWith('3 items moved to the trash'), true);
+});
+
+test('the refused stay selected and shake; the toast counts them', async () => {
+  const t = setup({ server: queueing({ 'c.mp3': 'not allowed' }) });
+  t.d.enterMode('a b.txt');
+  t.d.toggle('c.mp3');
+  t.d.toggle('d.txt');
+  let told = 0;
+  t.doc.addEventListener('gows-selection', () => told++);
+  click(act(bars(t)[0], 'trash'));
+  await t.pg.settle();
+  assert.deepEqual(t.sel(), ['c.mp3']);
+  assert.ok(t.rowOf('c.mp3').classList.contains('shake'));
+  assert.ok(t.rowOf('c.mp3').classList.contains('selected'));
+  assert.equal(countOf(bars(t)[0]), '1 selected');
+  assert.equal(told, 1, 'the selection\'s change told once');
+  assert.match(t.toastText(), /1 couldn't be moved: not allowed/);
 });

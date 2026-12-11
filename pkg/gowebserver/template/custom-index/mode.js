@@ -60,13 +60,19 @@ var modeShown = -1, modeBarTimer = 0;
 // The bar button focused last (its data-act), while the focus is in a
 // bar, and the frame that checks it follows the bar shown.
 var modeBarAct = null, modeFollowFrame = 0;
-// What the bars' buttons do, by data-act. Trash is write.js's (it sets
-// modeActions.trash).
+// What the bars' buttons do, by data-act. Trash moves the selection to
+// the trash (write.js's trashItems): what the server queues leaves the
+// selection as its tombstone comes; what it refuses stays, and shakes.
+// The mode stays.
 var modeActions = {
   all: function () { selectAll(); },
   clear: function () { clearSelection(); },
+  trash: function () { if (selected.size) trashItems(Array.from(selected)); },
   done: function () { leaveMode(); }
 };
+// While above 0, a change to the selection is told once, at the end
+// (modeQuietly).
+var modeHush = 0, modeHushed = false;
 
 function inMode() {
   return modeOn;
@@ -350,6 +356,7 @@ function modeRepaint() {
 
 // Tells the page the selection changed.
 function modeChanged() {
+  if (modeHush) { modeHushed = true; return; }
   doc.dispatchEvent(new CustomEvent('gows-selection', { detail: { count: selected.size } }));
 }
 
@@ -374,6 +381,20 @@ function clearSelection() {
   modeLast = null;
   modeRepaint();
   modeChanged();
+}
+
+// Runs fn, telling the selection's changes in it once, at the end (a
+// Trash of thousands drops them one by one). Returns what fn does.
+function modeQuietly(fn) {
+  modeHush++;
+  try {
+    return fn();
+  } finally {
+    if (--modeHush === 0 && modeHushed) {
+      modeHushed = false;
+      modeChanged();
+    }
+  }
 }
 
 // The item named has a tombstone now (write.js): it can't stay selected.

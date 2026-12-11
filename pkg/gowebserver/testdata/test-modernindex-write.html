@@ -6956,6 +6956,45 @@
       --dot: #e5484d;
     }
 
+     
+    .toast-sep {
+      flex: none;
+      color: var(--ink-3);
+    }
+
+    .toast-act {
+      flex: none;
+      margin: -4px -6px -4px 0;
+      padding: 5px 10px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--accent);
+      font: 650 0.875rem/1.2 var(--font-ui);
+      white-space: nowrap;
+      cursor: pointer;
+      transition: transform 0.15s var(--ease-out), background-color 0.15s;
+    }
+
+    .toast-act:hover {
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+    }
+
+    .toast-act:active {
+      transform: scale(0.95);
+    }
+
+    .toast-act:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .toast-act {
+        transition: none;
+      }
+    }
+
     .toast.bump {
       animation: toast-bump 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
@@ -16045,6 +16084,11 @@
       var POLL_BACKOFF_MAX_MS = 30000;
       
       
+      
+      
+      var BATCH_ANIMATED = 12, BATCH_STAGGER_MS = 30, WRITE_MAX_NAMES = 1000;
+      
+      
       var FALL_MS = 900, FLY_BACK_MS = 640, SINK_MS = 260, CRUMBLE_MS = 520, FADE_MS = 180;
       
       var LAND_EASE = 'cubic-bezier(.34,1.56,.64,1)';
@@ -16133,22 +16177,45 @@
       toastEl.setAttribute('aria-live', 'polite');
       doc.body.appendChild(toastEl);
       var toastTimer = 0;
+      
+      var toastBatch = null;
       toastEl.addEventListener('click', hideToast);
 
       function hideToast() {
         clearTimeout(toastTimer);
+        toastBatch = null;
         toastEl.classList.remove('show');
       }
 
       
-      function toast(text, kind) {
+      
+      
+      function toast(text, kind, batch) {
         clearTimeout(toastTimer);
         var again = toastEl.classList.contains('show');
-        toastEl.textContent = text;
+        toastEl.textContent = '';
+        var words = doc.createElement('span');
+        words.className = 'toast-text';
+        words.textContent = text;
+        toastEl.appendChild(words);
+        toastBatch = batch && batch.live > 0 ? batch : null;
+        if (toastBatch) {
+          var sep = doc.createElement('span');
+          sep.className = 'toast-sep';
+          sep.setAttribute('aria-hidden', 'true');
+          sep.textContent = '·';
+          var b = doc.createElement('button');
+          b.type = 'button';
+          b.className = 'toast-act';
+          b.textContent = 'Undo all';
+          b.addEventListener('click', function () { undoAll(batch.ids); });
+          toastEl.appendChild(sep);
+          toastEl.appendChild(b);
+        }
         toastEl.dataset.kind = kind || 'info';
         restartClass(toastEl, 'bump', again);
         toastEl.classList.add('show');
-        toastTimer = setTimeout(hideToast, TOAST_MS);
+        if (!toastBatch) toastTimer = setTimeout(hideToast, TOAST_MS);
       }
 
       
@@ -16290,7 +16357,7 @@
       
       
       
-      function fall(name) {
+      function fall(name, lag) {
         elementsFor(name).forEach(function (el) {
           var g = ghostOf(el, 'fall-ghost'), r = g.rect;
           if (reducedMotion.matches) {
@@ -16299,20 +16366,21 @@
           }
           var deg = tilt(r), drift = Math.round(deg * 3);
           if (g.el.animate) {
-            g.el.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: FALL_MS, fill: 'forwards' });
+            g.el.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: FALL_MS, delay: lag || 0, fill: 'forwards' });
           }
           playThenRemove(g.el, [
             { transform: 'translate(0px, 0px) rotate(0deg) scale(1)', easing: 'cubic-bezier(.2,.7,.3,1)' },
             { transform: 'translate(' + Math.round(drift / 4) + 'px, -14px) rotate(' + Math.round(deg * 3) / 10 + 'deg) scale(1.03)', offset: 0.2, easing: 'cubic-bezier(.55,0,1,.45)' },
             { transform: 'translate(' + drift + 'px, ' + dropTo(r) + 'px) rotate(' + deg + 'deg) scale(1.03)' }
-          ], { duration: FALL_MS, fill: 'forwards' });
+          ], { duration: FALL_MS, delay: lag || 0, fill: 'forwards' });
         });
       }
 
       
       
       
-      function flyBack(el) {
+      
+      function flyBack(el, lag) {
         var g = ghostOf(el, 'fly-back'), r = g.rect;
         el.classList.add('landing');
         var a = !g.el.animate ? null : reducedMotion.matches ?
@@ -16320,7 +16388,7 @@
           g.el.animate([
             { transform: 'translate(0px, ' + dropTo(r) + 'px) rotate(' + (-tilt(r) / 2) + 'deg)' },
             { transform: 'translate(0px, 0px) rotate(0deg)' }
-          ], { duration: FLY_BACK_MS, easing: LAND_EASE });
+          ], { duration: FLY_BACK_MS, delay: lag || 0, easing: LAND_EASE, fill: 'backwards' });
         function landed() {
           g.el.remove();
           el.classList.remove('landing');
@@ -16329,12 +16397,13 @@
       }
 
       
-      function sinkAway(tomb) {
+      
+      function sinkAway(tomb, lag) {
         tomb.classList.add('sinking');
         playThenRemove(tomb, reducedMotion.matches ? [{ opacity: 1 }, { opacity: 0 }] : [
           { transform: 'translateY(0px)', opacity: 1 },
           { transform: 'translateY(14px)', opacity: 0 }
-        ], { duration: reducedMotion.matches ? FADE_MS : SINK_MS, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
+        ], { duration: reducedMotion.matches ? FADE_MS : SINK_MS, delay: reducedMotion.matches ? 0 : lag || 0, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
       }
 
       
@@ -16392,6 +16461,40 @@
       }
 
       
+      function itemWords(r) {
+        return r.message || refusalWords(r);
+      }
+
+      
+      
+      function chunked(list) {
+        var out = [];
+        for (var i = 0; i < list.length; i += WRITE_MAX_NAMES) out.push(list.slice(i, i + WRITE_MAX_NAMES));
+        return out;
+      }
+
+      
+      
+      
+      
+      function stagger() {
+        var k = 0;
+        return function (name) {
+          if (k >= BATCH_ANIMATED || !elementsFor(name).length) return -1;
+          return reducedMotion.matches ? (k++, 0) : BATCH_STAGGER_MS * k++;
+        };
+      }
+
+      
+      
+      function quietly(fn) {
+        return typeof modeQuietly === 'function' ? modeQuietly(fn) : fn();
+      }
+
+      
+      
+      
+      
       
       
       
@@ -16404,39 +16507,59 @@
         names = names.filter(function (n) { return !deleting.has(n) && !tombstones.has(n); });
         if (!names.length) return Promise.resolve();
         names.forEach(function (n) { deleting.add(n); });
-        function answered() { names.forEach(function (n) { deleting.delete(n); }); }
         
         
         
         var sent = performance.now();
-        return writeRequest('delete', names).then(function (body) {
-          answered();
-          var queued = [], gone = [], failed = [];
-          (Array.isArray(body.results) ? body.results : []).forEach(function (r) {
-            (!r.ok ? failed : r.id ? queued : gone).push(r);
+        return Promise.all(chunked(names).map(function (chunk) {
+          return writeRequest('delete', chunk).then(function (body) {
+            return { results: Array.isArray(body.results) ? body.results : [] };
+          }, function (err) {
+            return { names: chunk, err: err || {} };
           });
-          failed.forEach(function (r) { elementsFor(r.path).forEach(shake); });
-          var words = [];
-          if (gone.length === 1) words.push('Moved ' + gone[0].path + ' to the trash');
-          else if (gone.length) words.push('Moved ' + numFmt.format(gone.length) + ' items to the trash');
-          if (failed.length === 1) words.push("Couldn't move " + failed[0].path + ': ' + (failed[0].message || failed[0].error));
-          else if (failed.length) words.push(numFmt.format(failed.length) + " items couldn't be moved");
-          if (words.length) toast(words.join('. '), failed.length ? 'error' : 'ok');
-          queued.forEach(function (r) {
-            fall(r.path);
-            tombstone(r.path, r.id, r.remaining, true, sent);
-          });
-          if (queued.length) focusUndo(queued[0].path);
-          if (gone.length) {
-            var paths = gone.map(function (r) { return r.path; });
-            paths.forEach(fall);
-            closeUp(paths);
-          }
-        }, function (err) {
-          answered();
-          names.forEach(function (n) { elementsFor(n).forEach(shake); });
-          toast(refusalWords(err || {}), 'error');
+        })).then(function (answers) {
+          names.forEach(function (n) { deleting.delete(n); });
+          quietly(function () { trashed(names, answers, sent); });
         });
+      }
+
+      
+      
+      function trashed(names, answers, sent) {
+        var queued = [], gone = [], failed = [], refused = [];
+        answers.forEach(function (a) {
+          if (a.err) { refused.push(a); return; }
+          a.results.forEach(function (r) { (!r.ok ? failed : r.id ? queued : gone).push(r); });
+        });
+        failed.forEach(function (r) { elementsFor(r.path).forEach(shake); });
+        refused.forEach(function (a) { a.names.forEach(function (n) { elementsFor(n).forEach(shake); }); });
+        var nFailed = failed.length + refused.reduce(function (n, a) { return n + a.names.length; }, 0);
+        var first = failed.length ? itemWords(failed[0]) : refused.length ? refusalWords(refused[0].err) : '';
+        var words = [];
+        if (gone.length === 1) words.push('Moved ' + gone[0].path + ' to the trash');
+        else if (gone.length) words.push('Moved ' + numFmt.format(gone.length) + ' items to the trash');
+        if (queued.length > 1) words.push(numFmt.format(queued.length) + ' items moved to the trash');
+        if (nFailed && names.length === 1 && failed.length) words.push("Couldn't move " + failed[0].path + ': ' + (failed[0].message || failed[0].error));
+        else if (nFailed && (names.length === 1 || (nFailed === names.length && !failed.length))) words.push(first);
+        else if (nFailed) words.push(numFmt.format(nFailed) + " couldn't be moved: " + first);
+        var batch = { ids: [], live: 0 };
+        var lagOf = stagger();
+        queued.forEach(function (r) {
+          var lag = lagOf(r.path);
+          if (lag >= 0) fall(r.path, lag);
+          tombstone(r.path, r.id, r.remaining, lag >= 0, sent, batch, lag);
+        });
+        if (words.length) toast(words.join(' · '), nFailed ? 'error' : 'ok', queued.length > 1 ? batch : null);
+        if (queued.length) focusUndo(queued[0].path);
+        if (gone.length) {
+          var paths = gone.map(function (r) { return r.path; });
+          var goneLag = stagger();
+          paths.forEach(function (p) {
+            var lag = goneLag(p);
+            if (lag >= 0) fall(p, lag);
+          });
+          closeUp(paths);
+        }
       }
 
       
@@ -16453,6 +16576,8 @@
       
       
       
+      
+      
       var tombstones = new Map();
       
       var tombIds = new Map();
@@ -16463,15 +16588,19 @@
       
       
       
-      function tombstone(name, id, remaining, rise, since) {
+      
+      function tombstone(name, id, remaining, rise, since, batch, lag) {
         var had = tombstones.get(name);
         if (had) {
           clearTimeout(had.lockTimer);
           clearTimeout(had.secTimer);
+          unlive(had);
           if (tombIds.get(had.id) === name) tombIds.delete(had.id);
         }
         var now = performance.now(), deadline = (+since || 0) + Math.max(0, +remaining || 0), left = deadline - now;
-        var t = { id: id, deadline: deadline, due: Math.max(now, deadline + STATUS_LAG_MS), locked: left <= UNDO_MARGIN_MS, undoing: false, probing: false, els: had ? had.els : [] };
+        var t = { id: id, deadline: deadline, due: Math.max(now, deadline + STATUS_LAG_MS), locked: left <= UNDO_MARGIN_MS, undoing: false, probing: false, els: had ? had.els : [], batch: batch || { ids: [], live: 0 }, live: false, lag: lag > 0 ? lag : 0 };
+        t.batch.ids.push(id);
+        if (!t.locked) { t.live = true; t.batch.live++; }
         tombstones.set(name, t);
         tombIds.set(id, name);
         
@@ -16517,7 +16646,7 @@
           tomb.animate(reducedMotion.matches ? [{ opacity: 0 }, { opacity: 1 }] : [
             { transform: 'translateY(10px)', opacity: 0 },
             { transform: 'translateY(0px)', opacity: 1 }
-          ], { duration: reducedMotion.matches ? FADE_MS : 420, delay: reducedMotion.matches ? 0 : 140, easing: LAND_EASE, fill: 'backwards' });
+          ], { duration: reducedMotion.matches ? FADE_MS : 420, delay: reducedMotion.matches ? 0 : 140 + t.lag, easing: LAND_EASE, fill: 'backwards' });
         }
       }
 
@@ -16563,7 +16692,16 @@
         t.locked = true;
         clearTimeout(t.lockTimer);
         clearTimeout(t.secTimer);
+        unlive(t);
         marks(t).forEach(function (el) { paintTime(el._tomb, t); });
+      }
+
+      
+      
+      function unlive(t) {
+        if (!t.live) return;
+        t.live = false;
+        if (--t.batch.live <= 0 && toastBatch === t.batch) hideToast();
       }
 
       
@@ -16573,6 +16711,7 @@
         if (!t) return null;
         clearTimeout(t.lockTimer);
         clearTimeout(t.secTimer);
+        unlive(t);
         tombstones.delete(name);
         if (tombIds.get(t.id) === name) tombIds.delete(t.id);
         scheduleCheck();
@@ -16614,9 +16753,24 @@
         if (!t) return;
         var els = marks(t);
         els.forEach(crumble);
-        setTimeout(function () { closeUp([name]); }, els.length ? (reducedMotion.matches ? FADE_MS : CRUMBLE_MS) : 0);
+        closeUpLater(name, els.length ? (reducedMotion.matches ? FADE_MS : CRUMBLE_MS) : 0);
       }
 
+      
+      
+      var closing = [], closeTimer = 0;
+      function closeUpLater(name, ms) {
+        closing.push(name);
+        clearTimeout(closeTimer);
+        closeTimer = setTimeout(function () {
+          var names = closing;
+          closing = [];
+          closeTimer = 0;
+          closeUp(names);
+        }, ms);
+      }
+
+      
       
       
       
@@ -16624,11 +16778,15 @@
         var t = forget(name);
         if (!t) return;
         marks(t).forEach(function (el) {
-          flyBack(el);
           var tomb = el._tomb;
           el._tomb = el._tombFor = null;
           el.classList.remove('tombed');
-          sinkAway(tomb);
+          if (opts.still) {
+            tomb.remove();
+          } else {
+            flyBack(el, opts.lag);
+            sinkAway(tomb, opts.lag);
+          }
           if (opts.shake) shake(el);
         });
         var to = opts.focus && itemFocus(name);
@@ -16717,42 +16875,75 @@
       
       
       function undoDelete(id) {
-        var name = nameOf(id), t = name === null ? null : tombstones.get(name);
-        if (!t || lockedNow(t) || t.undoing) return Promise.resolve(false);
-        t.undoing = true;
-        return writePost({ op: 'undo', ids: [id] }).then(function (body) {
-          var r = (Array.isArray(body.results) && body.results[0]) || {};
-          if (tombstones.get(name) !== t) return false;
-          t.undoing = false;
-          if (r.state === 'canceled') {
-            bringBack(name, { focus: true });
-            return true;
-          }
-          if (r.state === 'unknown') return settleUnknown(name, true);
-          if (r.state === 'committed') {
-            bury(name);
-            toast('Already in the trash', 'info');
-          } else if (r.state === 'failed') {
-            ended(name, r);
-          } else {
+        return undoAll([id]).then(function (n) { return n > 0; });
+      }
+
+      
+      
+      
+      
+      function undoAll(ids) {
+        var items = [];
+        ids.forEach(function (id) {
+          var name = nameOf(id), t = name === null ? null : tombstones.get(name);
+          if (!t || lockedNow(t) || t.undoing) return;
+          t.undoing = true;
+          items.push({ id: id, name: name, t: t });
+        });
+        if (!items.length) return Promise.resolve(0);
+        var lagOf = stagger(), focused = false;
+        function back(it) {
+          var lag = lagOf(it.name);
+          bringBack(it.name, { focus: !focused, lag: lag, still: lag < 0 });
+          focused = true;
+        }
+        return Promise.all(chunked(items).map(function (chunk) {
+          return writePost({ op: 'undo', ids: chunk.map(function (it) { return it.id; }) }).then(function (body) {
+            var results = Array.isArray(body.results) ? body.results : [], byId = new Map();
+            results.forEach(function (r) { if (r && r.id !== undefined) byId.set(r.id, r); });
+            return Promise.all(chunk.map(function (it, i) { return undone(it, byId.get(it.id) || results[i] || {}, back); }));
+          }, function (err) {
+            chunk.forEach(function (it) { if (tombstones.get(it.name) === it.t) it.t.undoing = false; });
             
-            
-            lock(t);
-            t.due = performance.now();
             scheduleCheck();
-          }
-          return false;
-        }, function (err) {
-          if (tombstones.get(name) === t) {
-            t.undoing = false;
-            
-            scheduleCheck();
-          }
-          toast(refusalWords(err || {}), 'error');
-          return false;
+            toast(refusalWords(err || {}), 'error');
+            return [];
+          });
+        })).then(function (lists) {
+          var n = 0;
+          lists.forEach(function (l) { l.forEach(function (ok) { if (ok) n++; }); });
+          return n;
         });
       }
 
+      
+      
+      function undone(it, r, back) {
+        var name = it.name, t = it.t;
+        if (tombstones.get(name) !== t) return false;
+        t.undoing = false;
+        if (r.state === 'canceled') {
+          back(it);
+          return true;
+        }
+        if (r.state === 'unknown') return settleUnknown(name, true);
+        if (r.state === 'committed') {
+          bury(name);
+          toast('Already in the trash', 'info');
+        } else if (r.state === 'failed') {
+          ended(name, r);
+        } else {
+          
+          
+          lock(t);
+          t.due = performance.now();
+          scheduleCheck();
+        }
+        return false;
+      }
+
+      
+      
       
       
       function undoLatest() {
@@ -16760,7 +16951,7 @@
         tombstones.forEach(function (t) {
           if (!lockedNow(t) && !t.undoing && (!best || t.deadline >= best.deadline)) best = t;
         });
-        return best ? undoDelete(best.id) : null;
+        return best ? undoAll(best.batch.ids) : null;
       }
 
       
@@ -16785,7 +16976,8 @@
         checkTimer = 0;
         var now = performance.now(), ids = [];
         tombstones.forEach(function (t) {
-          if (t.undoing || t.probing || t.due > now) return;
+          
+          if (t.undoing || t.probing || t.due > now || ids.length >= WRITE_MAX_NAMES) return;
           ids.push(t.id);
           
           t.due = now + POLL_MS;
@@ -17854,11 +18046,17 @@
       var modeBarAct = null, modeFollowFrame = 0;
       
       
+      
+      
       var modeActions = {
         all: function () { selectAll(); },
         clear: function () { clearSelection(); },
+        trash: function () { if (selected.size) trashItems(Array.from(selected)); },
         done: function () { leaveMode(); }
       };
+      
+      
+      var modeHush = 0, modeHushed = false;
 
       function inMode() {
         return modeOn;
@@ -18142,6 +18340,7 @@
 
       
       function modeChanged() {
+        if (modeHush) { modeHushed = true; return; }
         doc.dispatchEvent(new CustomEvent('gows-selection', { detail: { count: selected.size } }));
       }
 
@@ -18166,6 +18365,20 @@
         modeLast = null;
         modeRepaint();
         modeChanged();
+      }
+
+      
+      
+      function modeQuietly(fn) {
+        modeHush++;
+        try {
+          return fn();
+        } finally {
+          if (--modeHush === 0 && modeHushed) {
+            modeHushed = false;
+            modeChanged();
+          }
+        }
       }
 
       

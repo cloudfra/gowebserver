@@ -19,6 +19,11 @@ var STATUS_LAG_MS = 250, POLL_MS = 1000;
 // A status or a look that fails is asked again later each time, from
 // POLL_MS doubling up to POLL_BACKOFF_MAX_MS, until one is answered.
 var POLL_BACKOFF_MAX_MS = 30000;
+// A Trash of many: the first BATCH_ANIMATED items in the page fall (and
+// fly back) BATCH_STAGGER_MS apart; the rest just change. A request
+// names at most WRITE_MAX_NAMES (the server's maxWritePaths); more go as
+// several.
+var BATCH_ANIMATED = 12, BATCH_STAGGER_MS = 30, WRITE_MAX_NAMES = 1000;
 // The fall, the flight back up, the tombstone sinking away and
 // crumbling, and the fades that stand for them with reduced motion.
 var FALL_MS = 900, FLY_BACK_MS = 640, SINK_MS = 260, CRUMBLE_MS = 520, FADE_MS = 180;
@@ -109,22 +114,45 @@ toastEl.setAttribute('role', 'status');
 toastEl.setAttribute('aria-live', 'polite');
 doc.body.appendChild(toastEl);
 var toastTimer = 0;
+// The batch whose Undo all the toast offers, while it does.
+var toastBatch = null;
 toastEl.addEventListener('click', hideToast);
 
 function hideToast() {
   clearTimeout(toastTimer);
+  toastBatch = null;
   toastEl.classList.remove('show');
 }
 
-// kind is 'ok', 'error' or 'info'.
-function toast(text, kind) {
+// kind is 'ok', 'error' or 'info'. batch, when given, is a Trash's (see
+// tombstone): the toast offers Undo all for it, and stays while any of
+// it can still be undone. text is text, never markup.
+function toast(text, kind, batch) {
   clearTimeout(toastTimer);
   var again = toastEl.classList.contains('show');
-  toastEl.textContent = text;
+  toastEl.textContent = '';
+  var words = doc.createElement('span');
+  words.className = 'toast-text';
+  words.textContent = text;
+  toastEl.appendChild(words);
+  toastBatch = batch && batch.live > 0 ? batch : null;
+  if (toastBatch) {
+    var sep = doc.createElement('span');
+    sep.className = 'toast-sep';
+    sep.setAttribute('aria-hidden', 'true');
+    sep.textContent = '·';
+    var b = doc.createElement('button');
+    b.type = 'button';
+    b.className = 'toast-act';
+    b.textContent = 'Undo all';
+    b.addEventListener('click', function () { undoAll(batch.ids); });
+    toastEl.appendChild(sep);
+    toastEl.appendChild(b);
+  }
   toastEl.dataset.kind = kind || 'info';
   restartClass(toastEl, 'bump', again);
   toastEl.classList.add('show');
-  toastTimer = setTimeout(hideToast, TOAST_MS);
+  if (!toastBatch) toastTimer = setTimeout(hideToast, TOAST_MS);
 }
 
 // Takes cls off el and, when on, puts it back so its animation plays
@@ -265,8 +293,8 @@ function playThenRemove(el, keyframes, opts) {
 // The item named falls out of its place: a copy of it lifts, tips and
 // drops off the bottom of the window, gathering speed, and fades at the
 // end. The item itself stays, for its tombstone. With reduced motion
-// the copy only fades.
-function fall(name) {
+// the copy only fades. lag: it waits that long (ms) first, where it is.
+function fall(name, lag) {
   elementsFor(name).forEach(function (el) {
     var g = ghostOf(el, 'fall-ghost'), r = g.rect;
     if (reducedMotion.matches) {
@@ -275,20 +303,21 @@ function fall(name) {
     }
     var deg = tilt(r), drift = Math.round(deg * 3);
     if (g.el.animate) {
-      g.el.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: FALL_MS, fill: 'forwards' });
+      g.el.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: FALL_MS, delay: lag || 0, fill: 'forwards' });
     }
     playThenRemove(g.el, [
       { transform: 'translate(0px, 0px) rotate(0deg) scale(1)', easing: 'cubic-bezier(.2,.7,.3,1)' },
       { transform: 'translate(' + Math.round(drift / 4) + 'px, -14px) rotate(' + Math.round(deg * 3) / 10 + 'deg) scale(1.03)', offset: 0.2, easing: 'cubic-bezier(.55,0,1,.45)' },
       { transform: 'translate(' + drift + 'px, ' + dropTo(r) + 'px) rotate(' + deg + 'deg) scale(1.03)' }
-    ], { duration: FALL_MS, fill: 'forwards' });
+    ], { duration: FALL_MS, delay: lag || 0, fill: 'forwards' });
   });
 }
 
 // The item el comes back into its place: a copy of it flies up from
 // below the window and lands there with a bounce, el showing as it
-// lands. With reduced motion the copy fades in where it is.
-function flyBack(el) {
+// lands. With reduced motion the copy fades in where it is. lag: it
+// sets off that long (ms) later.
+function flyBack(el, lag) {
   var g = ghostOf(el, 'fly-back'), r = g.rect;
   el.classList.add('landing');
   var a = !g.el.animate ? null : reducedMotion.matches ?
@@ -296,7 +325,7 @@ function flyBack(el) {
     g.el.animate([
       { transform: 'translate(0px, ' + dropTo(r) + 'px) rotate(' + (-tilt(r) / 2) + 'deg)' },
       { transform: 'translate(0px, 0px) rotate(0deg)' }
-    ], { duration: FLY_BACK_MS, easing: LAND_EASE });
+    ], { duration: FLY_BACK_MS, delay: lag || 0, easing: LAND_EASE, fill: 'backwards' });
   function landed() {
     g.el.remove();
     el.classList.remove('landing');
@@ -304,13 +333,14 @@ function flyBack(el) {
   if (a) a.onfinish = a.oncancel = landed; else landed();
 }
 
-// A tombstone sinks away (fades, with reduced motion), and goes.
-function sinkAway(tomb) {
+// A tombstone sinks away (fades, with reduced motion), and goes; lag ms
+// later, with motion.
+function sinkAway(tomb, lag) {
   tomb.classList.add('sinking');
   playThenRemove(tomb, reducedMotion.matches ? [{ opacity: 1 }, { opacity: 0 }] : [
     { transform: 'translateY(0px)', opacity: 1 },
     { transform: 'translateY(14px)', opacity: 0 }
-  ], { duration: reducedMotion.matches ? FADE_MS : SINK_MS, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
+  ], { duration: reducedMotion.matches ? FADE_MS : SINK_MS, delay: reducedMotion.matches ? 0 : lag || 0, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
 }
 
 // The tombstone in el crumbles: it shrinks and fades, and a few pieces
@@ -367,10 +397,44 @@ function failedWords(name, r) {
   return r.message ? "Couldn't move " + name + ' to the trash: ' + r.message : refusalWords(r);
 }
 
-// Moves the entries named to the trash. Those the server queued fall
-// out of their places and leave a tombstone to undo them; those it
-// trashed at once (no undo window) fall and the rest closes up; those
-// it refused shake, and a toast says why. A name already on its way (a
+// The words for an item the server refused (r, a result of a delete).
+function itemWords(r) {
+  return r.message || refusalWords(r);
+}
+
+// Splits list into runs of at most WRITE_MAX_NAMES, as the server takes
+// them.
+function chunked(list) {
+  var out = [];
+  for (var i = 0; i < list.length; i += WRITE_MAX_NAMES) out.push(list.slice(i, i + WRITE_MAX_NAMES));
+  return out;
+}
+
+// Of many items changing at once, only the first BATCH_ANIMATED that
+// the page shows move, BATCH_STAGGER_MS apart (at once with reduced
+// motion). Returns a function of a name: the item's lag in ms, or -1
+// when it just changes.
+function stagger() {
+  var k = 0;
+  return function (name) {
+    if (k >= BATCH_ANIMATED || !elementsFor(name).length) return -1;
+    return reducedMotion.matches ? (k++, 0) : BATCH_STAGGER_MS * k++;
+  };
+}
+
+// Runs fn with the select mode's changes told once, at the end (mode.js,
+// when the page has it).
+function quietly(fn) {
+  return typeof modeQuietly === 'function' ? modeQuietly(fn) : fn();
+}
+
+// Moves the entries named to the trash, in one request (one for each
+// WRITE_MAX_NAMES). Those the server queued fall out of their places
+// and leave a tombstone to undo them; together they're a batch, which
+// Ctrl/Cmd+Z, or the toast's Undo all for more than one, undoes whole.
+// Those it trashed at once (no undo window) fall and the rest closes
+// up; those it refused shake, and a toast says why. Of many, only the
+// first BATCH_ANIMATED on the page fall. A name already on its way (a
 // delete asked and not answered, or a tombstone) is left out, so that a
 // second tap doesn't play its fall again.
 var deleting = new Set();
@@ -380,39 +444,59 @@ function trashItems(names) {
   names = names.filter(function (n) { return !deleting.has(n) && !tombstones.has(n); });
   if (!names.length) return Promise.resolve();
   names.forEach(function (n) { deleting.add(n); });
-  function answered() { names.forEach(function (n) { deleting.delete(n); }); }
   // The server's remaining is counted from when it got the request, which
   // is after this: counted from here, the page's window ends no later
   // than the server's, however slow the answer.
   var sent = performance.now();
-  return writeRequest('delete', names).then(function (body) {
-    answered();
-    var queued = [], gone = [], failed = [];
-    (Array.isArray(body.results) ? body.results : []).forEach(function (r) {
-      (!r.ok ? failed : r.id ? queued : gone).push(r);
+  return Promise.all(chunked(names).map(function (chunk) {
+    return writeRequest('delete', chunk).then(function (body) {
+      return { results: Array.isArray(body.results) ? body.results : [] };
+    }, function (err) {
+      return { names: chunk, err: err || {} };
     });
-    failed.forEach(function (r) { elementsFor(r.path).forEach(shake); });
-    var words = [];
-    if (gone.length === 1) words.push('Moved ' + gone[0].path + ' to the trash');
-    else if (gone.length) words.push('Moved ' + numFmt.format(gone.length) + ' items to the trash');
-    if (failed.length === 1) words.push("Couldn't move " + failed[0].path + ': ' + (failed[0].message || failed[0].error));
-    else if (failed.length) words.push(numFmt.format(failed.length) + " items couldn't be moved");
-    if (words.length) toast(words.join('. '), failed.length ? 'error' : 'ok');
-    queued.forEach(function (r) {
-      fall(r.path);
-      tombstone(r.path, r.id, r.remaining, true, sent);
-    });
-    if (queued.length) focusUndo(queued[0].path);
-    if (gone.length) {
-      var paths = gone.map(function (r) { return r.path; });
-      paths.forEach(fall);
-      closeUp(paths);
-    }
-  }, function (err) {
-    answered();
-    names.forEach(function (n) { elementsFor(n).forEach(shake); });
-    toast(refusalWords(err || {}), 'error');
+  })).then(function (answers) {
+    names.forEach(function (n) { deleting.delete(n); });
+    quietly(function () { trashed(names, answers, sent); });
   });
+}
+
+// What the server said to a Trash of names (answers, one for each
+// request: {results} or {names, err}), sent at sent.
+function trashed(names, answers, sent) {
+  var queued = [], gone = [], failed = [], refused = [];
+  answers.forEach(function (a) {
+    if (a.err) { refused.push(a); return; }
+    a.results.forEach(function (r) { (!r.ok ? failed : r.id ? queued : gone).push(r); });
+  });
+  failed.forEach(function (r) { elementsFor(r.path).forEach(shake); });
+  refused.forEach(function (a) { a.names.forEach(function (n) { elementsFor(n).forEach(shake); }); });
+  var nFailed = failed.length + refused.reduce(function (n, a) { return n + a.names.length; }, 0);
+  var first = failed.length ? itemWords(failed[0]) : refused.length ? refusalWords(refused[0].err) : '';
+  var words = [];
+  if (gone.length === 1) words.push('Moved ' + gone[0].path + ' to the trash');
+  else if (gone.length) words.push('Moved ' + numFmt.format(gone.length) + ' items to the trash');
+  if (queued.length > 1) words.push(numFmt.format(queued.length) + ' items moved to the trash');
+  if (nFailed && names.length === 1 && failed.length) words.push("Couldn't move " + failed[0].path + ': ' + (failed[0].message || failed[0].error));
+  else if (nFailed && (names.length === 1 || (nFailed === names.length && !failed.length))) words.push(first);
+  else if (nFailed) words.push(numFmt.format(nFailed) + " couldn't be moved: " + first);
+  var batch = { ids: [], live: 0 };
+  var lagOf = stagger();
+  queued.forEach(function (r) {
+    var lag = lagOf(r.path);
+    if (lag >= 0) fall(r.path, lag);
+    tombstone(r.path, r.id, r.remaining, lag >= 0, sent, batch, lag);
+  });
+  if (words.length) toast(words.join(' · '), nFailed ? 'error' : 'ok', queued.length > 1 ? batch : null);
+  if (queued.length) focusUndo(queued[0].path);
+  if (gone.length) {
+    var paths = gone.map(function (r) { return r.path; });
+    var goneLag = stagger();
+    paths.forEach(function (p) {
+      var lag = goneLag(p);
+      if (lag >= 0) fall(p, lag);
+    });
+    closeUp(paths);
+  }
 }
 
 // ===== Tombstones =====
@@ -424,11 +508,13 @@ function trashItems(names) {
 // row or tile built for one (watchBuilt).
 
 // name -> {id, deadline, due, locked, undoing, probing, backoff, els,
-// lockTimer, secTimer}: deadline is when the server commits it
+// batch, live, lockTimer, secTimer}: deadline is when the server commits it
 // (performance.now() time; never later than the server's), due when the
 // page asks what became of it, probing while the page looks whether an
 // item the server forgot is still there, backoff how long it waits after
-// a look that couldn't tell, els the rows and tiles it's drawn on.
+// a look that couldn't tell, els the rows and tiles it's drawn on, batch
+// the Trash it came from ({ids, live}: its ids, and how many of them can
+// still be undone), live whether it's counted there.
 var tombstones = new Map();
 // id -> name, of each tombstone.
 var tombIds = new Map();
@@ -437,17 +523,21 @@ var tombIds = new Map();
 // server commits remaining ms after since (a performance.now() time from
 // before the server counted: when the request was sent, or 0, the start
 // of the page's load, for a page the server drew). rise: it rises into
-// place (else it's just there, as on a page reloaded). One already past
-// its window is drawn locked.
-function tombstone(name, id, remaining, rise, since) {
+// place (else it's just there, as on a page reloaded), lag ms late. One
+// already past its window is drawn locked. batch: the Trash's batch it
+// joins ({ids: [], live: 0} to start one); else it's a batch of one.
+function tombstone(name, id, remaining, rise, since, batch, lag) {
   var had = tombstones.get(name);
   if (had) {
     clearTimeout(had.lockTimer);
     clearTimeout(had.secTimer);
+    unlive(had);
     if (tombIds.get(had.id) === name) tombIds.delete(had.id);
   }
   var now = performance.now(), deadline = (+since || 0) + Math.max(0, +remaining || 0), left = deadline - now;
-  var t = { id: id, deadline: deadline, due: Math.max(now, deadline + STATUS_LAG_MS), locked: left <= UNDO_MARGIN_MS, undoing: false, probing: false, els: had ? had.els : [] };
+  var t = { id: id, deadline: deadline, due: Math.max(now, deadline + STATUS_LAG_MS), locked: left <= UNDO_MARGIN_MS, undoing: false, probing: false, els: had ? had.els : [], batch: batch || { ids: [], live: 0 }, live: false, lag: lag > 0 ? lag : 0 };
+  t.batch.ids.push(id);
+  if (!t.locked) { t.live = true; t.batch.live++; }
   tombstones.set(name, t);
   tombIds.set(id, name);
   // A tombstone's item can't be selected (mode.js, when the page has it).
@@ -493,7 +583,7 @@ function drawTomb(el, name, t, rise) {
     tomb.animate(reducedMotion.matches ? [{ opacity: 0 }, { opacity: 1 }] : [
       { transform: 'translateY(10px)', opacity: 0 },
       { transform: 'translateY(0px)', opacity: 1 }
-    ], { duration: reducedMotion.matches ? FADE_MS : 420, delay: reducedMotion.matches ? 0 : 140, easing: LAND_EASE, fill: 'backwards' });
+    ], { duration: reducedMotion.matches ? FADE_MS : 420, delay: reducedMotion.matches ? 0 : 140 + t.lag, easing: LAND_EASE, fill: 'backwards' });
   }
 }
 
@@ -539,7 +629,16 @@ function lock(t) {
   t.locked = true;
   clearTimeout(t.lockTimer);
   clearTimeout(t.secTimer);
+  unlive(t);
   marks(t).forEach(function (el) { paintTime(el._tomb, t); });
+}
+
+// t can't be undone any more (locked, or settled): its batch counts one
+// less, and once none of it can, the toast's Undo all for it goes.
+function unlive(t) {
+  if (!t.live) return;
+  t.live = false;
+  if (--t.batch.live <= 0 && toastBatch === t.batch) hideToast();
 }
 
 // Forgets the tombstone of the item named (what it's drawn on is the
@@ -549,6 +648,7 @@ function forget(name) {
   if (!t) return null;
   clearTimeout(t.lockTimer);
   clearTimeout(t.secTimer);
+  unlive(t);
   tombstones.delete(name);
   if (tombIds.get(t.id) === name) tombIds.delete(t.id);
   scheduleCheck();
@@ -590,21 +690,40 @@ function bury(name) {
   if (!t) return;
   var els = marks(t);
   els.forEach(crumble);
-  setTimeout(function () { closeUp([name]); }, els.length ? (reducedMotion.matches ? FADE_MS : CRUMBLE_MS) : 0);
+  closeUpLater(name, els.length ? (reducedMotion.matches ? FADE_MS : CRUMBLE_MS) : 0);
+}
+
+// The items buried together close up together, once: closing up walks
+// every entry, so not once for each of a thousand.
+var closing = [], closeTimer = 0;
+function closeUpLater(name, ms) {
+  closing.push(name);
+  clearTimeout(closeTimer);
+  closeTimer = setTimeout(function () {
+    var names = closing;
+    closing = [];
+    closeTimer = 0;
+    closeUp(names);
+  }, ms);
 }
 
 // The delete didn't happen: the item flies back into its place and the
 // tombstone sinks away. opts: focus, the item gets the focus; shake, it
-// shakes as it lands (it failed).
+// shakes as it lands (it failed); lag, it sets off that long (ms) late;
+// still, it's just back, with nothing moving (one of many).
 function bringBack(name, opts) {
   var t = forget(name);
   if (!t) return;
   marks(t).forEach(function (el) {
-    flyBack(el);
     var tomb = el._tomb;
     el._tomb = el._tombFor = null;
     el.classList.remove('tombed');
-    sinkAway(tomb);
+    if (opts.still) {
+      tomb.remove();
+    } else {
+      flyBack(el, opts.lag);
+      sinkAway(tomb, opts.lag);
+    }
     if (opts.shake) shake(el);
   });
   var to = opts.focus && itemFocus(name);
@@ -693,50 +812,83 @@ function lockedNow(t) {
 // Undoes the queued delete id: the item comes back, unless the server
 // has trashed it already. Resolves to whether it came back.
 function undoDelete(id) {
-  var name = nameOf(id), t = name === null ? null : tombstones.get(name);
-  if (!t || lockedNow(t) || t.undoing) return Promise.resolve(false);
-  t.undoing = true;
-  return writePost({ op: 'undo', ids: [id] }).then(function (body) {
-    var r = (Array.isArray(body.results) && body.results[0]) || {};
-    if (tombstones.get(name) !== t) return false;
-    t.undoing = false;
-    if (r.state === 'canceled') {
-      bringBack(name, { focus: true });
-      return true;
-    }
-    if (r.state === 'unknown') return settleUnknown(name, true);
-    if (r.state === 'committed') {
-      bury(name);
-      toast('Already in the trash', 'info');
-    } else if (r.state === 'failed') {
-      ended(name, r);
-    } else {
-      // Still pending: its commit is running now. What it comes to is
-      // asked at once.
-      lock(t);
-      t.due = performance.now();
+  return undoAll([id]).then(function (n) { return n > 0; });
+}
+
+// Undoes the queued deletes ids, those that can still be, in one
+// request (one for each WRITE_MAX_NAMES): the items fly back, the first
+// BATCH_ANIMATED on the page BATCH_STAGGER_MS apart, the rest just back;
+// the first gets the focus. Resolves to how many came back.
+function undoAll(ids) {
+  var items = [];
+  ids.forEach(function (id) {
+    var name = nameOf(id), t = name === null ? null : tombstones.get(name);
+    if (!t || lockedNow(t) || t.undoing) return;
+    t.undoing = true;
+    items.push({ id: id, name: name, t: t });
+  });
+  if (!items.length) return Promise.resolve(0);
+  var lagOf = stagger(), focused = false;
+  function back(it) {
+    var lag = lagOf(it.name);
+    bringBack(it.name, { focus: !focused, lag: lag, still: lag < 0 });
+    focused = true;
+  }
+  return Promise.all(chunked(items).map(function (chunk) {
+    return writePost({ op: 'undo', ids: chunk.map(function (it) { return it.id; }) }).then(function (body) {
+      var results = Array.isArray(body.results) ? body.results : [], byId = new Map();
+      results.forEach(function (r) { if (r && r.id !== undefined) byId.set(r.id, r); });
+      return Promise.all(chunk.map(function (it, i) { return undone(it, byId.get(it.id) || results[i] || {}, back); }));
+    }, function (err) {
+      chunk.forEach(function (it) { if (tombstones.get(it.name) === it.t) it.t.undoing = false; });
+      // Their status may have come due while the undo was out.
       scheduleCheck();
-    }
-    return false;
-  }, function (err) {
-    if (tombstones.get(name) === t) {
-      t.undoing = false;
-      // Its status may have come due while the undo was out.
-      scheduleCheck();
-    }
-    toast(refusalWords(err || {}), 'error');
-    return false;
+      toast(refusalWords(err || {}), 'error');
+      return [];
+    });
+  })).then(function (lists) {
+    var n = 0;
+    lists.forEach(function (l) { l.forEach(function (ok) { if (ok) n++; }); });
+    return n;
   });
 }
 
-// Undoes the delete with the latest deadline that can still be undone
-// (Ctrl/Cmd+Z, a shake). Returns its promise, or null when there's none.
+// What the server said (r) to the undo of it ({id, name, t}); back
+// brings it back. Returns whether it came back, or a promise of that.
+function undone(it, r, back) {
+  var name = it.name, t = it.t;
+  if (tombstones.get(name) !== t) return false;
+  t.undoing = false;
+  if (r.state === 'canceled') {
+    back(it);
+    return true;
+  }
+  if (r.state === 'unknown') return settleUnknown(name, true);
+  if (r.state === 'committed') {
+    bury(name);
+    toast('Already in the trash', 'info');
+  } else if (r.state === 'failed') {
+    ended(name, r);
+  } else {
+    // Still pending: its commit is running now. What it comes to is
+    // asked at once.
+    lock(t);
+    t.due = performance.now();
+    scheduleCheck();
+  }
+  return false;
+}
+
+// Undoes the latest batch whole, what of it can still be undone: the
+// batch of the delete with the latest deadline that can (Ctrl/Cmd+Z, a
+// shake). A single delete is a batch of one. Returns its promise, or
+// null when there's none.
 function undoLatest() {
   var best = null;
   tombstones.forEach(function (t) {
     if (!lockedNow(t) && !t.undoing && (!best || t.deadline >= best.deadline)) best = t;
   });
-  return best ? undoDelete(best.id) : null;
+  return best ? undoAll(best.batch.ids) : null;
 }
 
 // ===== What became of a delete =====
@@ -761,7 +913,8 @@ function checkNow() {
   checkTimer = 0;
   var now = performance.now(), ids = [];
   tombstones.forEach(function (t) {
-    if (t.undoing || t.probing || t.due > now) return;
+    // The server takes so many at a time; the rest, still due, next.
+    if (t.undoing || t.probing || t.due > now || ids.length >= WRITE_MAX_NAMES) return;
     ids.push(t.id);
     // Asked again in a while unless the answer settles it.
     t.due = now + POLL_MS;
