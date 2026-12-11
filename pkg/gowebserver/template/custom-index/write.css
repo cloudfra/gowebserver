@@ -938,7 +938,7 @@ html.sel-actions #select {
   }
 }
 
-/* A phone's toolbar has no title: the bar covers the toolbar. */
+/* A phone's header has room for the actions' icons only, and Done. */
 @media (max-width: 640px) {
   .hero > .sel-bar .sel-act:not(.on) .sel-btn-label {
     display: none;
@@ -949,7 +949,12 @@ html.sel-actions #select {
     padding: 0;
     justify-content: center;
   }
+}
 
+/* Up to a small laptop's width the toolbar has no room for the bar
+ * beside its filter, sorting and density (a phone's has no title): the
+ * bar covers the toolbar, with what the mode needs. */
+@media (max-width: 960px) {
   .toolbar > .sel-bar {
     position: absolute;
     /* Above the toolbar's bottom line. */

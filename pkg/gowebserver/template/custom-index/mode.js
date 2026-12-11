@@ -247,10 +247,12 @@ function enterMode(firstName) {
   modeWatch = true;
   syncWatch();
   if (!leaving) {
-    // Read before anything changes: what's at the top of the window.
-    var at = fileList ? fileList.anchor() : null;
+    // Read before anything changes: what's at the top of the window, and
+    // what stays where it is.
+    var at = fileList ? fileList.anchor() : null, keep = modeKeeper(firstName, at);
     root.classList.add('selecting');
     if (fileList) fileList.restyle(at);
+    modeKeep(keep);
   }
   var i = 0;
   modeItems().forEach(function (el) {
@@ -302,13 +304,35 @@ function modeDone() {
   if (modeOn) return;
   modeWatch = false;
   syncWatch();
-  var at = fileList ? fileList.anchor() : null;
+  var at = fileList ? fileList.anchor() : null, keep = modeKeeper(null, at);
   modeItems().forEach(function (el) {
     el._selOut = null;
     modeUnmark(el);
   });
   root.classList.remove('selecting');
   if (fileList) fileList.restyle(at);
+  modeKeep(keep);
+}
+
+// The rows growing (or shrinking back) move what's below them. What
+// stays where it is on the screen: the item named (the one pressed),
+// when it's there, else, when the top of the window isn't in the list
+// (at, fileList.anchor()'s, keeps that), the first tile on it. Returns
+// {name, tile, top}, or null.
+function modeKeeper(name, at) {
+  var on = function (el) { return modeNear(el, 0); };
+  var el = name != null ? elementsFor(name).filter(on)[0] : null;
+  if (!el && (at === null || at === undefined)) el = tilesNow().filter(on)[0];
+  return el ? { name: modeEntry(el).name, tile: !el._file, top: el.getBoundingClientRect().top } : null;
+}
+
+// Scrolls the window so that what modeKeeper read is where it was.
+function modeKeep(k) {
+  if (!k) return;
+  var el = elementsFor(k.name).filter(function (e) { return !e._file === k.tile; })[0];
+  if (!el) return;
+  var dy = el.getBoundingClientRect().top - k.top;
+  if (Math.abs(dy) >= 1) scrollTo(scrollX, scrollY + dy);
 }
 
 // Toggles the item named; returns whether it's selected now. A

@@ -7559,7 +7559,10 @@
         padding: 0;
         justify-content: center;
       }
+    }
 
+     
+    @media (max-width: 960px) {
       .toolbar > .sel-bar {
         position: absolute;
          
@@ -18359,9 +18362,11 @@
         syncWatch();
         if (!leaving) {
           
-          var at = fileList ? fileList.anchor() : null;
+          
+          var at = fileList ? fileList.anchor() : null, keep = modeKeeper(firstName, at);
           root.classList.add('selecting');
           if (fileList) fileList.restyle(at);
+          modeKeep(keep);
         }
         var i = 0;
         modeItems().forEach(function (el) {
@@ -18413,13 +18418,35 @@
         if (modeOn) return;
         modeWatch = false;
         syncWatch();
-        var at = fileList ? fileList.anchor() : null;
+        var at = fileList ? fileList.anchor() : null, keep = modeKeeper(null, at);
         modeItems().forEach(function (el) {
           el._selOut = null;
           modeUnmark(el);
         });
         root.classList.remove('selecting');
         if (fileList) fileList.restyle(at);
+        modeKeep(keep);
+      }
+
+      
+      
+      
+      
+      
+      function modeKeeper(name, at) {
+        var on = function (el) { return modeNear(el, 0); };
+        var el = name != null ? elementsFor(name).filter(on)[0] : null;
+        if (!el && (at === null || at === undefined)) el = tilesNow().filter(on)[0];
+        return el ? { name: modeEntry(el).name, tile: !el._file, top: el.getBoundingClientRect().top } : null;
+      }
+
+      
+      function modeKeep(k) {
+        if (!k) return;
+        var el = elementsFor(k.name).filter(function (e) { return !e._file === k.tile; })[0];
+        if (!el) return;
+        var dy = el.getBoundingClientRect().top - k.top;
+        if (Math.abs(dy) >= 1) scrollTo(scrollX, scrollY + dy);
       }
 
       

@@ -712,6 +712,30 @@ test('a finger\'s long press with no click after it doesn\'t eat a later Enter',
   assert.ok(!t.d.selected.has('a b.txt'), 'a later click on the same row is a click');
 });
 
+test('the item pressed stays where it is as the rows grow; below the list, the first tile does', () => {
+  const t = setup();
+  // Rows above it grow by 18 px each in the mode: it would move down.
+  const place = (el, top, grows) => Object.defineProperty(el, 'rect', {
+    configurable: true,
+    get: () => ({ top: top + (t.selecting() ? grows : 0) - t.pg.scrollY, left: 0, width: 800, height: 60 }),
+    set: () => { },
+  });
+  const row = t.rowOf('d.txt');
+  place(row, 400, 54);
+  press(t, row.querySelector('.name'));
+  assert.ok(t.d.inMode());
+  assert.equal(row.getBoundingClientRect().top, 400, 'under the pointer still');
+  // Leaving with the top of the window in the grid: its first tile stays.
+  const tile = t.tileFor('v.mp4');
+  place(tile, 200, 90);
+  t.doc.getElementById('files-body').rect = { top: -100000, left: 0, width: 800, height: 1000 };
+  const was = tile.getBoundingClientRect().top;
+  t.d.leaveMode();
+  t.pg.tick(1000);
+  assert.ok(!t.selecting());
+  assert.equal(tile.getBoundingClientRect().top, was);
+});
+
 test('a long press\'s click is its own on whichever item it lands: the rows grew under the finger', () => {
   const t = setup();
   const row = t.rowOf('a b.txt');

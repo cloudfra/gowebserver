@@ -164,7 +164,16 @@ async function neverTrashed(p, names, before) {
 
 test('a long press with the mouse enters the mode, the item selected; its click opens nothing', async () => {
   const p = b.page;
-  await pressInto(p, 'notes.txt');
+  await p.goto(srv.url);
+  // Far enough down that the rows above it grow.
+  await row(p, 'notes.txt').scrollIntoViewIfNeeded();
+  const top = () => row(p, 'notes.txt').evaluate((el) => el.getBoundingClientRect().top);
+  const before = await top();
+  const url = p.url();
+  await mousePress(p, rowMain(p, 'notes.txt'), 650);
+  await p.waitForFunction(() => document.documentElement.classList.contains('selecting'));
+  await nothingOpened(p, url);
+  assert.ok(Math.abs(await top() - before) < 2, 'it stays under the pointer: ' + before + ' -> ' + await top());
   assert.deepEqual(await checked(p), ['notes.txt']);
   assert.equal(await count(p), '1 selected');
   assert.equal(await p.locator('#select').isVisible(), false, 'Select gives way to the bar');
@@ -274,6 +283,38 @@ test('Shift+click selects the run from the item toggled last', async () => {
   await rowMain(p, 'batch-3.txt').click({ modifiers: ['Shift'] });
   assert.deepEqual(await checked(p), ['batch-1.txt', 'batch-2.txt', 'batch-3.txt']);
   assert.equal(await count(p), '3 selected');
+});
+
+test('the bar in the toolbar has room for its count and buttons, from a tablet\'s width up', async () => {
+  for (const width of [720, 960, 1024, 1280]) {
+    const ctx = await b.browser.newContext({ viewport: { width, height: 600 } });
+    const p = await ctx.newPage();
+    try {
+      await p.goto(srv.url);
+      await row(p, 'notes.txt').waitFor();
+      await p.locator('#select').click();
+      await rowMain(p, 'keep.txt').click();
+      // Scrolled: the title, and the bar, in the toolbar.
+      await p.evaluate(() => scrollTo(0, 600));
+      await p.waitForFunction(() => document.getElementById('toolbar').classList.contains('title-docked'));
+      await p.waitForTimeout(500);
+      const bad = await p.evaluate(() => {
+        const bar = document.querySelector('.toolbar > .sel-bar'), out = [];
+        const count = bar.querySelector('.sel-count');
+        if (count.scrollWidth > count.clientWidth + 1) out.push('the count is cut: ' + count.textContent);
+        bar.querySelectorAll('[data-act]').forEach((btn) => {
+          const r = btn.getBoundingClientRect();
+          const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          if (!btn.contains(at)) out.push(btn.getAttribute('data-act') + ' is under ' + (at && (at.id || at.className)));
+          if (r.right > innerWidth) out.push(btn.getAttribute('data-act') + ' is off the screen');
+        });
+        return out;
+      });
+      assert.deepEqual(bad, [], width + ' px');
+    } finally {
+      await ctx.close();
+    }
+  }
 });
 
 test('Select all with a filter selects what it shows', async () => {
