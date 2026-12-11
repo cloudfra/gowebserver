@@ -7,8 +7,10 @@
 // left shows its details (details.js) the same way; anything else
 // rubber-bands back. The listeners are on the list's body and the grid,
 // never on each row, so tens of thousands of entries cost nothing
-// more. In a read-only folder the same gestures (but swipe left) shake
-// the item and say why, and the browser's own menu shows.
+// more. A long press (mouse or finger) on an item enters the select
+// mode (mode.js) with it selected, as the menu's Select does. In a
+// read-only folder the same gestures (but swipe left) shake the item
+// and say why, and the browser's own menu shows.
 
 // A swipe is a finger moving sideways: past SWIPE_SLOP px (and more
 // than up or down) the item follows it; let go past SWIPE_X px it
@@ -31,6 +33,27 @@ var MENU_POP_MS = 180, MENU_OUT_MS = 110;
 // The menu key's own contextmenu event, which some browsers send after
 // it, comes within this many ms.
 var KEY_MENU_MS = 1000;
+// A long press: held LONG_PRESS_MS, moving less than LONG_PRESS_SLOP px
+// (more is a scroll, or a swipe).
+var LONG_PRESS_MS = 500, LONG_PRESS_SLOP = 10;
+// The row or tile a long press went off on: the click its release ends
+// in is the press's, not the item's. Until that click, the next press or
+// key, or PRESS_CLICK_MS after the pointer lifts (a finger's press the
+// browser took over ends in no click at all).
+var pressed = null;
+var PRESS_CLICK_MS = 400;
+
+// Whether click e on el is the one a long press ends in; it's swallowed.
+// It may land on another item than the press's: entering the select mode
+// grows the rows, so another can be under the finger by the time it
+// lifts.
+function pressSwallowed(el, e) {
+  if (!pressed) return false;
+  pressed = null;
+  e.preventDefault();
+  e.stopPropagation();
+  return true;
+}
 
 // The open menu: {el, from, name}, from the row or tile it's for.
 var itemMenu = null;
@@ -105,8 +128,10 @@ function openItemMenu(el, name, x, y) {
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', name);
   var actions = itemActions(name);
+  // Select: the select mode (mode.js), with this item in it.
+  if (!inMode() && writeAnyOn()) actions.push({ icon: 'ui-select', label: 'Select', plain: true, run: function () { enterMode(name); } });
   menu.innerHTML = actions.map(function (a) {
-    return '<button type="button" class="item-menu-item" role="menuitem" tabindex="-1">' +
+    return '<button type="button" class="item-menu-item' + (a.plain ? ' plain' : '') + '" role="menuitem" tabindex="-1">' +
       svgUse(a.icon) + '<span>' + escapeHTML(a.label) + '</span></button>';
   }).join('');
   doc.body.appendChild(menu);
@@ -335,11 +360,21 @@ function closeSwipe(instant) {
   // ('actions', 'details', 'back' to close it, or 'band'), w how far
   // the open panel slides it.
   var finger = null;
+  // The pointer held on an item: {el, x, y, id, type, timer}, until it
+  // goes off (a long press), moves or lifts.
+  var held = null;
 
   function onContextMenu(e) {
-    if (!w.ops || !w.ops.delete) return;
     var el = itemElement(e.target);
     if (!el) return;
+    // A finger held on an item: the browser's own long-press menu. The
+    // press is the select mode's, not the item's menu.
+    if ((held && held.el === el && held.type !== 'mouse') || pressed) {
+      if (held) pressFire();
+      if (!CFG.write.readOnly) e.preventDefault();
+      return;
+    }
+    if (!w.ops || !w.ops.delete) return;
     if (keyed && keyed.el === el && performance.now() - keyed.at < KEY_MENU_MS) {
       keyed = null;
       if (itemMenu) e.preventDefault();
@@ -358,9 +393,78 @@ function closeSwipe(instant) {
     if (itemGesture(el, r.left, r.bottom)) e.preventDefault();
   }
 
-  function onDown(e) {
+  // ===== The long press =====
+  function pressStart(e) {
+    pressEnd();
+    pressed = null;
+    if (e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    var el = itemElement(e.target);
+    if (!el || tombstones.has(itemName(el)) || (e.target.closest && e.target.closest('.swipe-panel'))) return;
+    // No select mode with no operation on: a long press is the browser's.
+    if (!writeAnyOn()) return;
+    held = { el: el, x: e.clientX, y: e.clientY, id: e.pointerId, type: e.pointerType, timer: setTimeout(pressFire, LONG_PRESS_MS) };
+    // The pointer may leave the list or the grid while it's held (a
+    // mouse dragged out): the document hears it, only while it's held.
+    doc.addEventListener('pointermove', pressMove);
+    doc.addEventListener('pointerup', pressLift);
+    doc.addEventListener('pointercancel', pressLift);
+  }
+
+  function pressMove(e) {
+    if (held && e.pointerId === held.id && Math.hypot(e.clientX - held.x, e.clientY - held.y) >= LONG_PRESS_SLOP) pressEnd();
+  }
+
+  function pressLift(e) {
+    if (held && e.pointerId === held.id) pressEnd();
+  }
+
+  function pressEnd() {
+    if (!held) return;
+    clearTimeout(held.timer);
+    held = null;
+    pressUnlisten();
+  }
+
+  function pressUnlisten() {
+    doc.removeEventListener('pointermove', pressMove);
+    doc.removeEventListener('pointerup', pressLift);
+    doc.removeEventListener('pointercancel', pressLift);
+  }
+
+  // The pointer lifted (or the browser took it), wherever it was: a
+  // press that went off keeps its click only a moment.
+  function pressLetGo() {
+    var p = pressed;
+    if (p) setTimeout(function () { if (pressed === p) pressed = null; }, PRESS_CLICK_MS);
+  }
+  doc.addEventListener('pointerup', pressLetGo);
+  doc.addEventListener('pointercancel', pressLetGo);
+
+  // The press went off: the select mode, with the item in it (or, in a
+  // read-only folder, a shake). Not a swipe, and not a click.
+  function pressFire() {
+    var p = held;
+    held = null;
+    if (!p) return;
+    clearTimeout(p.timer);
+    pressUnlisten();
+    if (!p.el.isConnected) return;
+    pressed = p.el;
     finger = null;
-    if (e.pointerType !== 'touch' || e.isPrimary === false) return;
+    if (CFG.write.readOnly) { refuseWrite(p.el); return; }
+    if (navigator.vibrate && p.type !== 'mouse') {
+      try { navigator.vibrate(10); } catch (err) { }
+    }
+    var name = itemName(p.el);
+    if (!inMode()) enterMode(name);
+    else if (!selected.has(name)) toggle(name);
+  }
+
+  function onDown(e) {
+    pressStart(e);
+    finger = null;
+    // In the select mode a finger taps to select: nothing slides.
+    if (e.pointerType !== 'touch' || e.isPrimary === false || inMode()) return;
     // On the open panel too: it's the item's (with reduced motion it
     // covers it).
     var el = itemElement(e.target);
@@ -422,6 +526,7 @@ function closeSwipe(instant) {
   }
 
   function onUp(e) {
+    pressEnd();
     var f = finger;
     finger = null;
     if (!f || e.pointerType !== 'touch') return;
@@ -454,6 +559,7 @@ function closeSwipe(instant) {
   // The finger's gone elsewhere (the page scrolls): a swipe begun
   // springs back to where it was.
   function onCancel() {
+    pressEnd();
     var f = finger;
     finger = null;
     if (!f || !f.dir) return;
@@ -477,7 +583,7 @@ function closeSwipe(instant) {
   doc.addEventListener('click', function (e) {
     var t = e.target;
     var el = itemElement(t);
-    if (!el) return;
+    if (!el || pressSwallowed(el, e)) return;
     var swiped = el._swipeClickUntil > performance.now();
     var open = !(t.closest && t.closest('.swipe-panel')) && swipeOpen && swipeOpen.el === el;
     if (!open && !swiped) return;
@@ -488,6 +594,9 @@ function closeSwipe(instant) {
   }, true);
 
   doc.addEventListener('keydown', function (e) {
+    // A key's click (Enter) is never a long press's. A modifier held
+    // through the press isn't a key's.
+    if (!/^(Shift|Control|Alt|Meta)$/.test(e.key)) pressed = null;
     if (e.key === 'Escape' && swipeOpen) {
       closeSwipe();
       e.preventDefault();
@@ -501,6 +610,7 @@ function closeSwipe(instant) {
     if (swipeOpen && !swipeOpen.el.contains(e.target)) closeSwipe();
   }, true);
   function away() {
+    pressEnd();
     closeItemMenu(false);
     if (finger && finger.dir) onCancel();
     finger = null;

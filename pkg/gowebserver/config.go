@@ -186,6 +186,12 @@ func (w Write) DeleteOn() bool {
 	return w.Enabled && w.Delete.Enabled
 }
 
+// AnyOn is whether any operation is allowed: what the select mode, and so
+// FOLDER/?details, is for.
+func (w Write) AnyOn() bool {
+	return w.DeleteOn()
+}
+
 // FFmpeg configures the ffmpeg binary used for video features.
 type FFmpeg struct {
 	// AcceptLicense accepts ffmpeg's license; the downloadable builds are

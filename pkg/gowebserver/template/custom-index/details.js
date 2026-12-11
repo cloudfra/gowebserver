@@ -128,3 +128,97 @@ function detailsFromInfo(info, entry) {
   if (camera) out.push(camera);
   return out;
 }
+
+// ===== The details line, under each item in the selection mode =====
+// The line for entry from its facts (detailsCached; undefined before
+// they came, when only its size shows): a photo "4032×3024 · 3.8M", a
+// video "4K · 24.5Mb/s · 0:42 · 412M", a song "3:12 · 320Kb/s · 7.4M",
+// anything else its size. A name the server couldn't read has none.
+// The kind is the entry's: the grid's items say video or not, the
+// list's files are songs when they have a length and no frame.
+function detailsLine(entry, facts) {
+  facts = facts || {};
+  if (facts.error) return '';
+  var out = [];
+  var frame = facts.w && facts.h;
+  var length = facts.duration ? fmtLength(facts.duration) : '';
+  var rate = facts.bitrate ? fmtBitrate(facts.bitrate) : '';
+  if (entry && entry.video) {
+    if (frame) out.push(fmtFrame(facts.w, facts.h));
+    if (rate) out.push(rate);
+    if (length) out.push(length);
+  } else if (entry && entry.video === false) {
+    if (frame) out.push(facts.w + '×' + facts.h);
+  } else if (!frame) {
+    if (length) out.push(length);
+    if (rate) out.push(rate);
+  }
+  var size = facts.size != null ? facts.size : entry && entry.size;
+  if (size != null) out.push(fmtSize(size));
+  return out.join(' · ');
+}
+
+// How many names a request carries, and how many are out at once.
+var DETAILS_BATCH = 200, DETAILS_INFLIGHT = 2;
+// name -> facts, the names waiting to be asked (in order), those out.
+var detailsKept = new Map(), detailsQueue = [], detailsQueued = new Set(), detailsOut = new Set();
+var detailsFlying = 0;
+
+function detailsCached(name) {
+  return detailsKept.get(name);
+}
+
+// Asks for the facts of names not cached, queued or out, in batches.
+function detailsWanted(names) {
+  for (var i = 0; i < names.length; i++) {
+    var n = names[i];
+    if (detailsKept.has(n) || detailsQueued.has(n) || detailsOut.has(n)) continue;
+    detailsQueued.add(n);
+    detailsQueue.push(n);
+  }
+  detailsPump();
+}
+
+function detailsPump() {
+  while (detailsFlying < DETAILS_INFLIGHT && detailsQueue.length && typeof fetch === 'function') {
+    var batch = detailsQueue.splice(0, DETAILS_BATCH);
+    batch.forEach(function (n) { detailsQueued.delete(n); detailsOut.add(n); });
+    detailsSend(batch);
+  }
+}
+
+function detailsSend(batch) {
+  detailsFlying++;
+  // Once only: a throw after it (a listener of the event) mustn't count
+  // the batch done twice.
+  var settled = false;
+  var done = function () {
+    if (settled) return;
+    settled = true;
+    detailsFlying--;
+    batch.forEach(function (n) { detailsOut.delete(n); });
+  };
+  fetch('./?details', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ names: batch })
+  }).then(function (res) {
+    if (!res.ok) throw new Error('status ' + res.status);
+    // Not JSON (a server without ?details answers with the listing):
+    // asking again wouldn't change that.
+    return res.json().catch(function () { return { results: batch.map(function (n) { return { name: n, error: 'unavailable' }; }) }; });
+  }).then(function (body) {
+    var got = [];
+    ((body && body.results) || []).forEach(function (r) {
+      if (!r || batch.indexOf(r.name) < 0 || detailsKept.has(r.name)) return;
+      detailsKept.set(r.name, r.error ? { error: r.error } : r);
+      got.push(r.name);
+    });
+    done();
+    if (got.length) document.dispatchEvent(new CustomEvent('gows-details', { detail: { names: got } }));
+  }).catch(function () {
+    // Not kept: asked again when wanted again.
+    done();
+  }).then(detailsPump);
+}

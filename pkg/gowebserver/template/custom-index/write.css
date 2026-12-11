@@ -312,6 +312,45 @@
   --dot: #e5484d;
 }
 
+/* A Trash of many: "3 items moved to the trash · Undo all". */
+.toast-sep {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.toast-act {
+  flex: none;
+  margin: -4px -6px -4px 0;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  font: 650 0.875rem/1.2 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.15s var(--ease-out), background-color 0.15s;
+}
+
+.toast-act:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.toast-act:active {
+  transform: scale(0.95);
+}
+
+.toast-act:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-act {
+    transition: none;
+  }
+}
+
 .toast.bump {
   animation: toast-bump 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
@@ -342,10 +381,15 @@
 }
 
 /* A finger swipes a row or a tile sideways for its actions or details;
- * up and down still scroll, and two fingers still zoom. */
+ * up and down still scroll, and two fingers still zoom. A long press
+ * is the select mode's (mode.js): the system's own menu and text
+ * selection don't fight it. */
 .files-body .row,
 .media .tile {
   touch-action: pan-y pinch-zoom;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .item-menu {
@@ -373,6 +417,11 @@
   text-align: left;
   cursor: pointer;
   transition: background-color 0.12s;
+}
+
+/* Select (mode.js) isn't a deletion: the ink's color. */
+.item-menu-item.plain {
+  color: var(--ink);
 }
 
 .item-menu-item:hover,
@@ -563,5 +612,370 @@
 @keyframes swipe-pulse {
   to {
     opacity: 0.35;
+  }
+}
+
+/* ===== The select mode (mode.js) =====
+ * html.selecting: each row grows by --sel-line-h for its details line
+ * under the name (list.js measures it again, as for the density), and
+ * its icon moves aside for the checkbox. A tile can't move (grid.js
+ * lays it out): it shrinks a little where it is, which spreads the grid
+ * apart, and the line is a band inside its bottom. The checkboxes pop
+ * in and the lines fade up (mode.js plays that); a toggle bounces and
+ * the mark draws itself. */
+:root {
+  --sel-line-h: 18px;
+  --sel-shift: 30px;
+  --sel-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+/* These heights are custom-index.css's .row height and .row-main
+ * padding (and, under 640px, their phone forms), each plus the line. */
+html.selecting .files-body .row {
+  height: calc(var(--row-pad-y) * 2 + 25px + var(--sel-line-h));
+}
+
+html.selecting .files-body .row-main {
+  padding-bottom: calc(var(--row-pad-y) + var(--sel-line-h));
+}
+
+.files-body .row-icon {
+  transition: margin-left 0.3s var(--sel-spring);
+}
+
+html.selecting .files-body .row-icon {
+  margin-left: var(--sel-shift);
+}
+
+.files-body .row.selected {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+.sel-check {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--raised);
+  color: #fff;
+  pointer-events: none;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.row > .sel-check {
+  left: 16px;
+  top: 50%;
+  margin-top: -11px;
+}
+
+.selected > .sel-check {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.sel-check svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The mark draws itself in (pathLength 1). */
+.sel-check path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 0.22s ease-out 0.04s;
+}
+
+.selected > .sel-check path {
+  stroke-dashoffset: 0;
+}
+
+.sel-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 500 0.75rem/var(--sel-line-h) var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.row > .sel-line {
+  position: absolute;
+  left: calc(72px + var(--sel-shift));
+  right: 20px;
+  top: calc(var(--row-pad-y) + 24px);
+  color: var(--ink-3);
+}
+
+.media .tile {
+  transition: transform 0.32s var(--sel-spring);
+}
+
+html.selecting .media .tile {
+  transform: scale(0.94);
+  cursor: pointer;
+}
+
+.tile > .sel-check {
+  left: 8px;
+  top: 8px;
+  border-color: rgba(255, 255, 255, 0.9);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+.tile.selected > .sel-check {
+  border-color: #fff;
+  background: var(--accent);
+}
+
+.tile.selected::after {
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+
+.tile > .sel-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  padding: 16px 8px 5px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.66), transparent);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.6875rem;
+}
+
+/* The band says it all: the name, the length and the sidecars step back. */
+html.selecting .tile .cap,
+html.selecting .tile .badge,
+html.selecting .tile .side-badges {
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+/* The toolbar's Select, Done in the mode. */
+.sel-btn {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 0 10px;
+  font: 600 0.8125rem/1 var(--font-ui);
+}
+
+.sel-btn.on {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+
+@media (max-width: 640px) {
+  /* custom-index.css's phone .row and .row-main, plus the line. */
+  html.selecting .files-body .row {
+    height: calc((var(--row-pad-y) - 5px) * 2 + 44px + var(--sel-line-h));
+  }
+
+  html.selecting .files-body .row-main {
+    padding-bottom: calc(var(--row-pad-y) - 5px + var(--sel-line-h));
+  }
+
+  .row > .sel-line {
+    left: calc(60px + var(--sel-shift));
+    right: 16px;
+    top: calc(var(--row-pad-y) - 5px + 44px);
+  }
+
+  .row > .sel-check {
+    left: 12px;
+  }
+}
+
+/* A phone's toolbar has room for Select's box only; the bar's Done
+ * (.on) says itself. */
+@media (max-width: 480px) {
+  .sel-btn:not(.on) .sel-btn-label {
+    display: none;
+  }
+
+  .sel-btn:not(.on) {
+    padding: 0;
+    width: 38px;
+    justify-content: center;
+  }
+}
+
+/* ===== The action bar (mode.js) =====
+ * html.sel-actions (in the mode): the page title gives way to the bar,
+ * and the toolbar's title to its copy, which shows (as the title would)
+ * once the title has traveled into the toolbar (title-docked,
+ * page-theme.js). html.sel-bar-out: the bar fading out after leaving. */
+.sel-bar {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+html.sel-actions .sel-bar,
+html.sel-bar-out .sel-bar {
+  display: flex;
+}
+
+.sel-count {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.sel-act {
+  flex: none;
+}
+
+.sel-act[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sel-act.sel-trash:not([aria-disabled="true"]) {
+  color: light-dark(#d93036, #ff5d63);
+}
+
+.sel-act.on {
+  margin-left: 4px;
+}
+
+/* The title gives way: it fades where it is (it still travels, unseen),
+ * and the bar takes its last line, at its size (.title's font-size and
+ * line-height, page-theme.css), adding no height to the header. The
+ * bar fades as the title would travel away, under the toolbar. */
+.hero .title {
+  transition: opacity 0.2s;
+}
+
+html.sel-actions .hero .title {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hero > .sel-bar {
+  font-size: clamp(1.75rem, 1.15rem + 2.6vw, 2.875rem);
+  /* The title's line (--sel-l), and the bar, never less tall than its
+   * buttons (--sel-h), centered on that line; the margins take back
+   * all the room it takes. */
+  --sel-l: 1.08em;
+  --sel-h: max(1.08em, 38px);
+  height: var(--sel-h);
+  margin: calc((var(--sel-l) + var(--sel-h)) / -2) 0 calc((var(--sel-l) - var(--sel-h)) / 2);
+  opacity: calc(1 - var(--title-p, 0));
+}
+
+.hero > .sel-bar .sel-count {
+  font-size: 0.78em;
+}
+
+.hero.title-docked > .sel-bar {
+  visibility: hidden;
+}
+
+/* In the toolbar: in the title's place, shown as the title would be.
+ * The toolbar's title stays laid out, only no wider than nothing:
+ * page-theme.js measures where it is (its left edge, its height and
+ * font size) for the title's travel, on every resize. */
+html.sel-actions .tb-title,
+html.sel-bar-out .tb-title {
+  max-width: 0;
+  visibility: hidden;
+}
+
+.toolbar > .sel-bar {
+  flex: 0 1 auto;
+  gap: 6px;
+  visibility: hidden;
+  opacity: 0;
+}
+
+.toolbar.title-docked > .sel-bar {
+  visibility: visible;
+  opacity: 1;
+}
+
+.toolbar > .sel-bar .sel-count {
+  font-size: 1.0625rem;
+}
+
+/* Select is Done in the mode, and the bar has Done. */
+html.sel-actions #select {
+  display: none;
+}
+
+/* The toolbar has room for the actions' icons only, and Done. */
+@media (max-width: 1100px) {
+  .toolbar > .sel-bar .sel-act:not(.on) .sel-btn-label {
+    display: none;
+  }
+
+  .toolbar > .sel-bar .sel-act:not(.on) {
+    width: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+/* A phone's header has room for the actions' icons only, and Done. */
+@media (max-width: 640px) {
+  .hero > .sel-bar .sel-act:not(.on) .sel-btn-label {
+    display: none;
+  }
+
+  .hero > .sel-bar .sel-act:not(.on) {
+    width: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+/* Up to a small laptop's width the toolbar has no room for the bar
+ * beside its filter, sorting and density (a phone's has no title): the
+ * bar covers the toolbar, with what the mode needs. */
+@media (max-width: 960px) {
+  .toolbar > .sel-bar {
+    position: absolute;
+    /* Above the toolbar's bottom line. */
+    inset: 0 0 1px;
+    z-index: 1;
+    padding: 0 max(var(--gutter), env(safe-area-inset-right)) 0 max(var(--gutter), env(safe-area-inset-left));
+    background: var(--bg);
+  }
+
+  .toolbar > .sel-bar .sel-count {
+    margin-right: auto;
+  }
+}
+
+/* Reduced motion: the mode changes at once (mode.js plays nothing). */
+@media (prefers-reduced-motion: reduce) {
+  .files-body .row-icon,
+  .media .tile,
+  .sel-check,
+  .sel-check path,
+  .hero .title {
+    transition: none;
   }
 }

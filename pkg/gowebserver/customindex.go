@@ -85,8 +85,12 @@ func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer,
 		h = thumbs.handler(rv, nFS, fsSpec)
 	}
 	vm := newVideoMetaHandler(h, nFS, fsSpec, thumbs, ff)
-	h = newMediaInfoHandler(vm, nFS, vm)
+	mi := newMediaInfoHandler(vm, nFS, vm)
+	h = mi
 	if ws != nil {
+		if ws.cfg.AnyOn() {
+			h = newDetailsHandler(h, nFS, ws, mi)
+		}
 		h = newWriteHandler(h, nFS, ws, mc)
 	}
 	return h, nFS.Close, nil

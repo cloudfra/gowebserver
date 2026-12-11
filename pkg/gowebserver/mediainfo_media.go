@@ -1030,12 +1030,16 @@ func mp3Frame(c *mediaCollector, b []byte, audioBytes int64) bool {
 			if d := float64(frames) * float64(samples) / float64(rate); d > 0 {
 				c.doc.Duration = math.Round(d*1000) / 1000
 				if string(b[x:x+4]) == "Xing" {
+					c.audioBps = int(float64(audioBytes) * 8 / d)
 					c.add("Audio", "Bit rate", "Variable, about "+strconv.Itoa(int(float64(audioBytes)*8/d/1000))+" kb/s")
 				}
 			}
 		}
 	}
 	c.add("Audio", "Bit rate", strconv.Itoa(kbps)+" kb/s")
+	if c.audioBps == 0 {
+		c.audioBps = kbps * 1000
+	}
 	if c.doc.Duration == 0 && kbps > 0 && audioBytes > 0 {
 		c.doc.Duration = math.Round(float64(audioBytes)*8/float64(kbps*1000)*1000) / 1000
 	}
