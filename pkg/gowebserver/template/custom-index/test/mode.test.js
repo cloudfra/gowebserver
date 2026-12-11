@@ -776,3 +776,16 @@ test('the refused stay selected and shake; the toast counts them', async () => {
   assert.equal(told, 1, 'the selection\'s change told once');
   assert.match(t.toastText(), /1 couldn't be moved: not allowed/);
 });
+
+test('what goes at once (no undo window) leaves the selection too', async () => {
+  const t = setup({ server: (url, init) => ({ status: 200, body: { results: JSON.parse(init.body).paths.map((p) => ({ path: p, ok: true })) } }) });
+  t.d.enterMode('a b.txt');
+  t.d.toggle('d.txt');
+  click(act(bars(t)[0], 'trash'));
+  await t.pg.settle();
+  assert.deepEqual(t.sel(), []);
+  assert.equal(countOf(bars(t)[0]), '0 selected');
+  click(act(bars(t)[0], 'trash'));
+  await t.pg.settle();
+  assert.equal(t.writes.length, 1, 'not sent again');
+});

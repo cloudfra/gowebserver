@@ -72,7 +72,7 @@ function setup(answer, opts) {
   if (opts.startAt) pg.tick(opts.startAt);
   const d = load(pg, ['custom-index/util.js', 'custom-index/data.js', 'custom-index/folders.js', 'custom-index/list.js', 'custom-index/write.js'],
     ['all', 'listEntries', 'vis', 'applyFilter', 'fileList', 'writeRequest', 'dropEntries', 'toast', 'shake', 'trashItems',
-      'tombstone', 'tombstones', 'undoDelete', 'undoLatest', 'undoAll', 'UNDO_MARGIN_MS', 'SHAKE_G', 'SHAKE_WINDOW_MS']);
+      'tombstone', 'tombstones', 'undoDelete', 'undoLatest', 'undoAll', 'writeStats', 'UNDO_MARGIN_MS', 'SHAKE_G', 'SHAKE_WINDOW_MS']);
   d.applyFilter(filter.value);
   const rowOf = (name) => d.fileList.rows().find((r) => r._file.name === name) || null;
   const doc = pg.document;
@@ -1041,4 +1041,125 @@ test('a name in the toast is text', async () => {
   await t.d.trashItems([name]);
   assert.equal(t.toastText(), "Couldn't move " + name + ': in use');
   assert.ok(t.doc.querySelector('.toast img') === null, 'no markup from the name');
+});
+
+// ===== Many at once: fix round 1 =====
+
+test('a batch of thousands plans its status requests once, not once an item', async () => {
+  const n = 3000;
+  const t = setup(queue({ remaining: 3000 }), { files: many(n) });
+  const walks = () => t.d.writeStats.checkWalks;
+  let was = walks();
+  await t.d.trashItems(manyNames(n));
+  assert.ok(walks() - was <= 3, 'a Trash: ' + (walks() - was));
+  was = walks();
+  await t.d.undoAll(manyNames(n).map((x) => 'id:' + x));
+  await t.pg.settle();
+  assert.equal(t.d.tombstones.size, 0);
+  assert.ok(walks() - was <= 10, 'an Undo all: ' + (walks() - was));
+  // And a batch committed together.
+  const c = setup(queue({ remaining: 3000, states: Object.fromEntries(manyNames(n).map((x) => ['id:' + x, { state: 'committed' }])) }), { files: many(n) });
+  await c.d.trashItems(manyNames(n));
+  was = c.d.writeStats.checkWalks;
+  for (let i = 0; i < 12; i++) await tickSettle(c, 500);
+  assert.equal(c.d.tombstones.size, 0);
+  assert.ok(c.d.writeStats.checkWalks - was <= 20, 'a commit: ' + (c.d.writeStats.checkWalks - was));
+  assert.deepEqual(c.names(), []);
+});
+
+test('Undo all says how many were past their window', async () => {
+  const t = setup(queue({ remaining: 15000 }), { files: many(3) });
+  await t.d.trashItems(['f0.txt', 'f1.txt']);
+  t.pg.tick(1000);
+  await t.d.trashItems(['f2.txt']);
+  const batch = t.d.tombstones.get('f0.txt').batch;
+  // f1's window is over (as for a late timer).
+  t.d.tombstones.get('f1.txt').deadline = 0;
+  assert.equal(await t.d.undoAll(batch.ids, batch), 1);
+  assert.equal(t.toastWords(), '1 was already on its way to the trash');
+  assert.ok(t.undoAllButton() === null, 'nothing left of it to undo');
+  // Two past their window, none to send: said, and nothing sent.
+  const u = setup(queue({ remaining: 15000 }), { files: many(2) });
+  await u.d.trashItems(['f0.txt', 'f1.txt']);
+  u.d.tombstones.forEach((tb) => { tb.deadline = 0; });
+  const b2 = u.d.tombstones.get('f0.txt').batch;
+  assert.equal(await u.d.undoAll(b2.ids, b2), 0);
+  assert.equal(u.posts().length, 1);
+  assert.equal(u.toastWords(), '2 were already on their way to the trash');
+});
+
+test('a failed Undo all keeps Undo all, and two failed requests say it once', async () => {
+  const server = queue();
+  let down = false, undos = 0;
+  const t = setup((url, init) => {
+    if (down && JSON.parse(init.body).op === 'undo') { undos++; return new Error('offline'); }
+    return server(url, init);
+  }, { files: many(1001) });
+  await t.d.trashItems(manyNames(1001));
+  down = true;
+  t.undoAllButton().click();
+  await t.pg.settle();
+  assert.equal(undos, 2);
+  assert.equal(t.toastWords(), "Couldn't reach the server");
+  assert.equal(t.doc.querySelector('.toast').dataset.kind, 'error');
+  assert.ok(t.undoAllButton(), 'Undo all, again');
+  down = false;
+  t.undoAllButton().click();
+  await t.pg.settle();
+  assert.equal(t.d.tombstones.size, 0, 'and it works');
+});
+
+test('Undo all of items already in the trash: one counted toast; looks a few at a time', async () => {
+  const committed = setup(queue({ undo: 'committed' }), { files: many(3) });
+  await committed.d.trashItems(manyNames(3));
+  committed.undoAllButton().click();
+  await committed.pg.settle();
+  assert.equal(committed.toastWords(), '3 already in the trash');
+
+  let out = 0, most = 0;
+  const pend = [];
+  const server = queue({ undo: 'unknown' });
+  const t = setup((url, init) => server(url, init), { files: many(20) });
+  await t.d.trashItems(manyNames(20));
+  t.pg.fetch = ((orig) => (url, init) => {
+    if (init && init.method === 'HEAD') {
+      out++; most = Math.max(most, out); t.sent.push({ url, init });
+      return new Promise((resolve) => pend.push(() => { out--; resolve({ ok: false, status: 404 }); }));
+    }
+    return orig(url, init);
+  })(t.pg.fetch);
+  const done = t.d.undoAll(manyNames(20).map((x) => 'id:' + x));
+  for (let i = 0; i < 40 && (pend.length || t.heads().length < 20); i++) {
+    await t.pg.settle();
+    while (pend.length) pend.shift()();
+  }
+  await done;
+  await t.pg.settle();
+  assert.equal(t.heads().length, 20);
+  assert.ok(most <= 4, 'at most 4 at once: ' + most);
+  assert.equal(t.toastWords(), '20 already in the trash');
+});
+
+test('Undo all is a button Tab reaches; a click on it is its own; put away, nothing in the toast takes the focus', async () => {
+  const t = setup(queue(), { files: many(3) });
+  await t.d.trashItems(manyNames(3));
+  const toastEl = t.doc.querySelector('.toast');
+  assert.equal(toastEl.inert, false);
+  const b = t.undoAllButton();
+  assert.equal(b.tagName, 'BUTTON');
+  assert.equal(b.type, 'button');
+  // The pending undo holds the toast while the click goes through.
+  let hidden = null;
+  t.pg.fetch = ((orig) => (url, init) => { hidden = !toastEl.classList.contains('show'); return orig(url, init); })(t.pg.fetch);
+  b.click();
+  assert.equal(hidden, false, 'the toast was still up when Undo all ran');
+  await t.pg.settle();
+  assert.ok(!toastEl.classList.contains('show'), 'it goes once they are back');
+  assert.equal(toastEl.inert, true);
+});
+
+test('a tombstone drawn again later rises with no stagger', async () => {
+  const t = setup(queue(), { files: many(5) });
+  await t.d.trashItems(manyNames(5));
+  assert.equal(t.d.tombstones.get('f4.txt').lag, 0);
 });
