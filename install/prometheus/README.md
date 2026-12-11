@@ -21,24 +21,24 @@ promtool test rules tests/gowebserver-alerts.test.yaml
 
 ## Alerts
 
-| Alert                          | Fires when                                                                                                                                                                  | Severity |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| GowebserverDown                | The server can't be scraped for 2 minutes.                                                                                                                                  | critical |
-| GowebserverRestarting          | It restarted more than twice in 30 minutes.                                                                                                                                 | warning  |
-| GowebserverServerErrors        | More than 5% of requests got a 5xx response for 10 minutes.                                                                                                                 | warning  |
+| Alert                          | Fires when                                                                                                                                                                           | Severity |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| GowebserverDown                | The server can't be scraped for 2 minutes.                                                                                                                                           | critical |
+| GowebserverRestarting          | It restarted more than twice in 30 minutes.                                                                                                                                          | warning  |
+| GowebserverServerErrors        | More than 5% of requests got a 5xx response for 10 minutes.                                                                                                                          | warning  |
 | GowebserverSlowResponses       | For a handler other than thumbnail, videometa, mediainfo, details, upload and proxy, the slowest 5% of requests waited more than 1 second for the response to start, for 10 minutes. | warning  |
-| GowebserverSlowProxyUpstream   | The slowest 5% of proxied requests took more than 5 seconds, for 10 minutes.                                                                                                | warning  |
-| GowebserverProxyUpstreamErrors | More than 10% of proxied requests failed or got a 5xx response for 10 minutes.                                                                                              | warning  |
-| GowebserverThumbnailBacklog    | The slowest 5% of thumbnails waited more than 5 seconds for a render slot, for 10 minutes.                                                                                  | warning  |
-| GowebserverThumbnailFailures   | More than 10% of photo or video thumbnail requests failed for 15 minutes.                                                                                                   | warning  |
-| GowebserverFFmpegTimeouts      | More than 3 runs of ffmpeg were stopped at their 30 second limit in 15 minutes.                                                                                             | warning  |
-| GowebserverSlowThumbnailStore  | The slowest 5% of thumbnail store lookups took more than 250 ms, for 10 minutes.                                                                                            | warning  |
-| GowebserverThumbnailStoreLarge | The thumbnail database is over 20 GiB.                                                                                                                                      | warning  |
-| GowebserverUploadFailures      | An upload could not be stored in the last 15 minutes.                                                                                                                       | warning  |
-| GowebserverWriteFailures       | An item could not be moved to the trash (no trash on its disk, or a disk error) in the last 15 minutes.                                                                     | warning  |
-| GowebserverHighMemory          | The process holds more than 80% of the machine's memory for 10 minutes.                                                                                                     | warning  |
-| GowebserverFileDescriptors     | More than 80% of its file descriptors are open for 10 minutes.                                                                                                              | warning  |
-| GowebserverGoroutines          | More than 10000 goroutines for 15 minutes.                                                                                                                                  | warning  |
+| GowebserverSlowProxyUpstream   | The slowest 5% of proxied requests took more than 5 seconds, for 10 minutes.                                                                                                         | warning  |
+| GowebserverProxyUpstreamErrors | More than 10% of proxied requests failed or got a 5xx response for 10 minutes.                                                                                                       | warning  |
+| GowebserverThumbnailBacklog    | The slowest 5% of thumbnails waited more than 5 seconds for a render slot, for 10 minutes.                                                                                           | warning  |
+| GowebserverThumbnailFailures   | More than 10% of photo or video thumbnail requests failed for 15 minutes.                                                                                                            | warning  |
+| GowebserverFFmpegTimeouts      | More than 3 runs of ffmpeg were stopped at their 30 second limit in 15 minutes.                                                                                                      | warning  |
+| GowebserverSlowThumbnailStore  | The slowest 5% of thumbnail store lookups took more than 250 ms, for 10 minutes.                                                                                                     | warning  |
+| GowebserverThumbnailStoreLarge | The thumbnail database is over 20 GiB.                                                                                                                                               | warning  |
+| GowebserverUploadFailures      | An upload could not be stored in the last 15 minutes.                                                                                                                                | warning  |
+| GowebserverWriteFailures       | An item could not be moved to the trash (no trash on its disk, or a disk error) in the last 15 minutes.                                                                              | warning  |
+| GowebserverHighMemory          | The process holds more than 80% of the machine's memory for 10 minutes.                                                                                                              | warning  |
+| GowebserverFileDescriptors     | More than 80% of its file descriptors are open for 10 minutes.                                                                                                                       | warning  |
+| GowebserverGoroutines          | More than 10000 goroutines for 15 minutes.                                                                                                                                           | warning  |
 
 The thresholds are starting points. The ones most worth setting for your own server:
 
