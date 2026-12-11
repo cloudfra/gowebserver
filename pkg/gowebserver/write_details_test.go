@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -114,14 +115,18 @@ func TestDetailsPlainFile(t *testing.T) {
 func TestDetailsNames(t *testing.T) {
 	ts, dir := detailsServer(t)
 	writeFile(t, filepath.Join(dir, "Trip #1"), "1")
-	writeFile(t, filepath.Join(dir, "a&b \"c\".txt"), "22")
-	status, res := postDetails(t, ts, "/", "a&b \"c\".txt", "../x", "gone.txt", "Trip #1", "a/b", "a\\b", "..", "nul\x00")
+	odd := "a&b \"c\".txt"
+	if runtime.GOOS == "windows" {
+		odd = "a&b 'c'.txt" // Windows names can't hold a double quote
+	}
+	writeFile(t, filepath.Join(dir, odd), "22")
+	status, res := postDetails(t, ts, "/", odd, "../x", "gone.txt", "Trip #1", "a/b", "a\\b", "..", "nul\x00")
 	require.Equal(t, http.StatusOK, status)
 	got := make([]string, 0, len(res))
 	for _, r := range res {
 		got = append(got, r.Name+"|"+r.Error)
 	}
-	assert.Equal(t, []string{"a&b \"c\".txt|", "../x|invalid", "gone.txt|not-found", "Trip #1|", "a/b|invalid", "a\\b|invalid", "..|invalid", "nul\x00|invalid"}, got)
+	assert.Equal(t, []string{odd + "|", "../x|invalid", "gone.txt|not-found", "Trip #1|", "a/b|invalid", "a\\b|invalid", "..|invalid", "nul\x00|invalid"}, got)
 	assert.Equal(t, int64(2), *res[0].Size)
 	assert.Equal(t, int64(1), *res[3].Size)
 }
