@@ -893,6 +893,11 @@ test('pulling the bubble detaches it into a picture in picture that the pointer 
   assert.equal(b.style.left, '440px', 'until let go');
   assert.equal(b.querySelectorAll('.pip-play').length, 0, 'a photo: no play button');
   assert.equal(b.querySelector('.pip-close').getAttribute('aria-label'), 'Close');
+  // Its X switches off like every other (page-theme's .close-x): the
+  // shared class, its two strokes drawn apart.
+  assert.ok(b.querySelector('.pip-close').classList.contains('close-x'));
+  assert.equal(b.querySelectorAll('.pip-close .i-x1').length, 1);
+  assert.equal(b.querySelectorAll('.pip-close .i-x2').length, 1);
   // Nothing of the list's closes it now.
   at(t.pg.document.body, 900, 700);
   t.pg.tick(1000);
