@@ -530,6 +530,140 @@
   }
 }
 
+/* ===== Close (X) buttons =====
+ * Every X on both pages closes with one move, an old TV switching off:
+ * the X's strokes fold flat into one line while the icon squeezes, the
+ * line carries straight on into a dot, the dot fades to nothing, then
+ * the X comes back and settles. Once per hover or keyboard focus, so it
+ * ends at rest; pressed, the button gives. A new X button gets it all
+ * with the class and its icon's two strokes drawn as separate paths:
+ *
+ *   <button class="close-x" ...><svg viewBox="0 0 24 24">
+ *     <path class="i-x1" d="M6 6l12 12" /><path class="i-x2" d="M18 6L6 18" />
+ *   </svg></button>
+ *
+ * The strokes don't scale with their transform, so the shrunk line stays
+ * a round dot, not a squashed sliver. Under prefers-reduced-motion the
+ * global rule at the end of this file cuts the animation to nothing. */
+.close-x :is(.i-x1, .i-x2) {
+  transform-origin: 12px 12px;
+  vector-effect: non-scaling-stroke;
+}
+
+.close-x:is(:hover, :focus-visible) .i-x1 {
+  animation: x-tv-off-1 1.5s linear;
+}
+
+.close-x:is(:hover, :focus-visible) .i-x2 {
+  animation: x-tv-off-2 1.5s linear;
+}
+
+/* The icon squeezes as its strokes fold into a line, in place of the
+   squash above (this rule comes after it, at the same specificity). */
+@media (hover: hover), (any-hover: hover) {
+  .close-x:hover > svg {
+    animation: x-shut 1.5s linear;
+  }
+}
+
+.close-x:active {
+  transform: scale(0.9);
+}
+
+/* The strokes are diagonals: -45deg and 45deg lay them flat. Transforms
+   apply right to left, so each is rotated flat first and then scaled
+   along its length; the other way round squashes it sideways. Each
+   segment sets its own easing, and nothing overshoots or holds still. */
+@keyframes x-tv-off-1 {
+  0% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
+  }
+
+  /* Flat, and still moving: the shrink carries straight on. */
+  16% {
+    transform: scaleX(0.9) rotate(-45deg);
+    animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
+  }
+
+  /* The dot keeps its size and fades out. */
+  36% {
+    transform: scaleX(0.02) rotate(-45deg);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.7, 1);
+  }
+
+  58% {
+    transform: scaleX(0.02) rotate(-45deg);
+    opacity: 0;
+  }
+
+  66% {
+    transform: scale(0.7);
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+  }
+
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes x-tv-off-2 {
+  0% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
+  }
+
+  /* Flat, and still moving: the shrink carries straight on. */
+  16% {
+    transform: scaleX(0.9) rotate(45deg);
+    animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
+  }
+
+  /* The dot keeps its size and fades out. */
+  36% {
+    transform: scaleX(0.02) rotate(45deg);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.7, 1);
+  }
+
+  58% {
+    transform: scaleX(0.02) rotate(45deg);
+    opacity: 0;
+  }
+
+  66% {
+    transform: scale(0.7);
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+  }
+
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+/* The icon's squeeze, in step with the strokes folding flat. */
+@keyframes x-shut {
+  0% {
+    scale: 1;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
+  }
+
+  16% {
+    scale: 1.04 0.86;
+    animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
+  }
+
+  36%,
+  100% {
+    scale: 1;
+  }
+}
+
 @keyframes btn-ring {
   from {
     box-shadow: var(--btn-inset, 0 0 transparent), 0 0 0 0 color-mix(in srgb, var(--accent) 30%, transparent);

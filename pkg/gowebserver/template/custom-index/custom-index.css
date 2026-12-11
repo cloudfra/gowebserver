@@ -2858,111 +2858,14 @@ main {
  * ic-cave) are in the shared page template, which the file viewer's
  * buttons use too. */
 
-/* Close: an old TV switching off. The X's strokes fold flat into one
- * line while the button squeezes, the line carries straight on into a
- * dot, the dot fades to nothing, then the X comes back and settles.
- * Once per hover, so it ends at rest. The strokes don't scale with
- * their transform, so the shrunk line stays a round dot, not a
- * squashed sliver. */
-.ss-btn :is(.i-x1, .i-x2) {
-  transform-origin: 12px 12px;
-  vector-effect: non-scaling-stroke;
-}
-
-.ss-btn:is(:hover, :focus-visible) .i-x1 {
-  animation: ss-tv-off-1 1.5s linear;
-}
-
-.ss-btn:is(:hover, :focus-visible) .i-x2 {
-  animation: ss-tv-off-2 1.5s linear;
-}
-
-/* The strokes are diagonals: -45deg and 45deg lay them flat. Transforms
-   apply right to left, so each is rotated flat first and then scaled
-   along its length; the other way round squashes it sideways. Each
-   segment sets its own easing, and nothing overshoots or holds still. */
-@keyframes ss-tv-off-1 {
-  0% {
-    transform: none;
-    animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
-  }
-
-  /* Flat, and still moving: the shrink carries straight on. */
-  16% {
-    transform: scaleX(0.9) rotate(-45deg);
-    animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
-  }
-
-  /* The dot keeps its size and fades out. */
-  36% {
-    transform: scaleX(0.02) rotate(-45deg);
-    opacity: 1;
-    animation-timing-function: cubic-bezier(0.4, 0, 0.7, 1);
-  }
-
-  58% {
-    transform: scaleX(0.02) rotate(-45deg);
-    opacity: 0;
-  }
-
-  66% {
-    transform: scale(0.7);
-    opacity: 0;
-    animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
-  }
-
-  100% {
-    transform: none;
-    opacity: 1;
-  }
-}
-
-@keyframes ss-tv-off-2 {
-  0% {
-    transform: none;
-    animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
-  }
-
-  /* Flat, and still moving: the shrink carries straight on. */
-  16% {
-    transform: scaleX(0.9) rotate(45deg);
-    animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
-  }
-
-  /* The dot keeps its size and fades out. */
-  36% {
-    transform: scaleX(0.02) rotate(45deg);
-    opacity: 1;
-    animation-timing-function: cubic-bezier(0.4, 0, 0.7, 1);
-  }
-
-  58% {
-    transform: scaleX(0.02) rotate(45deg);
-    opacity: 0;
-  }
-
-  66% {
-    transform: scale(0.7);
-    opacity: 0;
-    animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
-  }
-
-  100% {
-    transform: none;
-    opacity: 1;
-  }
-}
+/* Close: the TV switching off is every X's, the shared .close-x in the
+ * page template (page-theme.css). */
 
 /* ===== Button hover (this page's own) =====
  * The ring and squash every button gets are in the shared page
  * template (page-theme.html); these are the icons with their own
  * move. */
 @media (hover: hover), (any-hover: hover) {
-
-  /* Close: the icon squeezes as its strokes fold into a line. */
-  #ss-close:hover > svg {
-    animation: btn-shut 1.5s linear;
-  }
 
   /* Slideshow pill: the play triangle hops forward. */
   .pill:hover svg {
@@ -3000,24 +2903,6 @@ main {
 .search input:focus {
   --btn-inset: 0 0 0 3px var(--accent-soft);
 }
-
-@keyframes btn-shut {
-  0% {
-    scale: 1;
-    animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
-  }
-
-  16% {
-    scale: 1.04 0.86;
-    animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
-  }
-
-  36%,
-  100% {
-    scale: 1;
-  }
-}
-
 
 @keyframes ic-bob-up {
   50% {
@@ -4726,10 +4611,6 @@ main {
   color: var(--ssi-ink);
 }
 
-.ssi-x:active {
-  transform: scale(0.9);
-}
-
 .ssi-x svg {
   width: 18px;
   height: 18px;
@@ -5265,16 +5146,15 @@ summary:hover .ssi-chev {
 }
 
 /* ---- Its buttons, and the metadata viewer's, move as the dock's do ----
-   An icon button: a soft disc grows in behind it on hover, its icon
-   lifts a little (the close button's X turns a quarter), and pressed,
-   the icon gives; the button's own box never changes size. A line that
+   An X: a soft disc grows in behind it on hover, and its icon switches
+   off like an old TV, the shared .close-x (page-theme.css). A line that
    opens something (All metadata, a folded section) nudges its chevron
    on; tabs and small buttons ease their color and ground. */
 .ssi-x,
 .mv-close {
   position: relative;
   isolation: isolate;
-  transition: color 0.16s;
+  transition: color 0.16s, transform 0.2s var(--ease);
 }
 
 .ssi-x::before,
@@ -5295,26 +5175,11 @@ summary:hover .ssi-chev {
   background: transparent;
 }
 
-.ssi-x:active {
-  transform: none;
-}
-
-.ssi-x svg,
-.mv-close svg {
-  transition: scale 0.2s var(--ease), rotate 0.32s var(--ease);
-}
-
 @media (hover: hover), (any-hover: hover) {
   .ssi-x:hover::before,
   .mv-close:hover::before {
     opacity: 1;
     transform: none;
-  }
-
-  .ssi-x:hover svg,
-  .mv-close:hover svg {
-    scale: 1.1;
-    rotate: 90deg;
   }
 
   .ssi-all:hover .ssi-chev {
@@ -5333,12 +5198,6 @@ summary:hover .ssi-chev {
   .ssi-zbtn:hover:not(:disabled) {
     color: #fff;
   }
-}
-
-.ssi-x:active svg,
-.mv-close:active svg {
-  scale: 0.9;
-  transition-duration: 0.08s;
 }
 
 .ssi-x:active::before,
@@ -5380,8 +5239,6 @@ summary:hover .ssi-chev {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ssi-x svg,
-  .mv-close svg,
   .ssi-chev,
   .ssi-osm svg {
     scale: none !important;
