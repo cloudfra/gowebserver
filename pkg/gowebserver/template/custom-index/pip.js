@@ -1,0 +1,380 @@
+// ===== Pictures in picture =====
+// A picture or a video taken off the page floats over it on its own, a
+// picture in picture: not the browser's, a window of the page's, as many
+// as wanted. They come from two places: a folder strip's bubble pulled
+// off the list (stripBubble, folders.js), and a grid tile torn off by its
+// top frame, lifted with a pinch, its P key or the item menu (grid.js).
+// One instance (pip, below) holds them all, so they stack together.
+//
+// A picture in picture is dragged anywhere (a mouse, a pen or a finger:
+// pointer capture), always kept in the window; resized from its corner
+// at its own ratio, from MIN on its long side up to a quarter of the
+// window (half its width and half its height); the one touched comes to
+// the front. A video plays on, muted, with play/pause; every one has
+// close, and Escape in it closes it. Its controls show while the pointer
+// or focus is on it, and always where there's no hover. It's raised: a
+// soft two-layer shadow and a lift of a couple of pixels ease in as it
+// comes free, a little deeper while it's held (.raised, .dragging in
+// custom-index.css). Once out, nothing of the page's touches it:
+// another bubble, a scroll, the list or the grid dropping the row it
+// came from.
+//
+// It owns what it shows. A grid tile is never taken: the grid is
+// virtualized and builds its tiles again as it scrolls, so a picture in
+// picture of one is a copy (its loaded thumbnail at once, then the
+// picture sized to it, ahead of the thumbnail queue; a video from where
+// its hover preview was).
+
+// How far a tile's picture is pulled before it snaps free, and how long
+// it takes to spring back to its own shape (or into the tile).
+var PIP_TEAR_PX = 24, PIP_SNAP_MS = 140;
+var PIP_SPRING = 'cubic-bezier(.34,1.56,.64,1)';
+var PIP_SIZES = [256, 512, 1024], PIP_DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+// The file at url's picture, at least w by h CSS pixels, at its own
+// ratio.
+function pipPictureURL(url, w, h) {
+  var want = Math.max(w, h) * PIP_DPR, s = PIP_SIZES[PIP_SIZES.length - 1];
+  for (var i = 0; i < PIP_SIZES.length; i++) {
+    if (PIP_SIZES[i] >= want) { s = PIP_SIZES[i]; break; }
+  }
+  return url + '?width=' + s + '&height=' + s + '&fit=inside';
+}
+
+// The transform that stretches a w by h box pulled (dx, dy): it gives
+// way less the farther it goes (PIP_TEAR_PX at most), longer along the
+// pull and a little narrower across it. Its near edge stays put; with
+// both (a pinch, pulled from both sides) it stretches from its middle.
+function pipStretch(w, h, dx, dy, both) {
+  var d = Math.sqrt(dx * dx + dy * dy);
+  if (!d || !w || !h) return 'none';
+  var st = PIP_TEAR_PX * (1 - Math.exp(-d / PIP_TEAR_PX));
+  var ux = dx / d, uy = dy / d, th = Math.atan2(dy, dx);
+  var s = st / (Math.abs(w * ux) + Math.abs(h * uy));
+  var shift = both ? 0 : st / 2;
+  return 'translate(' + (ux * shift).toFixed(2) + 'px, ' + (uy * shift).toFixed(2) + 'px) rotate(' + th.toFixed(4) + 'rad) scale(' +
+    (1 + s).toFixed(4) + ', ' + (1 - s / 2).toFixed(4) + ') rotate(' + (-th).toFixed(4) + 'rad)';
+}
+
+function pips() {
+  // The smallest long side, the room kept from the window's edges, and
+  // the stacking: over the toolbar (20) and the scrubber (25), under a
+  // bubble (45), so a new one is never hidden behind one.
+  var MIN = 160, EDGE = 8, Z = 31, ZMAX = 44;
+  var list = [];
+
+  // The window's size, less the page's scrollbar (its gutter is kept,
+  // and a fixed element under it is hidden).
+  function view() {
+    var el = doc.documentElement, body = doc.body;
+    return {
+      w: Math.min(window.innerWidth, el.clientWidth || Infinity, body.clientWidth || Infinity),
+      h: Math.min(window.innerHeight, el.clientHeight || Infinity),
+    };
+  }
+
+  // Keeps p's size in bounds and p in the window, and puts it there.
+  function fit(p) {
+    var v = view(), vw = v.w, vh = v.h;
+    var maxW = Math.max(1, Math.min(vw / 2, (vh / 2) * p.ratio));
+    var minW = Math.min(maxW, p.ratio >= 1 ? MIN : MIN * p.ratio);
+    p.w = Math.max(minW, Math.min(maxW, p.w));
+    p.h = p.w / p.ratio;
+    p.x = Math.max(EDGE, Math.min(p.x, vw - p.w - EDGE));
+    p.y = Math.max(EDGE, Math.min(p.y, vh - p.h - EDGE));
+    var st = p.el.style;
+    st.left = Math.round(p.x) + 'px';
+    st.top = Math.round(p.y) + 'px';
+    st.width = Math.round(p.w) + 'px';
+    st.height = Math.round(p.h) + 'px';
+  }
+
+  // p goes over the others.
+  function front(p) {
+    var i = list.indexOf(p);
+    if (i < 0) return;
+    list.splice(i, 1);
+    list.push(p);
+    list.forEach(function (q, k) { q.el.style.zIndex = String(Math.min(ZMAX, Z + k)); });
+  }
+
+  // Lets go of what a copy loads or plays.
+  function release(c) {
+    if (c.img) thumbLoader.cancel(c.img);
+    if (c.video) {
+      c.video.pause();
+      c.video.removeAttribute('src');
+      c.video.load();
+    }
+  }
+
+  function close(p) {
+    var i = list.indexOf(p);
+    if (i < 0) return;
+    list.splice(i, 1);
+    release(p);
+    p.el.remove();
+  }
+
+  // The play/pause button says what it will do.
+  function playing(p) {
+    var paused = !!p.video.paused;
+    p.el.classList.toggle('paused', paused);
+    p.play.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+  }
+
+  function button(cls, label, svg) {
+    var btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pip-btn ' + cls;
+    btn.setAttribute('aria-label', label);
+    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + svg + '</svg>';
+    return btn;
+  }
+
+  // Starts dragging p (mode 'move') or resizing it ('size') with the
+  // pointer of ev.
+  function start(p, ev, mode) {
+    p.drag = { id: ev.pointerId, mode: mode, x: ev.clientX, y: ev.clientY, px: p.x, py: p.y, pw: p.w, ph: p.h };
+    p.el.classList.add('dragging');
+    try { p.el.setPointerCapture(ev.pointerId); } catch (err) { }
+  }
+
+  // A copy of an item for a picture in picture of its own (source as
+  // add takes it): its thumbnail (low) at once, and for a video the
+  // video, muted and looping, from source.at seconds.
+  function copy(source) {
+    var el = doc.createElement('div');
+    el.className = 'pip item-pip' + (source.video ? ' video' : '');
+    var c = { el: el, img: null, video: null };
+    if (source.low) {
+      var low = doc.createElement('img');
+      low.alt = '';
+      low.className = 'low';
+      low.draggable = false;
+      low.src = source.low;
+      el.appendChild(low);
+    }
+    if (source.video) {
+      // As a video tile's hover preview (tileVideo, grid.js): muted, so
+      // the browser lets it play on its own.
+      var v = c.video = doc.createElement('video');
+      v.muted = true;
+      v.defaultMuted = true;
+      v.autoplay = true;
+      v.loop = true;
+      v.playsInline = true;
+      v.disablePictureInPicture = true;
+      v.setAttribute('muted', '');
+      v.setAttribute('playsinline', '');
+      v.preload = 'auto';
+      v.addEventListener('playing', function () { v.classList.add('ready'); });
+      v.src = source.url + (source.at > 0 ? '#t=' + source.at.toFixed(2) : '');
+      el.appendChild(v);
+      var pr = v.play();
+      if (pr && pr.catch) pr.catch(function () { });
+    } else {
+      var img = c.img = doc.createElement('img');
+      img.alt = '';
+      img.decoding = 'async';
+      img.draggable = false;
+      el.appendChild(img);
+    }
+    return c;
+  }
+
+  // Puts element el over the box r (a client rect).
+  function place(el, r) {
+    el.style.left = r.left + 'px';
+    el.style.top = r.top + 'px';
+    el.style.width = r.width + 'px';
+    el.style.height = r.height + 'px';
+  }
+
+  // Makes a picture in picture of source, and returns it; the pointer
+  // that pulled it, pressed at press and now at e, drags it on. A source
+  // is {el, img, video} already made (a strip's bubble, a tile's pulled
+  // copy) or what to make a copy from, and:
+  //   name   what it is, for its label
+  //   kind   'strip' or 'item' (a grid tile)
+  //   item   an item's place in the grid: {list, pos}
+  //   url, video, low, at   what an item's copy shows (copy)
+  //   ratio  its width to its height
+  //   rect   the box it comes out of (a tile's), when it has no el
+  //          placed already; its size is the start of the PIP's
+  //   center where its middle goes, if not the rect's
+  //   from   the transform it was drawn with over rect (a stretch),
+  //          which it springs back from
+  function add(source, press, e) {
+    var made = source.el ? source : copy(source);
+    var el = made.el, was = el.isConnected;
+    var p = { el: el, img: made.img, video: made.video, drag: null, kind: source.kind || 'strip', item: source.item || null };
+    var r = source.rect;
+    if (!r) {
+      var b = el.getBoundingClientRect();
+      var w = parseFloat(el.style.width) || b.width || MIN, h = parseFloat(el.style.height) || b.height || w;
+      p.x = parseFloat(el.style.left) || b.left;
+      p.y = parseFloat(el.style.top) || b.top;
+      p.w = w;
+      p.h = h;
+      p.ratio = w / h;
+    } else {
+      // The tile's long side, at the item's own ratio, over the middle.
+      p.ratio = source.ratio > 0 ? source.ratio : r.width / r.height;
+      var long = Math.max(r.width, r.height);
+      p.w = p.ratio >= 1 ? long : long * p.ratio;
+      p.h = p.w / p.ratio;
+      var c = source.center || { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      p.x = c.x - p.w / 2;
+      p.y = c.y - p.h / 2;
+    }
+    el.className = (p.kind === 'strip' ? 'strip-bubble strip-pip pip' : 'pip item-pip') + (p.video ? ' video' : '') + (was ? ' raised' : '');
+    el.style.transform = '';
+    el.removeAttribute('aria-hidden');
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-label', 'Picture in picture: ' + source.name);
+    el.tabIndex = 0;
+    var bar = doc.createElement('div');
+    bar.className = 'pip-bar';
+    if (p.video) {
+      p.play = button('pip-play', 'Pause', '<path class="i-pause" d="M8 5v14M16 5v14" /><polygon class="i-play" points="7 4 19 12 7 20 7 4" />');
+      p.play.addEventListener('click', function () {
+        if (p.video.paused) {
+          var pr = p.video.play();
+          if (pr && pr.catch) pr.catch(function () { });
+        } else p.video.pause();
+        playing(p);
+      });
+      p.video.addEventListener('play', function () { playing(p); });
+      p.video.addEventListener('pause', function () { playing(p); });
+      bar.appendChild(p.play);
+    }
+    var x = button('pip-close close-x', 'Close', '<path class="i-x1" d="M6 6l12 12" /><path class="i-x2" d="M18 6L6 18" />');
+    x.addEventListener('click', function () { close(p); });
+    bar.appendChild(x);
+    el.appendChild(bar);
+    var grip = doc.createElement('span');
+    grip.className = 'pip-resize';
+    grip.setAttribute('aria-hidden', 'true');
+    el.appendChild(grip);
+    if (p.video) playing(p);
+
+    el.addEventListener('pointerdown', function (ev) {
+      front(p);
+      var t = ev.target;
+      if (ev.button || (t.closest && t.closest('.pip-btn'))) return;
+      start(p, ev, t.closest && t.closest('.pip-resize') ? 'size' : 'move');
+      ev.preventDefault();
+    });
+    el.addEventListener('pointermove', function (ev) {
+      var d = p.drag;
+      if (!d || ev.pointerId !== d.id) return;
+      var dx = ev.clientX - d.x, dy = ev.clientY - d.y;
+      if (d.mode === 'move') {
+        p.x = d.px + dx;
+        p.y = d.py + dy;
+      } else {
+        // The corner follows the pointer as far as the ratio lets it.
+        p.w = Math.max(d.pw + dx, (d.ph + dy) * p.ratio);
+      }
+      fit(p);
+    });
+    function end(ev) {
+      if (!p.drag || ev.pointerId !== p.drag.id) return;
+      p.drag = null;
+      el.classList.remove('dragging');
+      try { el.releasePointerCapture(ev.pointerId); } catch (err) { }
+    }
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      close(p);
+    });
+
+    list.push(p);
+    front(p);
+    if (press) {
+      // The drag that pulled it out goes on.
+      start(p, { pointerId: press.id, clientX: press.x, clientY: press.y }, 'move');
+      p.x += e.clientX - press.x;
+      p.y += e.clientY - press.y;
+    }
+    fit(p);
+    if (!was) {
+      doc.body.appendChild(el);
+      // Raised a frame after it's in the page, so the shadow eases in.
+      requestAnimationFrame(function () { el.classList.add('raised'); });
+    }
+    if (p.img && source.url) {
+      thumbLoader.load(p.img, pipPictureURL(source.url, p.w, p.h), function (ok) {
+        if (ok) p.img.classList.add('ready');
+      }, true);
+    }
+    if (r && source.from && source.from !== 'none' && !reducedMotion.matches && el.animate) {
+      // Springs from the stretched shape it had over the tile into its
+      // own, where it is now.
+      var dx = r.left + r.width / 2 - (p.x + p.w / 2), dy = r.top + r.height / 2 - (p.y + p.h / 2);
+      el.animate([
+        { transform: 'translate(' + dx.toFixed(1) + 'px, ' + dy.toFixed(1) + 'px) ' + source.from + ' scale(' + (r.width / p.w).toFixed(4) + ', ' + (r.height / p.h).toFixed(4) + ')' },
+        { transform: 'none' }
+      ], { duration: PIP_SNAP_MS, easing: PIP_SPRING });
+    }
+    return p;
+  }
+
+  // Starts pulling source (as add takes it, with its rect) off the page:
+  // a copy of it drawn over its rect, stretched as it's pulled
+  // (move(dx, dy, both), see pipStretch), which either snaps free into
+  // a picture in picture (free(press, e, center), which returns it) or
+  // springs back into its place and goes (back()). Under reduced motion
+  // it doesn't stretch: nothing shows until it's free.
+  function pull(source) {
+    var still = reducedMotion.matches, made = null, from = 'none';
+    return {
+      move: function (dx, dy, both) {
+        if (still) return;
+        if (!made) {
+          made = copy(source);
+          made.el.classList.add('pip-pull');
+          made.el.setAttribute('aria-hidden', 'true');
+          place(made.el, source.rect);
+          doc.body.appendChild(made.el);
+        }
+        from = pipStretch(source.rect.width, source.rect.height, dx, dy, both);
+        made.el.style.transform = from;
+      },
+      free: function (press, e, center) {
+        var s = Object.assign({}, source, { center: center || source.center, from: from });
+        if (made) { s.el = made.el; s.img = made.img; s.video = made.video; }
+        made = null;
+        return add(s, press, e);
+      },
+      back: function () {
+        var m = made;
+        made = null;
+        if (!m) return;
+        release(m);
+        var gone = function () { m.el.remove(); };
+        if (!m.el.animate || from === 'none') { gone(); return; }
+        var a = m.el.animate([{ transform: from }, { transform: 'none' }], { duration: PIP_SNAP_MS, easing: PIP_SPRING });
+        m.el.style.transform = '';
+        a.onfinish = a.oncancel = gone;
+      },
+    };
+  }
+
+  addEventListener('resize', function () { list.forEach(fit); }, { passive: true });
+
+  return {
+    add: add,
+    pull: pull,
+    // The pictures in picture, the front one last.
+    all: function () { return list.map(function (p) { return p.el; }); },
+  };
+}
+
+// The page's pictures in picture, the folder strips' and the grid's.
+var pip = pips();

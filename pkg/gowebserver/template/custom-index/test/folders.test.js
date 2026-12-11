@@ -83,7 +83,7 @@ function setup(rows, covers, opts) {
     return el;
   };
   const d = load(pg, ['page-theme/hover-panel.js', 'custom-index/util.js', 'custom-index/diag.js', 'custom-index/thumbs.js', 'custom-index/data.js',
-    'custom-index/folders.js', 'custom-index/accent.js', 'custom-index/list.js'], ['applyFilter', 'fileList', 'folderPreviews']);
+    'custom-index/pip.js', 'custom-index/folders.js', 'custom-index/accent.js', 'custom-index/list.js'], ['applyFilter', 'fileList', 'folderPreviews']);
   d.applyFilter('');
   const rowsEl = pg.document.querySelectorAll('.row');
   return {
@@ -880,6 +880,11 @@ test('pulling the bubble detaches it into a picture in picture that the pointer 
   moveOn(b, 560, 230);
   assert.ok(pips(t).length === 1 && pips(t)[0] === b, 'the bubble itself, so what plays plays on');
   assert.ok(!b.classList.contains('hover-panel'), 'no longer a hover panel');
+  // One of the page's pictures in picture (pip.js), raised at once: it
+  // was already in the page, so its shadow eases in from the bubble's.
+  assert.ok(b.classList.contains('pip') && b.classList.contains('strip-pip') && b.classList.contains('raised'));
+  assert.ok(!b.classList.contains('item-pip'));
+  assert.ok(!t.pg.document.querySelector('.tile.tear'), 'no frame: strips come off through their bubble');
   assert.equal(b.getAttribute('aria-hidden'), null);
   assert.equal(b.getAttribute('role'), 'group');
   assert.equal(b.getAttribute('aria-label'), 'Picture in picture: c.jpg');

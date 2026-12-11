@@ -592,7 +592,7 @@ main {
    video, playing) comes in over it. Open, it takes the pointer, which
    can go onto it from the picture: there it lights up, lifts and
    wobbles a little (.grab), a thing to pick up and pull off as a
-   picture in picture (.strip-pip, below). Closing, it takes none. Under
+   picture in picture (.strip-pip, .pip below). Closing, it takes none. Under
    the global reduced-motion rule it just appears, and doesn't wobble.
    Over the pictures in picture (31 to 44), so a new one is never hidden
    behind one. */
@@ -673,31 +673,92 @@ main {
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
 }
 
-/* A bubble pulled off the list: a picture in picture (stripPips in
-   folders.js), floating over the page where it was dropped, sized and
-   stacked by the script. Its controls (play/pause for a video, close)
-   and its corner's grip show while the pointer or focus is on it, and
-   always where nothing hovers. */
-.strip-pip {
+/* A picture in picture (pip.js): a strip's bubble pulled off the list
+   (.strip-pip, which keeps .strip-bubble's look) or a copy of a grid
+   tile (.item-pip), floating over the page where it was dropped, sized
+   and stacked by the script. Its controls (play/pause for a video,
+   close) and its corner's grip show while the pointer or focus is on
+   it, and always where nothing hovers. It's raised: a soft shadow of
+   two layers and a lift of 2px ease in as it comes free (.raised), the
+   shadow a little deeper while it's dragged. */
+:root {
+  --pip-shadow: 0 2px 6px rgba(16, 19, 26, 0.18), 0 10px 28px rgba(16, 19, 26, 0.22);
+  --pip-shadow-held: 0 4px 10px rgba(16, 19, 26, 0.2), 0 16px 40px rgba(16, 19, 26, 0.28);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --pip-shadow: 0 2px 6px rgba(0, 0, 0, 0.45), 0 10px 28px rgba(0, 0, 0, 0.55);
+    --pip-shadow-held: 0 4px 10px rgba(0, 0, 0, 0.5), 0 16px 40px rgba(0, 0, 0, 0.65);
+  }
+}
+
+:root[data-theme="dark"] {
+  --pip-shadow: 0 2px 6px rgba(0, 0, 0, 0.45), 0 10px 28px rgba(0, 0, 0, 0.55);
+  --pip-shadow-held: 0 4px 10px rgba(0, 0, 0, 0.5), 0 16px 40px rgba(0, 0, 0, 0.65);
+}
+
+.pip {
   position: fixed;
   z-index: 31;
   overflow: hidden;
   border-radius: 14px;
   background: var(--raised);
-  box-shadow: var(--shadow-pop);
+  box-shadow: none;
   cursor: grab;
   touch-action: none;
   -webkit-user-select: none;
   user-select: none;
+  transition: box-shadow 0.16s var(--ease-out), translate 0.16s var(--ease-out);
 }
 
-.strip-pip.dragging {
+.pip.raised {
+  translate: 0 -2px;
+  box-shadow: var(--pip-shadow);
+}
+
+.pip.raised.dragging {
+  box-shadow: var(--pip-shadow-held);
+}
+
+.pip.dragging {
   cursor: grabbing;
 }
 
-.strip-pip:focus-visible {
+.pip:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* A tile's picture being pulled off the grid (pip.js's pull): a copy
+   over the tile, stretched toward the pointer by the script, over
+   everything, the pointer passing through it. */
+.pip.pip-pull {
+  z-index: 46;
+  border-radius: 6px;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+}
+
+.item-pip img,
+.item-pip video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  -webkit-user-drag: none;
+}
+
+.item-pip img:not(.low),
+.item-pip video {
+  opacity: 0;
+  transition: opacity 0.25s var(--ease-out);
+}
+
+.item-pip img.ready,
+.item-pip video.ready {
+  opacity: 1;
 }
 
 .pip-bar {
@@ -746,11 +807,11 @@ main {
 }
 
 .pip-play .i-play,
-.strip-pip.paused .pip-play .i-pause {
+.pip.paused .pip-play .i-pause {
   display: none;
 }
 
-.strip-pip.paused .pip-play .i-play {
+.pip.paused .pip-play .i-play {
   display: inline;
 }
 
@@ -773,10 +834,10 @@ main {
     transition: opacity 0.15s;
   }
 
-  .strip-pip:hover .pip-bar,
-  .strip-pip:hover .pip-resize,
-  .strip-pip:focus-within .pip-bar,
-  .strip-pip.dragging .pip-resize {
+  .pip:hover .pip-bar,
+  .pip:hover .pip-resize,
+  .pip:focus-within .pip-bar,
+  .pip.dragging .pip-resize {
     opacity: 1;
   }
 }
@@ -2311,6 +2372,44 @@ main {
 
 .tile.flying {
   visibility: hidden;
+}
+
+/* One finger scrolls the grid up and down; two reach the page's
+   handler (a pinch out lifts a tile, grid.js) instead of the browser's
+   zoom. */
+.tile {
+  touch-action: pan-y;
+}
+
+/* A mouse on a tile's top band (grid.js's TEAR_BAND): a frame along its
+   top edge, a grip bar with a soft shadow sliding down, to pull the
+   tile off by as a picture in picture. */
+.tile.tear {
+  cursor: grab;
+}
+
+.tile.tear:not(.err)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  height: 28px;
+  pointer-events: none;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.95)) 50% 9px / 36px 4px no-repeat,
+    linear-gradient(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.18)) 50% 10px / 38px 6px no-repeat,
+    linear-gradient(rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  animation: tear-frame 0.12s var(--ease-out);
+}
+
+@keyframes tear-frame {
+  from {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
 }
 
 .cap {

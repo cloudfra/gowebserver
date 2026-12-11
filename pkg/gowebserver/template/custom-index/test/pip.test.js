@@ -1,0 +1,399 @@
+// Copyright 2026 Cloudfra
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// A grid tile taken off as a picture in picture (pip.js, grid.js): its
+// top frame and the stretched pull with a mouse, a pinch out on touch,
+// its P key and the item menu; never in the select mode.
+
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { page, load } = require('../../harness.js');
+
+const FINE = '(hover: hover) and (pointer: fine), (any-hover: hover) and (any-pointer: fine)';
+const REDUCE = '(prefers-reduced-motion: reduce)';
+
+// Twelve photos and two videos, sorted by name.
+function folder() {
+  const media = [];
+  for (let i = 0; i < 2; i++) media.push([1, 'v' + i + '.mp4', 'v' + i + '.mp4', 5000 + i, 1704110400]);
+  for (let i = 0; i < 12; i++) media.push([0, 'p' + i + '.jpg', 'p' + i + '.jpg', 1000 + i, 1704110400]);
+  return media;
+}
+
+// The real grid in a window 1280 by 800, with the PIPs, and with
+// opts.write the write scripts too (the item menu, the select mode).
+// opts.mouse false: no fine pointer. The slideshow is a stand-in that
+// records what it's asked to open.
+function setup(opts) {
+  opts = opts || {};
+  const opened = [];
+  const pg = page('<header class="hero" id="hero"><nav id="crumbs"></nav><h1 class="title" id="title">Trip</h1><p id="summary"></p></header>' +
+    '<p id="no-match" hidden></p><div class="toolbar" id="toolbar"><span class="tb-title" id="tb-title">Trip</span><input id="filter">' +
+    '<button id="theme"></button></div><div id="files-body"></div><div id="media"></div>', {
+    media: Object.assign({ [FINE]: opts.mouse !== false, [REDUCE]: !!opts.reduce }),
+    globals: {
+      GOWS: Object.assign({ sort: 'name', thumbs: true, videoThumbs: true, files: [], media: folder() }, opts.write ? { write: { ops: { delete: true }, readOnly: false } } : {}),
+      IntersectionObserver: class { observe() { } unobserve() { } },
+      CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
+      fetch: () => new Promise(() => { }),
+      pageAmbient: { show() { } },
+      accent: { from() { } },
+      scrubber: { measure() { }, place() { }, refresh() { } },
+      slideshow: { open: (list, pos) => opened.push([list.length, pos]) },
+    },
+  });
+  const el = pg.document.getElementById('media');
+  el.clientWidth = 1280;
+  el.getBoundingClientRect = () => ({ top: 100 - pg.scrollY });
+  const files = ['page-theme/hover-panel.js', 'custom-index/util.js', 'custom-index/diag.js', 'custom-index/thumbs.js', 'custom-index/data.js',
+    'custom-index/pip.js', 'custom-index/folders.js', 'custom-index/list.js', 'custom-index/grid.js'];
+  if (opts.write) files.push('custom-index/write.js', 'custom-index/select.js', 'custom-index/details.js', 'custom-index/mode.js');
+  const want = ['grid', 'applyFilter', 'pip', 'pipStretch', 'PIP_TEAR_PX', 'TEAR_BAND', 'LIFT'].concat(opts.write ? ['enterMode', 'leaveMode'] : []);
+  const g = load(pg, files, want);
+  g.applyFilter('');
+  const doc = pg.document;
+  // The tile named name, placed at (left, top), w by h.
+  const tile = (name, r) => {
+    const a = el.querySelectorAll('.tile').find((t) => t.getAttribute('aria-label') === name);
+    a.rect = Object.assign({ top: 200, left: 100, width: 200, height: 200 }, r);
+    return a;
+  };
+  return Object.assign(g, {
+    pg, el, doc, opened, tile,
+    // Answers every thumbnail request, batch after batch, until all
+    // the tiles show.
+    async arrive() {
+      for (let i = 0; i < 10; i++) {
+        await pg.settle();
+        pg.requests.splice(0).forEach((r) => { if (r.el.tagName === 'IMG' && r.el.closest('.tile')) r.el.fire('load'); });
+        pg.frame();
+      }
+    },
+    pulled: () => doc.querySelector('.pip-pull'),
+    pips: () => doc.querySelectorAll('.pip:not(.pip-pull)'),
+  });
+}
+
+const mouse = (x, y, more) => Object.assign({ pointerType: 'mouse', pointerId: 1, button: 0, clientX: x, clientY: y, cancelable: true }, more);
+const finger = (id, x, y) => ({ pointerType: 'touch', pointerId: id, isPrimary: id === 1, button: 0, clientX: x, clientY: y, cancelable: true });
+
+test('the top band of a tile shows its frame, for a mouse only', () => {
+  const g = setup();
+  const a = g.tile('p3.jpg');
+  const img = a.querySelector('img');
+  img.fire('pointermove', mouse(150, 210));
+  assert.ok(a.classList.contains('tear'), 'in the band');
+  img.fire('pointermove', mouse(150, 200 + g.TEAR_BAND + 2));
+  assert.ok(!a.classList.contains('tear'), 'below it');
+  img.fire('pointermove', mouse(150, 220));
+  assert.ok(a.classList.contains('tear'));
+  a.fire('pointerout', { relatedTarget: g.doc.body });
+  assert.ok(!a.classList.contains('tear'), 'off the tile');
+  // A finger, or a page without a fine pointer, never.
+  img.fire('pointermove', Object.assign(mouse(150, 210), { pointerType: 'touch' }));
+  assert.ok(!a.classList.contains('tear'));
+  const c = setup({ mouse: false });
+  const b = c.tile('p3.jpg');
+  b.fire('pointermove', mouse(150, 210));
+  assert.ok(!b.classList.contains('tear'), 'no fine pointer');
+  b.fire('pointerdown', mouse(150, 210));
+  b.fire('pointermove', mouse(150, 300));
+  assert.equal(c.pulled(), null);
+  assert.equal(c.pips().length, 0);
+  // Its look: a frame sliding down, a hand to grab it with.
+  const css = fs.readFileSync(path.join(__dirname, '../custom-index.css'), 'utf8');
+  assert.match(css, /\.tile\.tear \{[^}]*cursor: grab;/);
+  assert.match(css, /\.tile\.tear:not\(\.err\)::before \{[^}]*height: 28px;[^}]*animation: tear-frame 0\.12s/);
+});
+
+test('a click in the band, with no pull, opens the slideshow', () => {
+  const g = setup();
+  const a = g.tile('p3.jpg');
+  a.fire('pointerdown', mouse(150, 210));
+  a.fire('pointermove', mouse(151, 211));
+  a.fire('pointerup', mouse(151, 211));
+  const e = a.fire('click', { cancelable: true });
+  assert.ok(e.defaultPrevented);
+  assert.deepEqual(g.opened, [[12, 3]]);
+  assert.equal(g.pulled(), null);
+  assert.equal(g.pips().length, 0);
+});
+
+test('pulled, the picture stretches toward the pointer, then snaps free into a PIP the pointer drags on', async () => {
+  const g = setup();
+  await g.arrive();
+  const a = g.tile('p3.jpg');
+  a.fire('pointermove', mouse(150, 210));
+  a.fire('pointerdown', mouse(150, 210));
+  a.fire('pointermove', mouse(150, 222));
+  const copy = g.pulled();
+  assert.ok(copy, 'a copy over the tile');
+  assert.ok(copy !== a && !copy.closest('.tile'), 'not the tile');
+  assert.ok(!a.classList.contains('tear'), 'the frame gives way to it');
+  assert.equal(copy.style.left, '100px');
+  assert.equal(copy.style.top, '200px');
+  assert.match(copy.style.transform, /scale\(1\.\d+, 0\.\d+\)/, 'longer along the pull, narrower across');
+  assert.equal(copy.querySelector('img.low').src, a.querySelector('img').src, 'the tile\'s thumbnail, loaded');
+  assert.equal(g.pips().length, 0, 'not free yet');
+  assert.equal(g.el.captured, 1, 'the grid holds the pointer');
+  a.fire('pointermove', mouse(150, 210 + g.PIP_TEAR_PX + 6));
+  const p = g.pips();
+  assert.equal(p.length, 1, 'snapped free');
+  assert.ok(p[0] === copy, 'the copy it was');
+  assert.ok(p[0].classList.contains('item-pip') && !p[0].classList.contains('pip-pull'));
+  assert.equal(p[0].style.transform, '', 'its own shape');
+  assert.equal(p[0].getAttribute('role'), 'group');
+  assert.equal(p[0].getAttribute('aria-label'), 'Picture in picture: p3.jpg');
+  assert.ok(p[0].classList.contains('dragging') && p[0].captured === 1, 'the same pointer has it');
+  const spring = p[0].animations[p[0].animations.length - 1];
+  assert.equal(spring.options.duration, 140, 'a short spring back');
+  assert.match(spring.keyframes[0].transform, /scale/);
+  assert.equal(spring.keyframes[1].transform, 'none');
+  // It moves with the pointer from where it came free.
+  assert.equal(p[0].style.left, '100px');
+  assert.equal(p[0].style.top, '230px');
+  p[0].fire('pointermove', mouse(250, 300));
+  assert.equal(p[0].style.left, '200px');
+  assert.equal(p[0].style.top, '290px');
+  p[0].fire('pointerup', mouse(250, 300));
+  assert.ok(!p[0].classList.contains('dragging'));
+  // The sharper picture, sized to it, ahead of the queue.
+  await g.pg.settle();
+  assert.ok(g.pg.requests.some((r) => r.url === 'p3.jpg?width=256&height=256&fit=inside'));
+  // The click the press ends in isn't the tile's.
+  const e = g.el.fire('click', { cancelable: true });
+  assert.ok(e.defaultPrevented);
+  assert.deepEqual(g.opened, [], 'no slideshow');
+  // The next one is.
+  a.fire('pointerdown', mouse(150, 300));
+  a.fire('pointerup', mouse(150, 300));
+  a.fire('click', { cancelable: true });
+  assert.deepEqual(g.opened, [[12, 3]]);
+});
+
+test('let go before it snaps, it springs back into the tile, and the click is swallowed', () => {
+  const g = setup();
+  const a = g.tile('p3.jpg');
+  a.fire('pointerdown', mouse(150, 210));
+  a.fire('pointermove', mouse(160, 220));
+  const copy = g.pulled();
+  assert.ok(copy);
+  a.fire('pointerup', mouse(160, 220));
+  const back = copy.animations[copy.animations.length - 1];
+  assert.equal(back.keyframes[1].transform, 'none');
+  assert.equal(back.options.duration, 140);
+  assert.ok(copy.isConnected, 'springing back');
+  g.pg.tick(140);
+  assert.ok(!copy.isConnected, 'then gone');
+  assert.equal(g.pips().length, 0);
+  assert.equal(g.el.captured, undefined, 'the pointer let go');
+  const e = a.fire('click', { cancelable: true });
+  assert.ok(e.defaultPrevented);
+  assert.deepEqual(g.opened, []);
+});
+
+test('the stretch eases: it gives way less the farther it goes, from the near edge', () => {
+  const g = setup();
+  assert.equal(g.pipStretch(200, 200, 0, 0), 'none');
+  const long = (dy) => +/scale\(([\d.]+),/.exec(g.pipStretch(200, 200, 0, dy))[1];
+  const a = long(6) - 1, b = long(12) - 1, c = long(18) - 1, d = long(1000) - 1;
+  assert.ok(a > 0 && b > a && c > b && d > c, 'longer with the pull');
+  assert.ok(b - a > c - b, 'by less and less');
+  assert.ok(d * 200 <= g.PIP_TEAR_PX + 1e-6, 'never past TEAR_PX');
+  // The near edge stays: it shifts half the stretch toward the pull.
+  assert.match(g.pipStretch(200, 200, 0, 1000), /^translate\(0\.00px, 12\.00px\)/);
+  // A pinch stretches from the middle.
+  assert.match(g.pipStretch(200, 200, 1000, 0, true), /^translate\(0\.00px, 0\.00px\)/);
+});
+
+test('under reduced motion there is no stretch: it comes free at TEAR_PX', () => {
+  const g = setup({ reduce: true });
+  const a = g.tile('p3.jpg');
+  a.fire('pointerdown', mouse(150, 210));
+  a.fire('pointermove', mouse(150, 225));
+  assert.equal(g.pulled(), null, 'nothing stretches');
+  a.fire('pointermove', mouse(150, 240));
+  assert.equal(g.pips().length, 1);
+  assert.ok(!(g.pips()[0].animations || []).length, 'and doesn\'t spring');
+});
+
+test('two fingers spreading on a tile lift it out, centered on them; one finger never does', () => {
+  const g = setup({ mouse: false });
+  const a = g.tile('p3.jpg');
+  const img = a.querySelector('img');
+  // One finger, dragged: a scroll, nothing comes off.
+  img.fire('pointerdown', finger(1, 150, 250));
+  img.fire('pointermove', finger(1, 150, 350));
+  img.fire('pointermove', finger(1, 250, 350));
+  img.fire('pointerup', finger(1, 250, 350));
+  assert.equal(g.pulled(), null);
+  assert.equal(g.pips().length, 0);
+  // A tap opens it.
+  img.fire('pointerdown', finger(1, 150, 250));
+  img.fire('pointerup', finger(1, 150, 250));
+  a.fire('click', { cancelable: true });
+  assert.deepEqual(g.opened, [[12, 3]]);
+  // Two, spreading: it stretches with them, then comes free past LIFT.
+  img.fire('pointerdown', finger(1, 160, 300));
+  img.fire('pointerdown', finger(2, 240, 300));
+  const pm = img.fire('pointermove', finger(2, 245, 300));
+  assert.ok(pm.defaultPrevented, 'the page\'s pinch, not the browser\'s');
+  const copy = g.pulled();
+  assert.ok(copy, 'stretching');
+  assert.match(copy.style.transform, /^translate\(0\.00px, 0\.00px\)/, 'from its middle');
+  assert.equal(g.pips().length, 0, 'short of LIFT');
+  img.fire('pointermove', finger(2, 250, 300)); // 90 / 80, short of it
+  assert.equal(g.pips().length, 0);
+  img.fire('pointermove', finger(1, 150, 300)); // 100 / 80 = 1.25
+  const p = g.pips();
+  assert.equal(p.length, 1, 'lifted');
+  assert.ok(p[0] === copy);
+  // 200 square, centered on (200, 300).
+  assert.equal(p[0].style.left, '100px');
+  assert.equal(p[0].style.top, '200px');
+  assert.equal(p[0].captured, 1, 'the first finger drags it on');
+  img.fire('pointerup', finger(1, 150, 300));
+  img.fire('pointerup', finger(2, 250, 300));
+});
+
+test('a pinch in, or one let go short of LIFT, does nothing', () => {
+  const g = setup({ mouse: false });
+  const a = g.tile('p3.jpg');
+  const img = a.querySelector('img');
+  img.fire('pointerdown', finger(1, 140, 300));
+  img.fire('pointerdown', finger(2, 260, 300));
+  img.fire('pointermove', finger(1, 170, 300));
+  img.fire('pointermove', finger(2, 230, 300));
+  assert.equal(g.pulled(), null, 'pinched in: nothing');
+  img.fire('pointerup', finger(1, 170, 300));
+  img.fire('pointerup', finger(2, 230, 300));
+  img.fire('pointerdown', finger(3, 160, 300));
+  img.fire('pointerdown', finger(4, 240, 300));
+  img.fire('pointermove', finger(4, 250, 300)); // 90 / 80
+  const copy = g.pulled();
+  assert.ok(copy);
+  img.fire('pointerup', finger(4, 250, 300));
+  g.pg.tick(200);
+  assert.ok(!copy.isConnected, 'settled back');
+  assert.equal(g.pips().length, 0);
+  // Tiles let one finger scroll up and down, and take two themselves.
+  const css = fs.readFileSync(path.join(__dirname, '../custom-index.css'), 'utf8');
+  assert.match(css, /\.tile \{\s*touch-action: pan-y;\s*\}/);
+});
+
+test('P on a focused tile lifts it where it is; the PIP is raised a frame later', async () => {
+  const g = setup();
+  await g.arrive();
+  const a = g.tile('p3.jpg', { width: 208, height: 208, left: 300, top: 220 });
+  const e = a.fire('keydown', { key: 'p', cancelable: true });
+  assert.ok(e.defaultPrevented);
+  const p = g.pips();
+  assert.equal(p.length, 1);
+  assert.equal(p[0].style.left, '300px');
+  assert.equal(p[0].style.top, '220px');
+  assert.equal(p[0].style.width, '208px');
+  assert.ok(!p[0].classList.contains('raised'));
+  g.pg.frame();
+  assert.ok(p[0].classList.contains('raised'), 'raised, so its shadow eases in');
+  // Not with a modifier, nor from inside something else.
+  a.fire('keydown', { key: 'p', ctrlKey: true });
+  g.el.fire('keydown', { key: 'P' });
+  assert.equal(g.pips().length, 1);
+});
+
+test('a PIP is a copy: the grid dropping the tile\'s row leaves it be', () => {
+  const g = setup();
+  const a = g.tile('p3.jpg');
+  a.fire('keydown', { key: 'p' });
+  const p = g.pips()[0];
+  assert.ok(!a.contains(p) && !p.contains(a));
+  g.grid.relayout();
+  assert.ok(!a.isConnected, 'the tile is gone');
+  assert.ok(p.isConnected, 'the PIP isn\'t');
+  p.querySelector('.pip-close').click();
+  assert.equal(g.pips().length, 0);
+});
+
+test('a torn-off video starts where its hover preview was, muted', async () => {
+  const g = setup();
+  await g.arrive();
+  const a = g.tile('v0.mp4', { width: 400, height: 225 });
+  a.fire('pointerover', mouse(150, 300));
+  g.pg.tick(300);
+  const v = a.querySelector('video');
+  v.fire('playing');
+  v.currentTime = 12.5;
+  a.fire('pointerdown', mouse(150, 210));
+  a.fire('pointermove', mouse(150, 260));
+  const p = g.pips()[0];
+  const pv = p.querySelector('video');
+  assert.ok(pv && pv !== v, 'a video of its own');
+  assert.equal(pv.src, 'v0.mp4#t=12.50');
+  assert.equal(pv.muted, true);
+  assert.ok(p.querySelector('.pip-play'), 'with play/pause');
+});
+
+test('the item menu has Picture in picture for a tile, with writes on', () => {
+  const g = setup({ write: true });
+  const a = g.tile('p3.jpg');
+  a.fire('contextmenu', { clientX: 150, clientY: 250, cancelable: true });
+  const items = g.doc.querySelectorAll('.item-menu [role=menuitem]');
+  const pipItem = items.find((b) => b.textContent === 'Picture in picture');
+  assert.ok(pipItem, 'there: ' + items.map((b) => b.textContent).join(', '));
+  pipItem.click();
+  assert.equal(g.pips().length, 1);
+  assert.equal(g.pips()[0].style.left, '100px');
+});
+
+test('nothing comes off in the select mode: no frame, no pull, no pinch, no P, no menu entry', () => {
+  const g = setup({ write: true });
+  g.enterMode();
+  const a = g.tile('p3.jpg');
+  const img = a.querySelector('img');
+  img.fire('pointermove', mouse(150, 210));
+  assert.ok(!a.classList.contains('tear'), 'no frame');
+  img.fire('pointerdown', mouse(150, 210));
+  img.fire('pointermove', mouse(150, 280));
+  img.fire('pointerup', mouse(150, 280));
+  img.fire('pointerdown', finger(5, 160, 300));
+  img.fire('pointerdown', finger(6, 240, 300));
+  img.fire('pointermove', finger(6, 300, 300));
+  a.fire('keydown', { key: 'p' });
+  assert.equal(g.pulled(), null);
+  assert.equal(g.pips().length, 0);
+  a.fire('contextmenu', { clientX: 150, clientY: 250, cancelable: true });
+  const items = g.doc.querySelectorAll('.item-menu [role=menuitem]').map((b) => b.textContent);
+  assert.ok(items.indexOf('Picture in picture') < 0, items.join(', '));
+});
+
+test('a PIP is raised: a soft two-layer shadow and a lift, deeper while held, for either theme', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../custom-index.css'), 'utf8');
+  assert.match(css, /\.pip \{[^}]*box-shadow: none;[^}]*transition: box-shadow 0\.16s[^;]*, translate 0\.16s/);
+  assert.match(css, /\.pip\.raised \{\s*translate: 0 -2px;\s*box-shadow: var\(--pip-shadow\);/);
+  assert.match(css, /\.pip\.raised\.dragging \{\s*box-shadow: var\(--pip-shadow-held\);/);
+  assert.match(css, /\s--pip-shadow: 0 2px 6px rgba\([^)]+\), 0 10px 28px rgba\([^)]+\);/);
+  assert.match(css, /:root\[data-theme="dark"\] \{\s*--pip-shadow:/);
+  assert.match(css, /prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\) \{\s*--pip-shadow:/);
+  // A torn-off one is raised as it comes free.
+  const g = setup();
+  const a = g.tile('p3.jpg');
+  a.fire('pointerdown', mouse(150, 210));
+  a.fire('pointermove', mouse(150, 220));
+  a.fire('pointermove', mouse(150, 260));
+  assert.ok(g.pips()[0].classList.contains('raised'));
+});
