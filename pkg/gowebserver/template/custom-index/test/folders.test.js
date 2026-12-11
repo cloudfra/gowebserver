@@ -880,9 +880,12 @@ test('pulling the bubble detaches it into a picture in picture that the pointer 
   moveOn(b, 560, 230);
   assert.ok(pips(t).length === 1 && pips(t)[0] === b, 'the bubble itself, so what plays plays on');
   assert.ok(!b.classList.contains('hover-panel'), 'no longer a hover panel');
-  // One of the page's pictures in picture (pip.js), raised at once: it
-  // was already in the page, so its shadow eases in from the bubble's.
-  assert.ok(b.classList.contains('pip') && b.classList.contains('strip-pip') && b.classList.contains('raised'));
+  // One of the page's pictures in picture (pip.js), raised a frame
+  // later, so its shadow and lift ease in.
+  assert.ok(b.classList.contains('pip') && b.classList.contains('strip-pip'));
+  assert.ok(!b.classList.contains('raised'));
+  t.pg.frame();
+  assert.ok(b.classList.contains('raised'));
   assert.ok(!b.classList.contains('item-pip'));
   assert.ok(!t.pg.document.querySelector('.tile.tear'), 'no frame: strips come off through their bubble');
   assert.equal(b.getAttribute('aria-hidden'), null);

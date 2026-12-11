@@ -228,7 +228,7 @@ function pips() {
       p.x = c.x - p.w / 2;
       p.y = c.y - p.h / 2;
     }
-    el.className = (p.kind === 'strip' ? 'strip-bubble strip-pip pip' : 'pip item-pip') + (p.video ? ' video' : '') + (was ? ' raised' : '');
+    el.className = (p.kind === 'strip' ? 'strip-bubble strip-pip pip' : 'pip item-pip') + (p.video ? ' video' : '');
     el.style.transform = '';
     el.removeAttribute('aria-hidden');
     el.setAttribute('role', 'group');
@@ -303,11 +303,11 @@ function pips() {
       p.y += e.clientY - press.y;
     }
     fit(p);
-    if (!was) {
-      doc.body.appendChild(el);
-      // Raised a frame after it's in the page, so the shadow eases in.
-      requestAnimationFrame(function () { el.classList.add('raised'); });
-    }
+    if (!was) doc.body.appendChild(el);
+    // Raised a frame later, from where it is now, so the shadow and the
+    // lift ease in; at once when motion is to be reduced.
+    if (reducedMotion.matches) el.classList.add('raised');
+    else requestAnimationFrame(function () { el.classList.add('raised'); });
     if (p.img && source.url) {
       thumbLoader.load(p.img, pipPictureURL(source.url, p.w, p.h), function (ok) {
         if (ok) p.img.classList.add('ready');

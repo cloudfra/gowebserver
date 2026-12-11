@@ -323,6 +323,7 @@ function createGrid(el) {
     var a = e.target.closest('.tile');
     if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
+    if (a === framed) setFrame(null);
     var it = a._item;
     slideshow.open(it.video ? vis.videos : vis.photos, it.pos, a, false);
   });
@@ -363,12 +364,15 @@ function createGrid(el) {
   // it in the select mode (mode.js). The listeners are the grid's, for
   // all of its tiles; a tile is only read from, never held: what comes
   // off is a copy (tileSource).
-  // The click a pull or a pinch ended in, until when it's swallowed.
+  // The click a pull let go of early ends in (the grid holds the
+  // pointer, so it's the grid's), until when it's swallowed. A pull that
+  // came free ends on its PIP, never here.
   var swallow = 0;
   // The tile showing its frame, the mouse's pull {id, x, y, a, pull},
-  // the touch pointers on tiles (id -> {x, y, a}) and the pinch
-  // {a, ids, d0, pull}.
-  var framed = null, tearing = null, touches = new Map(), pinching = null;
+  // the touch pointers on tiles (id -> {x, y, a}), the pinch
+  // {a, ids, d0, pull}, and the fingers of a pinch that lifted a tile,
+  // while they're down (the first drags its PIP).
+  var framed = null, tearing = null, touches = new Map(), pinching = null, lifted = new Set();
 
   function selecting() {
     return typeof inMode === 'function' && inMode();
@@ -427,7 +431,8 @@ function createGrid(el) {
 
   function tearMove(e) {
     var t = tearing, dx = e.clientX - t.x, dy = e.clientY - t.y, d = Math.sqrt(dx * dx + dy * dy);
-    if (selecting() || !t.a.isConnected) { untear(); return; }
+    // Not held any more (its pointerup was lost), or the tile's gone.
+    if (!(e.buttons & 1) || selecting() || !t.a.isConnected) { untear(); return; }
     if (!t.pull) {
       if (d < TEAR_SLOP) return;
       setFrame(null);
@@ -436,9 +441,8 @@ function createGrid(el) {
     }
     e.preventDefault();
     if (d < PIP_TEAR_PX) { t.pull.move(dx, dy); return; }
-    // Free: the PIP takes the pointer.
+    // Free: the PIP takes the pointer, and the click with it.
     tearing = null;
-    swallow = performance.now() + SWALLOW_MS;
     t.pull.free({ id: t.id, x: t.x, y: t.y }, e);
   }
 
@@ -467,7 +471,7 @@ function createGrid(el) {
     t.y = e.clientY;
     var p = pinching;
     if (!p || p.ids.indexOf(e.pointerId) < 0) return;
-    if (selecting()) { unpinch(); return; }
+    if (selecting() || !p.a.isConnected) { unpinch(); return; }
     var p1 = touches.get(p.ids[0]), p2 = touches.get(p.ids[1]);
     var vx = p2.x - p1.x, vy = p2.y - p1.y, d = Math.hypot(vx, vy), k = d / p.d0;
     e.preventDefault();
@@ -475,16 +479,20 @@ function createGrid(el) {
     if (k <= 1) { if (p.pull) p.pull.move(0, 0, true); return; }
     if (!p.pull) p.pull = pip.pull(tileSource(p.a));
     if (k < LIFT) { p.pull.move(vx / d * (d - p.d0), vy / d * (d - p.d0), true); return; }
-    // Free, over the fingers; the first goes on dragging it.
+    // Free, over the fingers; the first goes on dragging it. They're
+    // the PIP's now: no longer counted on the tile.
     pinching = null;
-    swallow = performance.now() + SWALLOW_MS;
+    p.ids.forEach(function (id) { touches.delete(id); lifted.add(id); });
     var at = { id: p.ids[0], x: p1.x, y: p1.y };
     p.pull.free(at, { clientX: p1.x, clientY: p1.y }, { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 });
   }
 
+  // Heard on the document: a finger may be lifted over a PIP that took
+  // it, and a pull's pointer over anything.
   function pointerEnd(e) {
     if (e.pointerType === 'touch') {
       touches.delete(e.pointerId);
+      lifted.delete(e.pointerId);
       if (pinching && pinching.ids.indexOf(e.pointerId) >= 0) unpinch();
       return;
     }
@@ -512,14 +520,25 @@ function createGrid(el) {
   el.addEventListener('pointerout', function (e) {
     if (framed && !framed.contains(e.relatedTarget)) setFrame(null);
   });
-  el.addEventListener('pointerup', pointerEnd);
-  el.addEventListener('pointercancel', pointerEnd);
+  doc.addEventListener('pointerup', pointerEnd, true);
+  doc.addEventListener('pointercancel', pointerEnd, true);
+  // A click anywhere else (a PIP's, a key's on another element) leaves
+  // no swallow armed for the grid's next one.
+  doc.addEventListener('click', function (e) {
+    if (!el.contains(e.target)) swallow = 0;
+  }, true);
+  // The tiles let one finger scroll (pan-y); while two pinch one, or the
+  // fingers that lifted it drag its PIP, the page doesn't scroll under
+  // them.
+  el.addEventListener('touchmove', function (e) {
+    if ((pinching || lifted.size) && e.cancelable) e.preventDefault();
+  }, { passive: false });
   // A tile is a link: pulled, it isn't dragged as one.
   el.addEventListener('dragstart', function (e) {
     if (tearing || framed) e.preventDefault();
   });
   el.addEventListener('keydown', function (e) {
-    if ((e.key !== 'p' && e.key !== 'P') || e.ctrlKey || e.metaKey || e.altKey || selecting()) return;
+    if ((e.key !== 'p' && e.key !== 'P') || e.repeat || e.ctrlKey || e.metaKey || e.altKey || selecting()) return;
     var a = e.target;
     if (!a.classList || !a.classList.contains('tile') || !a._item) return;
     e.preventDefault();

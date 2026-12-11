@@ -147,6 +147,36 @@ test('on touch, two fingers spreading on a tile lift it out; one finger scrolls 
     const r = await pip.boundingBox();
     assert.ok(Math.abs(r.x + r.width / 2 - mx) < 40 && Math.abs(r.y + r.height / 2 - my) < 40, 'over the fingers');
     assert.equal(await p.evaluate(() => document.getElementById('ss').open), false, 'no slideshow');
+
+    // Again on another tile, and then, still down, the first finger drags
+    // the PIP straight down: it follows, and the page doesn't scroll.
+    await pip.locator('.pip-close').tap();
+    await p.waitForTimeout(100);
+    const box3 = await p.evaluate(() => {
+      const r = document.elementFromPoint(innerWidth / 2, innerHeight / 3).closest('.tile').getBoundingClientRect();
+      return { x: r.left, y: r.top, width: r.width, height: r.height };
+    });
+    const nx = box3.x + box3.width / 2, ny = box3.y + box3.height / 2;
+    const cdp = await p.context().newCDPSession(p);
+    const send = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x: Math.round(x), y: Math.round(y), id })) });
+    await send('touchStart', [[nx - 25, ny], [nx + 25, ny]]);
+    for (let i = 1; i <= 10; i++) {
+      await send('touchMove', [[nx - 25 - 3.5 * i, ny], [nx + 25 + 3.5 * i, ny]]);
+      await p.waitForTimeout(16);
+    }
+    assert.equal(await pip.count(), 1, 'lifted again');
+    const scrolled = await p.evaluate(() => scrollY);
+    const a = await pip.boundingBox();
+    for (let i = 1; i <= 10; i++) {
+      await send('touchMove', [[nx - 60, ny + 15 * i], [nx + 60, ny]]);
+      await p.waitForTimeout(16);
+    }
+    await send('touchEnd', []);
+    await cdp.detach();
+    await p.waitForTimeout(250);
+    const c = await pip.boundingBox();
+    assert.ok(Math.abs(c.y - a.y - 150) < 6 && Math.abs(c.x - a.x) < 6, 'it follows the finger down: ' + JSON.stringify([a, c]));
+    assert.equal(await p.evaluate(() => scrollY), scrolled, 'the page stayed');
   } finally {
     await ctx.close();
   }

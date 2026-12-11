@@ -9744,7 +9744,7 @@
             p.x = c.x - p.w / 2;
             p.y = c.y - p.h / 2;
           }
-          el.className = (p.kind === 'strip' ? 'strip-bubble strip-pip pip' : 'pip item-pip') + (p.video ? ' video' : '') + (was ? ' raised' : '');
+          el.className = (p.kind === 'strip' ? 'strip-bubble strip-pip pip' : 'pip item-pip') + (p.video ? ' video' : '');
           el.style.transform = '';
           el.removeAttribute('aria-hidden');
           el.setAttribute('role', 'group');
@@ -9819,11 +9819,11 @@
             p.y += e.clientY - press.y;
           }
           fit(p);
-          if (!was) {
-            doc.body.appendChild(el);
-            
-            requestAnimationFrame(function () { el.classList.add('raised'); });
-          }
+          if (!was) doc.body.appendChild(el);
+          
+          
+          if (reducedMotion.matches) el.classList.add('raised');
+          else requestAnimationFrame(function () { el.classList.add('raised'); });
           if (p.img && source.url) {
             thumbLoader.load(p.img, pipPictureURL(source.url, p.w, p.h), function (ok) {
               if (ok) p.img.classList.add('ready');
@@ -11341,6 +11341,7 @@
           var a = e.target.closest('.tile');
           if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
           e.preventDefault();
+          if (a === framed) setFrame(null);
           var it = a._item;
           slideshow.open(it.video ? vis.videos : vis.photos, it.pos, a, false);
         });
@@ -11382,11 +11383,14 @@
         
         
         
+        
+        
         var swallow = 0;
         
         
         
-        var framed = null, tearing = null, touches = new Map(), pinching = null;
+        
+        var framed = null, tearing = null, touches = new Map(), pinching = null, lifted = new Set();
 
         function selecting() {
           return typeof inMode === 'function' && inMode();
@@ -11445,7 +11449,8 @@
 
         function tearMove(e) {
           var t = tearing, dx = e.clientX - t.x, dy = e.clientY - t.y, d = Math.sqrt(dx * dx + dy * dy);
-          if (selecting() || !t.a.isConnected) { untear(); return; }
+          
+          if (!(e.buttons & 1) || selecting() || !t.a.isConnected) { untear(); return; }
           if (!t.pull) {
             if (d < TEAR_SLOP) return;
             setFrame(null);
@@ -11456,7 +11461,6 @@
           if (d < PIP_TEAR_PX) { t.pull.move(dx, dy); return; }
           
           tearing = null;
-          swallow = performance.now() + SWALLOW_MS;
           t.pull.free({ id: t.id, x: t.x, y: t.y }, e);
         }
 
@@ -11485,7 +11489,7 @@
           t.y = e.clientY;
           var p = pinching;
           if (!p || p.ids.indexOf(e.pointerId) < 0) return;
-          if (selecting()) { unpinch(); return; }
+          if (selecting() || !p.a.isConnected) { unpinch(); return; }
           var p1 = touches.get(p.ids[0]), p2 = touches.get(p.ids[1]);
           var vx = p2.x - p1.x, vy = p2.y - p1.y, d = Math.hypot(vx, vy), k = d / p.d0;
           e.preventDefault();
@@ -11494,15 +11498,19 @@
           if (!p.pull) p.pull = pip.pull(tileSource(p.a));
           if (k < LIFT) { p.pull.move(vx / d * (d - p.d0), vy / d * (d - p.d0), true); return; }
           
+          
           pinching = null;
-          swallow = performance.now() + SWALLOW_MS;
+          p.ids.forEach(function (id) { touches.delete(id); lifted.add(id); });
           var at = { id: p.ids[0], x: p1.x, y: p1.y };
           p.pull.free(at, { clientX: p1.x, clientY: p1.y }, { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 });
         }
 
+        
+        
         function pointerEnd(e) {
           if (e.pointerType === 'touch') {
             touches.delete(e.pointerId);
+            lifted.delete(e.pointerId);
             if (pinching && pinching.ids.indexOf(e.pointerId) >= 0) unpinch();
             return;
           }
@@ -11530,14 +11538,25 @@
         el.addEventListener('pointerout', function (e) {
           if (framed && !framed.contains(e.relatedTarget)) setFrame(null);
         });
-        el.addEventListener('pointerup', pointerEnd);
-        el.addEventListener('pointercancel', pointerEnd);
+        doc.addEventListener('pointerup', pointerEnd, true);
+        doc.addEventListener('pointercancel', pointerEnd, true);
+        
+        
+        doc.addEventListener('click', function (e) {
+          if (!el.contains(e.target)) swallow = 0;
+        }, true);
+        
+        
+        
+        el.addEventListener('touchmove', function (e) {
+          if ((pinching || lifted.size) && e.cancelable) e.preventDefault();
+        }, { passive: false });
         
         el.addEventListener('dragstart', function (e) {
           if (tearing || framed) e.preventDefault();
         });
         el.addEventListener('keydown', function (e) {
-          if ((e.key !== 'p' && e.key !== 'P') || e.ctrlKey || e.metaKey || e.altKey || selecting()) return;
+          if ((e.key !== 'p' && e.key !== 'P') || e.repeat || e.ctrlKey || e.metaKey || e.altKey || selecting()) return;
           var a = e.target;
           if (!a.classList || !a.classList.contains('tile') || !a._item) return;
           e.preventDefault();
