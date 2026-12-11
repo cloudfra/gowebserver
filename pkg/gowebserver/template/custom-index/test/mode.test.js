@@ -65,7 +65,7 @@ function setup(opts) {
   pg.grid = { relayout: () => { } };
   const d = load(pg, ['page-theme/hover-panel.js', 'custom-index/util.js', 'custom-index/data.js', 'custom-index/folders.js', 'custom-index/list.js',
     'custom-index/write.js', 'custom-index/select.js', 'custom-index/details.js', 'custom-index/mode.js'],
-  ['all', 'applyFilter', 'fileList', 'enterMode', 'leaveMode', 'inMode', 'selected', 'toggle', 'selectRange', 'tombstone', 'selectAll', 'clearSelection']);
+  ['all', 'applyFilter', 'fileList', 'enterMode', 'leaveMode', 'inMode', 'selected', 'toggle', 'selectRange', 'tombstone', 'selectAll', 'clearSelection', 'modeActions']);
   d.applyFilter('');
   const doc = pg.document;
   const rowOf = (name) => d.fileList.rows().find((r) => r._file.name === name) || null;
@@ -162,7 +162,7 @@ test('a press that moves 10 px is a scroll: no mode, and nothing stops it', () =
   assert.ok(!short.click.defaultPrevented);
 });
 
-test('the toolbar\'s Select enters, and is Done in the mode', () => {
+test('the toolbar\'s Select enters; the bar\'s Done leaves', () => {
   const t = setup();
   const b = t.button();
   assert.ok(b, 'the button');
@@ -172,10 +172,9 @@ test('the toolbar\'s Select enters, and is Done in the mode', () => {
   click(b);
   assert.ok(t.d.inMode());
   assert.deepEqual(t.sel(), [], 'nothing selected yet');
-  assert.equal(b.textContent, 'Done');
-  click(b);
+  assert.equal(b.textContent, 'Select', 'hidden in the mode, as it was');
+  click(t.doc.querySelector('#hero [data-act=done]'));
   assert.ok(!t.d.inMode(), 'Done leaves');
-  assert.equal(b.textContent, 'Select');
 });
 
 test('the item menu\'s Select enters with the item selected', () => {
@@ -559,8 +558,58 @@ test('Clear empties the selection and stays; Trash is off with nothing selected,
   assert.deepEqual(t.sel(), []);
   assert.ok(!t.rowOf('a b.txt').classList.contains('selected'), 'the rows show it');
   assert.equal(act(bars(t)[1], 'trash').getAttribute('aria-disabled'), 'true');
-  const e = click(act(bars(t)[0], 'trash'));
-  assert.ok(e.defaultPrevented, 'a disabled button does nothing');
+  let trashed = 0;
+  t.d.modeActions.trash = () => { trashed++; };
+  for (const bar of bars(t)) {
+    const b = act(bar, 'trash');
+    const e = click(b);
+    assert.ok(e.defaultPrevented);
+    // Enter on a focused button: its click.
+    b.focus();
+    b.fire('keydown', { key: 'Enter', cancelable: true });
+    click(b);
+  }
+  assert.equal(trashed, 0, 'a disabled Trash does nothing, clicked or by Enter');
+  t.d.toggle('a b.txt');
+  click(act(bars(t)[0], 'trash'));
+  assert.equal(trashed, 1, 'enabled, it runs');
+});
+
+test('the count is written as numbers are here', () => {
+  const t = setup({ files: many(12345) });
+  t.d.enterMode();
+  t.d.selectAll();
+  assert.deepEqual(bars(t).map(countOf), [(12347).toLocaleString() + ' selected', (12347).toLocaleString() + ' selected']);
+});
+
+test('the title docking or undocking takes the focus to the shown bar\'s same button', () => {
+  const t = setup();
+  t.d.enterMode('a b.txt');
+  const [hero, tb] = bars(t);
+  const tbar = t.doc.getElementById('toolbar');
+  act(hero, 'clear').focus();
+  act(hero, 'clear').fire('focusin');
+  tbar.classList.add('title-docked');
+  t.pg.scroll(600);
+  assert.ok(t.doc.activeElement === act(tb, 'clear'), 'into the toolbar');
+  act(tb, 'clear').fire('focusin');
+  // Hiding the toolbar's bar dropped the focus to the page.
+  t.doc.body.focus();
+  tbar.classList.remove('title-docked');
+  t.pg.scroll(0);
+  assert.ok(t.doc.activeElement === act(hero, 'clear'), 'and back');
+  act(hero, 'clear').fire('focusout', { relatedTarget: t.rowOf('d.txt').querySelector('.row-main') });
+  t.rowOf('d.txt').querySelector('.row-main').focus();
+  tbar.classList.add('title-docked');
+  t.pg.scroll(600);
+  assert.ok(t.doc.activeElement === t.rowOf('d.txt').querySelector('.row-main'), 'focus elsewhere stays');
+});
+
+test('the toolbar\'s title stays laid out in the mode (page-theme.js measures it)', () => {
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'write.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = [...css.matchAll(/([^{}]*\.tb-title[^{}]*)\{([^{}]*)\}/g)];
+  assert.ok(rules.length, 'write.css has its rules');
+  rules.forEach((r) => assert.doesNotMatch(r[2], /display\s*:\s*none/, r[1].trim()));
 });
 
 test('Done leaves; the focus goes from the toolbar\'s Select to the shown bar\'s Done and back', () => {

@@ -761,7 +761,8 @@ html.selecting .tile .side-badges {
   }
 }
 
-/* A phone's toolbar has room for Select's box only; Done says itself. */
+/* A phone's toolbar has room for Select's box only; the bar's Done
+ * (.on) says itself. */
 @media (max-width: 480px) {
   .sel-btn:not(.on) .sel-btn-label {
     display: none;
@@ -836,8 +837,13 @@ html.sel-actions .hero .title {
 
 .hero > .sel-bar {
   font-size: clamp(1.75rem, 1.15rem + 2.6vw, 2.875rem);
-  height: 1.08em;
-  margin-top: -1.08em;
+  /* The title's line (--sel-l), and the bar, never less tall than its
+   * buttons (--sel-h), centered on that line; the margins take back
+   * all the room it takes. */
+  --sel-l: 1.08em;
+  --sel-h: max(1.08em, 38px);
+  height: var(--sel-h);
+  margin: calc((var(--sel-l) + var(--sel-h)) / -2) 0 calc((var(--sel-l) - var(--sel-h)) / 2);
   opacity: calc(1 - var(--title-p, 0));
 }
 
@@ -849,10 +855,14 @@ html.sel-actions .hero .title {
   visibility: hidden;
 }
 
-/* In the toolbar: in the title's place, shown as the title would be. */
+/* In the toolbar: in the title's place, shown as the title would be.
+ * The toolbar's title stays laid out, only no wider than nothing:
+ * page-theme.js measures where it is (its left edge, its height and
+ * font size) for the title's travel, on every resize. */
 html.sel-actions .tb-title,
 html.sel-bar-out .tb-title {
-  display: none;
+  max-width: 0;
+  visibility: hidden;
 }
 
 .toolbar > .sel-bar {

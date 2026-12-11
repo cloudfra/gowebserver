@@ -57,6 +57,9 @@ var modeBars = [];
 // The count the bars show (-1: none yet, as the mode begins), and the
 // bars' way out, after leaving.
 var modeShown = -1, modeBarTimer = 0;
+// The bar button focused last (its data-act), while the focus is in a
+// bar, and the frame that checks it follows the bar shown.
+var modeBarAct = null, modeFollowFrame = 0;
 // What the bars' buttons do, by data-act. Trash is write.js's (it sets
 // modeActions.trash).
 var modeActions = {
@@ -253,7 +256,6 @@ function enterMode(firstName) {
     modeMark(el);
     if (!had && modeNear(el, 0)) modeIn(el, i++);
   });
-  modeSyncButton();
   modeShown = -1;
   modeBarIn();
   modeChanged();
@@ -270,9 +272,9 @@ function leaveMode() {
   modeOn = false;
   selected.clear();
   modeLast = null;
+  modeBarAct = null;
   clearTimeout(modeAskTimer);
   modeAskTimer = 0;
-  modeSyncButton();
   var focused = modeBars.some(function (bar) { return bar.el.contains(doc.activeElement); });
   modeBarOut();
   if (focused && modeButton) modeButton.focus();
@@ -408,6 +410,14 @@ function modeBarMake(where, ops) {
   }).join('');
   var bar = { el: el, count: el.querySelector('.sel-count'), acts: {} };
   el.querySelectorAll('[data-act]').forEach(function (b) { bar.acts[b.getAttribute('data-act')] = b; });
+  el.addEventListener('focusin', function (e) {
+    var b = e.target.closest && e.target.closest('[data-act]');
+    modeBarAct = b ? b.getAttribute('data-act') : null;
+  });
+  el.addEventListener('focusout', function (e) {
+    var to = e.relatedTarget;
+    if (to && !modeBars.some(function (bar) { return bar.el.contains(to); })) modeBarAct = null;
+  });
   el.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[data-act]');
     if (!b) return;
@@ -427,7 +437,7 @@ function modeAble(b, on, title) {
 // The bars show the count n (rolling to it, when it changed in the mode)
 // and what can be done with n items.
 function modeBarSync(n) {
-  var text = n + ' selected', roll = modeShown >= 0 && n !== modeShown;
+  var text = n.toLocaleString() + ' selected', roll = modeShown >= 0 && n !== modeShown;
   modeBars.forEach(function (bar) {
     bar.count.textContent = text;
     if (roll) {
@@ -499,12 +509,22 @@ function modeBarOut() {
   }, MODE_OUT_MS);
 }
 
+// The title docked or undocked (page-theme.js, on a scroll's frame or a
+// resize): the focus on a button of the bar that's gone goes to the
+// same button of the one shown. Hiding the one it was on may already
+// have dropped it, so the button is the one focused last in a bar.
+function modeFocusFollow() {
+  modeFollowFrame = 0;
+  if (!modeOn || !modeBarAct) return;
+  var shown = modeBarShown(), a = doc.activeElement;
+  if (!shown || (a && shown.el.contains(a))) return;
+  var elsewhere = !a || a === doc.body || a === root || modeBars.some(function (bar) { return bar.el.contains(a); });
+  var to = shown.acts[modeBarAct];
+  if (elsewhere && to) to.focus();
+}
 
-function modeSyncButton() {
-  if (!modeButton) return;
-  modeButton.querySelector('.sel-btn-label').textContent = modeOn ? 'Done' : 'Select';
-  modeButton.title = modeOn ? 'Done selecting (Esc)' : 'Select items';
-  modeButton.classList.toggle('on', modeOn);
+function modeFollowSoon() {
+  if (modeOn && modeBarAct && !modeFollowFrame) modeFollowFrame = requestAnimationFrame(modeFocusFollow);
 }
 
 (function () {
@@ -512,22 +532,21 @@ function modeSyncButton() {
   if (!w) return;
   var boxes = [$('files-body'), $('media')].filter(Boolean);
 
-  // The toolbar's Select, before the theme switch; Done in the mode.
+  // The toolbar's Select, before the theme switch.
   var bar = $('toolbar');
   if (bar && !w.readOnly && boxes.length) {
     var b = doc.createElement('button');
     b.type = 'button';
     b.id = 'select';
     b.className = 'icon-btn sel-btn';
+    b.title = 'Select items';
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4.5" />' +
-      '<path d="M8.4 12.3l2.5 2.5 4.8-5.2" /></svg><span class="sel-btn-label"></span>';
+      '<path d="M8.4 12.3l2.5 2.5 4.8-5.2" /></svg><span class="sel-btn-label">Select</span>';
     bar.insertBefore(b, $('theme') && $('theme').parentNode === bar ? $('theme') : null);
-    b.addEventListener('click', function () {
-      if (modeOn) leaveMode(); else enterMode();
-    });
+    // Hidden in the mode: the bar has Done.
+    b.addEventListener('click', function () { enterMode(); });
     modeButton = b;
-    modeSyncButton();
-
+  
     // The action bars: after the page title, and after the toolbar's.
     [['hero', $('title')], ['toolbar', $('tb-title')]].forEach(function (p) {
       if (!p[1] || !p[1].parentNode) return;
@@ -600,6 +619,6 @@ function modeSyncButton() {
     if (modeOn) modeBarSync(e.detail.count);
   });
 
-  addEventListener('scroll', function () { if (modeOn) modeAskSoon(); }, { passive: true });
-  addEventListener('resize', function () { if (modeOn) modeAskSoon(); }, { passive: true });
+  addEventListener('scroll', function () { if (modeOn) { modeAskSoon(); modeFollowSoon(); } }, { passive: true });
+  addEventListener('resize', function () { if (modeOn) { modeAskSoon(); modeFollowSoon(); } }, { passive: true });
 })();
