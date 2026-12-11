@@ -71,6 +71,7 @@ func TestTrashURIOddNames(t *testing.T) {
 			assert.NoFileExists(t, filepath.Join(dir, "f.txt"), name)
 			assert.DirExists(t, filepath.Join(data, "Trash", "files"), name)
 		}
+		require.NoError(t, fs.Close(), name)
 		assert.Equal(t, "", mountReason(dir))
 	}
 

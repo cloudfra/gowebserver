@@ -47,6 +47,14 @@
 //                      beneath it, and the pointer going back onto that
 //                      anchor closes the nested panel only. Nothing
 //                      nests in a nested panel.
+//   aim                True: the panel (panel()) is something to reach
+//                      with the pointer across what lies between it and
+//                      the anchor (a strip picture's bubble, over other
+//                      rows and their pictures). While the pointer
+//                      heads for it from where it left the anchor,
+//                      nothing it crosses opens or closes a panel, for
+//                      up to AIM ms after each move toward it. See
+//                      heading.
 //
 // ctl.isOpen(anchor) says whether owner's panel is open (for anchor,
 // when given), over another or beneath one; ctl.close() closes it, and
@@ -55,7 +63,8 @@
 // panel the shared way (.hover-panel in page-theme.css).
 //
 // The pointer gate is a mouse or trackpad only, never a finger, even on
-// a tablet that has both: finePointer, and no touch event. The panel
+// a tablet that has both: finePointer, and no touch event; and, for an
+// owner with aim, the way from the anchor to its panel. The panel
 // closes when the pointer leaves the anchor and its panel (one opened
 // from the keyboard only once the pointer has been on it), when focus
 // leaves them, on Escape, on a press anywhere else, when the anchor
@@ -65,6 +74,9 @@ var hoverPanel = (function () {
   // longer than a video tile's preview (HOVER_INTENT, grid.js), as a
   // panel that opens by mistake covers more.
   var DWELL = 600, GRACE = 300;
+  // How long the pointer heading for an aim owner's panel may take over
+  // each move, and how far off the straight way it may stray, in px.
+  var AIM = 300, SLACK = 12;
   // Asked the way custom-index/util.js and the CSS hover rules ask.
   var finePointer = matchMedia('(hover: hover) and (pointer: fine), (any-hover: hover) and (any-pointer: fine)');
   var reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -78,6 +90,13 @@ var hoverPanel = (function () {
   var active = null;
   // Whether the grace closes what's beneath too: the pointer left both.
   var closeDeep = false;
+  // The way to an aim owner's panel: where the pointer last was on the
+  // anchor (aimFrom), where it was last seen (lastPt, from every
+  // pointerover, and every move while following), and, while it's on its
+  // way, what it's over now (aimAt) and the timer that settles there if
+  // it stops heading for the panel. The pointer is followed only while
+  // such a panel is open (following).
+  var aimFrom = null, lastPt = null, aimAt = null, aimTimer = 0, following = false;
   var seen = window.IntersectionObserver ? new IntersectionObserver(function (entries) {
     entries.forEach(function (e) {
       if (!e.isIntersecting && active && (e.target === active.anchor || (active.under && e.target === active.under.anchor))) closeAll();
@@ -177,6 +196,9 @@ var hoverPanel = (function () {
     active = { owner: o, anchor: anchor, how: how, pointed: how === 'pointer', under: under };
     anchor.classList.add('hp-anchor');
     if (seen) seen.observe(anchor);
+    endAim();
+    aimFrom = how === 'pointer' ? lastPt : null;
+    follow();
     o.open(anchor, how, from === anchor ? null : from);
   }
   // Closes the open panel, leaving the one beneath it (if any) open.
@@ -188,6 +210,8 @@ var hoverPanel = (function () {
     active = a.under;
     if (seen) seen.unobserve(a.anchor);
     a.anchor.classList.remove('hp-anchor');
+    endAim();
+    follow();
     a.owner.close(a.anchor);
   }
   // Closes what's open, and what was about to.
@@ -196,9 +220,97 @@ var hoverPanel = (function () {
     while (active) close();
   }
 
+  // ---- The way to a panel (aim) ----
+  // Leaving the anchor for its panel, the pointer crosses whatever lies
+  // between them. It's on its way while it stays in the triangle from
+  // where it left the anchor to the panel's near edge (SLACK px wider
+  // all round) and gets no farther from the panel: a menu's way of
+  // telling a move toward its submenu from a move away.
+  function follow() {
+    var want = !!(active && active.owner.aim);
+    if (want === following) return;
+    following = want;
+    if (want) document.addEventListener('pointermove', track, { passive: true });
+    else {
+      document.removeEventListener('pointermove', track);
+      aimFrom = null;
+    }
+  }
+  function track(e) {
+    var pt = { x: e.clientX, y: e.clientY };
+    if (aimTimer) {
+      if (heading(pt)) {
+        aimAt = e.target;
+        holdAim();
+      } else {
+        endAim();
+        arrive(e.target, 'pointer', canHover(e));
+      }
+    } else if (active && active.anchor.contains(e.target)) {
+      aimFrom = pt;
+    }
+    lastPt = pt;
+  }
+  // The distance from pt to rectangle r.
+  function away(pt, r) {
+    var dx = Math.max(r.left - pt.x, 0, pt.x - r.right), dy = Math.max(r.top - pt.y, 0, pt.y - r.bottom);
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  // Which side of the line from a to b point p is on.
+  function side(p, a, b) {
+    return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+  }
+  // Whether the pointer, at pt, is on its way to the open panel.
+  function heading(pt) {
+    var p = active && active.owner.aim && aimFrom && panelOf(active.owner);
+    if (!p || !p.getBoundingClientRect) return false;
+    var r = p.getBoundingClientRect(), f = aimFrom;
+    var d = away(pt, r);
+    if (d > away(lastPt || f, r) + 1) return false;
+    if (d <= SLACK || (Math.abs(pt.x - f.x) <= SLACK && Math.abs(pt.y - f.y) <= SLACK)) return true;
+    // The near edge's ends, SLACK past them, and the apex SLACK behind.
+    var a, b;
+    if (f.y >= r.bottom) { a = { x: r.left - SLACK, y: r.bottom + SLACK }; b = { x: r.right + SLACK, y: r.bottom + SLACK }; }
+    else if (f.y <= r.top) { a = { x: r.left - SLACK, y: r.top - SLACK }; b = { x: r.right + SLACK, y: r.top - SLACK }; }
+    else if (f.x <= r.left) { a = { x: r.left - SLACK, y: r.top - SLACK }; b = { x: r.left - SLACK, y: r.bottom + SLACK }; }
+    else if (f.x >= r.right) { a = { x: r.right + SLACK, y: r.top - SLACK }; b = { x: r.right + SLACK, y: r.bottom + SLACK }; }
+    else return true;
+    var mx = (a.x + b.x) / 2 - f.x, my = (a.y + b.y) / 2 - f.y, len = Math.sqrt(mx * mx + my * my) || 1;
+    var o = { x: f.x - mx / len * SLACK, y: f.y - my / len * SLACK };
+    var s1 = side(pt, o, a), s2 = side(pt, a, b), s3 = side(pt, b, o);
+    return (s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0);
+  }
+  // On its way: what it crosses waits, until it stops heading there.
+  function holdAim() {
+    clearTimeout(aimTimer);
+    aimTimer = setTimeout(function () {
+      aimTimer = 0;
+      var at = aimAt;
+      aimAt = null;
+      arrive(at, 'pointer', canHover());
+    }, AIM);
+  }
+  function endAim() {
+    clearTimeout(aimTimer);
+    aimTimer = 0;
+    aimAt = null;
+  }
+
   // The pointer (how 'pointer') or focus ('focus') came to el. may says
-  // whether it can open a panel; from is where focus came from.
-  function arrive(el, how, may, from) {
+  // whether it can open a panel; from is where focus came from; pt is
+  // where the pointer is, when it's the pointer that moved.
+  function arrive(el, how, may, from, pt) {
+    if (pt) {
+      if (following && active.anchor.contains(el)) aimFrom = pt;
+      else if (following && !within(el) && heading(pt)) {
+        aimAt = el;
+        lastPt = pt;
+        holdAim();
+        return;
+      }
+      lastPt = pt;
+    }
+    if (how === 'pointer') endAim();
     var hit = may ? anchorOf(el) : null;
     if (hit && (how === 'focus' && !hit.owner.focus || !allowed(hit.owner, hit.anchor))) hit = null;
     var nested = nestsIn(hit);
@@ -235,7 +347,7 @@ var hoverPanel = (function () {
   }
 
   document.addEventListener('pointerover', function (e) {
-    arrive(e.target, 'pointer', canHover(e));
+    arrive(e.target, 'pointer', canHover(e), null, e.clientX === undefined ? null : { x: e.clientX, y: e.clientY });
   });
   // Off the window altogether.
   document.addEventListener('pointerout', function (e) {
@@ -266,6 +378,7 @@ var hoverPanel = (function () {
   return {
     DWELL: DWELL,
     GRACE: GRACE,
+    AIM: AIM,
     finePointer: finePointer,
     reducedMotion: reducedMotion,
     canHover: canHover,

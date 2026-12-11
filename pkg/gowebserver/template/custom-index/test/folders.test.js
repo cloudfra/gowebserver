@@ -16,6 +16,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { page, load } = require('../../harness.js');
 
 // An entry of the list as the page is sent it: [kind, url, name, icon,
@@ -280,6 +282,15 @@ const frames = (row) => show(row).querySelector('.strip-track').querySelectorAll
 const shift = (row) => show(row).querySelector('.strip-track').style.transform || '';
 const hover = (el, pointerType) => el.fire('pointerover', { pointerType: pointerType || 'mouse' });
 
+// Moves the clock ms on, a half step at a time, every thumbnail asked for
+// arriving as it goes: the slideshow steps only onto frames that are in.
+async function run(t, ms) {
+  for (let left = ms; left > 0; left -= STEP / 2) {
+    for (let i = 0; i < 4; i++) await arriveAll(t);
+    t.pg.tick(Math.min(STEP / 2, left));
+  }
+}
+
 // A page whose rows' strips are in, the pointer elsewhere.
 async function strips(rows, opts) {
   const t = setup(rows, COVERS, opts);
@@ -315,15 +326,15 @@ test('the slideshow steps along on its own, loads only what is about to show, an
   const loading = () => frames(row).filter((img) => img._wanted).length;
   assert.equal(loading(), 11, 'what fits, and the next');
   assert.equal(frames(row)[0]._thumbURL, thumb('Big', 'p1.jpg'), 'at the strip\'s own size, from the browser\'s cache');
-  t.pg.tick(STEP);
+  await run(t, STEP);
   assert.equal(shift(row), 'translateX(44px)');
   assert.equal(loading(), 12);
-  t.pg.tick(STEP * 19);
+  await run(t, STEP * 19);
   assert.equal(shift(row), 'translateX(880px)', 'on the copy of the first');
-  t.pg.tick(STEP / 2);
+  await run(t, STEP / 2);
   assert.equal(shift(row), '', 'and back to the start, unseen');
   assert.ok(show(row).querySelector('.strip-track').classList.contains('jump'));
-  t.pg.tick(STEP / 2);
+  await run(t, STEP / 2);
   assert.equal(shift(row), 'translateX(44px)', 'round again');
 });
 
@@ -370,9 +381,9 @@ test('a folder of fewer photos than fit fills every slot, all the way round the 
   const fr = frames(row);
   assert.ok(fr.length >= 3 + 9 + 1, 'the slots, and one more, wherever the loop is: ' + fr.length);
   fr.forEach((img, i) => assert.equal(img._item.url, ['Trip/a%20b.jpg', 'Trip/c.jpg', 'Trip/d.jpg'][i % 3], 'frame ' + i));
-  t.pg.tick(STEP * 3);
+  await run(t, STEP * 3);
   assert.equal(shift(row), 'translateX(132px)', 'on the copy of the start');
-  t.pg.tick(STEP / 2);
+  await run(t, STEP / 2);
   assert.equal(shift(row), '', 'and back, seen in the same place');
 });
 
@@ -537,7 +548,7 @@ test('a filter that keeps the row keeps its slideshow playing', async () => {
   t.applyFilter('big');
   assert.equal(t.current()[0], row);
   assert.ok(panel.classList.contains('hp-open'), 'still open');
-  t.pg.tick(STEP);
+  await run(t, STEP);
   assert.equal(panel.querySelector('.strip-track').style.transform, 'translateX(44px)', 'and stepping');
 });
 
@@ -657,7 +668,7 @@ test('on a playing slideshow, a picture holds it still and bubbles out over it',
   hover(row.querySelector('.name'));
   t.pg.tick(DWELL);
   t.pg.frame();
-  t.pg.tick(STEP);
+  await run(t, STEP);
   assert.equal(shift(row), 'translateX(44px)');
   await arriveAll(t);
   const pic = frames(row)[3];
@@ -674,7 +685,7 @@ test('on a playing slideshow, a picture holds it still and bubbles out over it',
   t.pg.tick(BUBBLE_GRACE);
   assert.ok(openBubble(t) === null);
   assert.ok(show(row).classList.contains('hp-open'), 'still playing');
-  t.pg.tick(STEP);
+  await run(t, STEP);
   assert.equal(shift(row), 'translateX(88px)', 'and stepping again');
   // Off the row: everything closes.
   hover(pic);
@@ -738,4 +749,232 @@ test('a bubble goes when the list drops its row, or the page scrolls', async () 
   assert.ok(openBubble(t));
   t.pg.window.fire('scroll');
   assert.ok(openBubble(t) === null, 'scrolled');
+});
+
+// ===== The strip never blanks out =====
+
+test('the slideshow opens showing what the strip shows: its loaded pictures are the first frames at once', async () => {
+  const t = await loaded([['Big', 'folder']]);
+  const row = t.rows[0];
+  const shown = stripImgs(row).filter((img) => img.classList.contains('ready'));
+  assert.ok(shown.length >= 8, 'the strip is in: ' + shown.length);
+  hover(row.querySelector('.name'));
+  t.pg.tick(DWELL);
+  const fr = frames(row);
+  shown.forEach((img, i) => {
+    assert.ok(fr[i].classList.contains('ready'), 'frame ' + i + ' showing at once');
+    assert.equal(fr[i].src, img._thumbURL);
+    assert.ok(!fr[i]._thumb, 'not waiting in the thumbnail queue');
+  });
+});
+
+test('the slideshow waits for a frame not in yet rather than step an empty slot into view', async () => {
+  const t = await strips([['Big', 'folder']]); // nothing loaded
+  const row = t.rows[0];
+  hover(row.querySelector('.name'));
+  t.pg.tick(DWELL);
+  t.pg.tick(STEP * 3);
+  assert.equal(shift(row), '', 'still, its frames not in');
+  await run(t, STEP);
+  assert.equal(shift(row), 'translateX(44px)', 'and on once they are');
+});
+
+test('a new density keeps the strip\'s loaded pictures: the strip changes size, it doesn\'t go blank', async () => {
+  const t = await loaded([['Big', 'folder']], { room: 300 });
+  const before = stripImgs(t.rows[0]).filter((img) => img.classList.contains('ready'));
+  assert.ok(before.length >= 6);
+  const asked = t.pg.requests.length;
+  t.pg.document.documentElement.dataset.density = 'compact';
+  t.previews.restrip(t.fileList.rows());
+  const after = stripImgs(t.rows[0]);
+  before.forEach((img, i) => {
+    assert.ok(after[i] === img, 'picture ' + i + ' kept as it was');
+    assert.ok(img.classList.contains('ready') && img.src, 'showing');
+  });
+  await t.settle();
+  const again = t.pg.requests.slice(asked).map((r) => r.url);
+  before.forEach((img) => assert.ok(again.indexOf(img._thumbURL) < 0, 'not fetched again: ' + img._thumbURL));
+  assert.equal(after.length, 10, 'and the ones that fit now as well');
+  assert.ok(after.slice(before.length).every((img) => !img.classList.contains('ready')), 'loading');
+});
+
+// ===== From the picture onto its bubble, and off as a picture in picture =====
+
+// The pointer at (x, y) on el.
+const at = (el, x, y) => el.fire('pointerover', { pointerType: 'mouse', clientX: x, clientY: y });
+const moveOn = (el, x, y, id) => el.fire('pointermove', { pointerType: 'mouse', clientX: x, clientY: y, pointerId: id || 1 });
+const pips = (t) => t.pg.document.querySelectorAll('.strip-pip');
+
+// A bubble open over the second picture of the first row, the pointer on
+// that picture at (520, 320); the picture is at (500, 300), 40 square,
+// the bubble 320 by 213 above it.
+async function bubbled(rows, opts) {
+  const t = await loaded(rows || [['Trip', 'folder'], ['Big', 'folder']], opts);
+  const pic = stripImgs(t.rows[0])[1];
+  pic.rect = { top: 300, left: 500, width: 40, height: 40 };
+  pic.naturalWidth = 192;
+  pic.naturalHeight = 128;
+  at(pic, 520, 320);
+  t.pg.tick(BUBBLE_DWELL);
+  t.pg.frame();
+  const b = openBubble(t);
+  b.rect = { top: 77, left: 360, width: 320, height: 213 };
+  return { t, pic, b };
+}
+
+test('the pointer goes from a picture onto its bubble across what lies between, and it stays open', async () => {
+  const { t, pic, b } = await bubbled();
+  moveOn(pic, 520, 305);
+  // Up out of the picture, over the row's link and another row's picture.
+  const link = t.rows[0].querySelector('.row-main'), other = stripImgs(t.rows[1])[0];
+  at(link, 521, 298);
+  moveOn(link, 521, 298);
+  at(other, 522, 294);
+  t.pg.tick(BUBBLE_GRACE);
+  assert.ok(openBubble(t) === b, 'neither closed nor moved to the picture it crossed');
+  at(b, 523, 285);
+  t.pg.tick(1000);
+  assert.ok(openBubble(t) === b, 'on the bubble, it stays');
+  assert.equal(b.querySelector('.strip-bubble-name').textContent, 'c.jpg');
+  // Off both: it closes, after the grace.
+  at(t.pg.document.body, 900, 700);
+  t.pg.tick(BUBBLE_GRACE);
+  assert.equal(openBubble(t), null);
+});
+
+test('a pointer that stops on its way, or turns away, is where it is: the bubble goes', async () => {
+  const { t, pic } = await bubbled();
+  moveOn(pic, 520, 305);
+  at(t.rows[0].querySelector('.row-main'), 521, 298);
+  t.pg.tick(t.pg.window.gowsHoverPanel.AIM + BUBBLE_GRACE);
+  assert.equal(openBubble(t), null, 'stopped short of it');
+  const u = await bubbled();
+  moveOn(u.pic, 520, 305);
+  at(u.t.rows[0].querySelector('.row-main'), 560, 330);
+  u.t.pg.tick(BUBBLE_GRACE);
+  assert.equal(openBubble(u.t), null, 'away from it, at once');
+});
+
+test('the bubble lights up and wobbles with the pointer on it, but for reduced motion', async () => {
+  const { b } = await bubbled();
+  b.fire('pointerenter');
+  assert.ok(b.classList.contains('grab'));
+  b.fire('pointerleave');
+  assert.ok(!b.classList.contains('grab'));
+  const css = fs.readFileSync(path.join(__dirname, '../custom-index.css'), 'utf8');
+  assert.match(css, /\.hover-panel\.strip-bubble\.hp-open\.grab \{[^}]*animation: bubble-jiggle/);
+  assert.match(css, /\.hover-panel\.strip-bubble\.hp-open \{[^}]*pointer-events: auto;[^}]*cursor: grab;/);
+  assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.hover-panel\.strip-bubble\.hp-open\.grab \{[^}]*animation: none;/);
+});
+
+// Presses the bubble at (520, 200) and pulls it by (dx, dy).
+function pull(b, dx, dy, id) {
+  b.fire('pointerdown', { pointerType: 'mouse', clientX: 520, clientY: 200, pointerId: id || 1 });
+  moveOn(b, 520 + dx, 200 + dy, id);
+}
+
+test('pulling the bubble detaches it into a picture in picture that the pointer drags on', async () => {
+  const { t, pic, b } = await bubbled();
+  pull(b, 2, 1);
+  assert.equal(pips(t).length, 0, 'a press that hardly moves is no drag');
+  moveOn(b, 560, 230);
+  assert.ok(pips(t).length === 1 && pips(t)[0] === b, 'the bubble itself, so what plays plays on');
+  assert.ok(!b.classList.contains('hover-panel'), 'no longer a hover panel');
+  assert.equal(b.getAttribute('aria-hidden'), null);
+  assert.equal(b.getAttribute('role'), 'group');
+  assert.equal(b.getAttribute('aria-label'), 'Picture in picture: c.jpg');
+  assert.ok(!pic.classList.contains('hp-anchor'), 'the hover panel let go');
+  assert.equal(b.style.left, '400px');
+  assert.equal(b.style.top, '107px');
+  moveOn(b, 600, 250);
+  assert.equal(b.style.left, '440px', 'and drags on');
+  b.fire('pointerup', { pointerId: 1 });
+  moveOn(b, 700, 300);
+  assert.equal(b.style.left, '440px', 'until let go');
+  assert.equal(b.querySelectorAll('.pip-play').length, 0, 'a photo: no play button');
+  assert.equal(b.querySelector('.pip-close').getAttribute('aria-label'), 'Close');
+  // Nothing of the list's closes it now.
+  at(t.pg.document.body, 900, 700);
+  t.pg.tick(1000);
+  t.pg.window.fire('scroll');
+  assert.ok(b.isConnected, 'still there');
+});
+
+test('a picture in picture stays in the window, and resizes at its ratio up to a quarter of it', async () => {
+  const { t, b } = await bubbled();
+  pull(b, 2000, 2000);
+  assert.equal(b.style.left, (1280 - 8 - 320) + 'px', 'kept in');
+  assert.equal(b.style.top, (800 - 8 - 213) + 'px');
+  b.fire('pointerup', { pointerId: 1 });
+  const grip = b.querySelector('.pip-resize');
+  assert.ok(grip);
+  grip.fire('pointerdown', { clientX: 950, clientY: 585, pointerId: 2 });
+  moveOn(grip, 2950, 2585, 2);
+  const w = parseFloat(b.style.width), h = parseFloat(b.style.height);
+  assert.ok(w <= 640 && h <= 400, 'at most half the window\'s width and height: ' + w + 'x' + h);
+  assert.ok(Math.abs(w / h - 1.5) < 0.02, 'at its ratio');
+  assert.equal(Math.round(h), 400, 'as large as it gets, the height the limit');
+  assert.ok(parseFloat(b.style.left) + w <= 1280 - 8 && parseFloat(b.style.top) + h <= 800 - 8, 'still in the window');
+  moveOn(grip, -3000, -3000, 2);
+  assert.equal(b.style.width, '160px', 'no smaller than its least');
+  moveOn(grip, 2950, 2585, 2);
+  b.fire('pointerup', { pointerId: 2 });
+  // A smaller window: back in bounds.
+  t.pg.window.innerWidth = 600;
+  t.pg.window.innerHeight = 500;
+  t.pg.window.fire('resize');
+  assert.ok(parseFloat(b.style.width) <= 300 && parseFloat(b.style.height) <= 250, 'a quarter of the new window');
+  assert.ok(parseFloat(b.style.left) + parseFloat(b.style.width) <= 600 - 8);
+});
+
+test('a video plays on in its picture in picture, with play/pause and close; Escape closes it', async () => {
+  const { t, b } = await bubbled([['Mixed', 'folder'], ['Big', 'folder']]);
+  const v = b.querySelector('video');
+  assert.ok(v && v.paused === false);
+  pull(b, 30, 30);
+  assert.ok(b.querySelector('video') === v, 'the same video, from where it was');
+  assert.equal(v.paused, false);
+  const play = b.querySelector('.pip-play');
+  assert.equal(play.getAttribute('aria-label'), 'Pause');
+  play.click();
+  assert.equal(v.paused, true, 'stopped');
+  assert.equal(play.getAttribute('aria-label'), 'Play');
+  assert.ok(b.classList.contains('paused'));
+  play.click();
+  assert.equal(v.paused, false, 'and started');
+  const esc = b.querySelector('.pip-close').fire('keydown', { key: 'Escape' });
+  assert.ok(esc.defaultPrevented);
+  assert.ok(!b.isConnected, 'Escape closed it');
+  assert.equal(v.paused, true);
+  assert.equal(v.getAttribute('src'), null, 'and let go of the video');
+  assert.equal(pips(t).length, 0);
+});
+
+test('a new bubble leaves the others be, the one touched comes to the front, and close closes only its own', async () => {
+  const { t, b } = await bubbled();
+  pull(b, 0, 300);
+  b.fire('pointerup', { pointerId: 1 });
+  const where = [b.style.left, b.style.top, b.style.width];
+  // Another picture: a bubble as usual, the first left as it is.
+  const pic2 = stripImgs(t.rows[0])[0];
+  pic2.rect = { top: 300, left: 700, width: 40, height: 40 };
+  at(pic2, 720, 320);
+  t.pg.tick(BUBBLE_DWELL);
+  t.pg.frame();
+  const b2 = openBubble(t);
+  assert.ok(b2 && b2 !== b, 'a bubble for it');
+  assert.deepEqual([b.style.left, b.style.top, b.style.width], where, 'the first unmoved');
+  b2.fire('pointerdown', { clientX: 700, clientY: 100, pointerId: 3 });
+  moveOn(b2, 750, 150, 3);
+  b2.fire('pointerup', { pointerId: 3 });
+  assert.equal(pips(t).length, 2, 'two at once');
+  assert.ok(+b2.style.zIndex > +b.style.zIndex, 'the newer in front');
+  b.fire('pointerdown', { clientX: 450, clientY: 450, pointerId: 4 });
+  b.fire('pointerup', { pointerId: 4 });
+  assert.ok(+b.style.zIndex > +b2.style.zIndex, 'the one touched comes to the front');
+  // The list dropping the rows leaves them be.
+  t.applyFilter('zzz');
+  assert.equal(pips(t).length, 2);
+  b.querySelector('.pip-close').click();
+  assert.ok(pips(t).length === 1 && pips(t)[0] === b2, 'close closes its own');
 });

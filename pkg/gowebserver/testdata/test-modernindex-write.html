@@ -512,6 +512,122 @@
       }
     }
 
+     
+    .close-x :is(.i-x1, .i-x2) {
+      transform-origin: 12px 12px;
+      vector-effect: non-scaling-stroke;
+    }
+
+    .close-x:is(:hover, :focus-visible) .i-x1 {
+      animation: x-tv-off-1 1.5s linear;
+    }
+
+    .close-x:is(:hover, :focus-visible) .i-x2 {
+      animation: x-tv-off-2 1.5s linear;
+    }
+
+     
+    @media (hover: hover), (any-hover: hover) {
+      .close-x:hover > svg {
+        animation: x-shut 1.5s linear;
+      }
+    }
+
+    .close-x:active {
+      transform: scale(0.9);
+    }
+
+     
+    @keyframes x-tv-off-1 {
+      0% {
+        transform: none;
+        animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
+      }
+
+       
+      16% {
+        transform: scaleX(0.9) rotate(-45deg);
+        animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
+      }
+
+       
+      36% {
+        transform: scaleX(0.02) rotate(-45deg);
+        opacity: 1;
+        animation-timing-function: cubic-bezier(0.4, 0, 0.7, 1);
+      }
+
+      58% {
+        transform: scaleX(0.02) rotate(-45deg);
+        opacity: 0;
+      }
+
+      66% {
+        transform: scale(0.7);
+        opacity: 0;
+        animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+      }
+
+      100% {
+        transform: none;
+        opacity: 1;
+      }
+    }
+
+    @keyframes x-tv-off-2 {
+      0% {
+        transform: none;
+        animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
+      }
+
+       
+      16% {
+        transform: scaleX(0.9) rotate(45deg);
+        animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
+      }
+
+       
+      36% {
+        transform: scaleX(0.02) rotate(45deg);
+        opacity: 1;
+        animation-timing-function: cubic-bezier(0.4, 0, 0.7, 1);
+      }
+
+      58% {
+        transform: scaleX(0.02) rotate(45deg);
+        opacity: 0;
+      }
+
+      66% {
+        transform: scale(0.7);
+        opacity: 0;
+        animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+      }
+
+      100% {
+        transform: none;
+        opacity: 1;
+      }
+    }
+
+     
+    @keyframes x-shut {
+      0% {
+        scale: 1;
+        animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
+      }
+
+      16% {
+        scale: 1.04 0.86;
+        animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
+      }
+
+      36%,
+      100% {
+        scale: 1;
+      }
+    }
+
     @keyframes btn-ring {
       from {
         box-shadow: var(--btn-inset, 0 0 transparent), 0 0 0 0 color-mix(in srgb, var(--accent) 30%, transparent);
@@ -1228,19 +1344,45 @@
      
     .hover-panel.strip-bubble {
       position: fixed;
-      z-index: 30;
+      z-index: 45;
       overflow: hidden;
       border-radius: 14px;
       background: var(--raised);
       box-shadow: var(--shadow-pop);
       pointer-events: none;
       transform: scale(var(--bubble-from, 0.2));
-      transition: opacity 0.18s, transform 0.22s var(--ease), visibility 0s 0.22s;
+      transition: opacity 0.18s, transform 0.22s var(--ease), visibility 0s 0.22s, box-shadow 0.18s, translate 0.18s var(--ease-out);
     }
 
     .hover-panel.strip-bubble.hp-open {
+      pointer-events: auto;
+      cursor: grab;
+      touch-action: none;
       transform: none;
-      transition: opacity 0.12s, transform 0.42s cubic-bezier(0.34, 1.56, 0.64, 1), visibility 0s;
+      transition: opacity 0.12s, transform 0.42s cubic-bezier(0.34, 1.56, 0.64, 1), visibility 0s, box-shadow 0.18s, translate 0.18s var(--ease-out);
+    }
+
+    .hover-panel.strip-bubble.hp-open.grab {
+      translate: 0 -3px;
+      box-shadow: 0 0 0 2px var(--accent), var(--shadow-pop);
+      animation: bubble-jiggle 0.6s var(--ease-out);
+    }
+
+     
+    @keyframes bubble-jiggle {
+      0% { rotate: 0deg; }
+      18% { rotate: -2.5deg; }
+      36% { rotate: 2deg; }
+      54% { rotate: -1.2deg; }
+      72% { rotate: 0.6deg; }
+      100% { rotate: 0deg; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .hover-panel.strip-bubble.hp-open.grab {
+        translate: none;
+        animation: none;
+      }
     }
 
     .strip-bubble img,
@@ -1275,6 +1417,110 @@
       white-space: nowrap;
       text-overflow: ellipsis;
       background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+    }
+
+     
+    .strip-pip {
+      position: fixed;
+      z-index: 31;
+      overflow: hidden;
+      border-radius: 14px;
+      background: var(--raised);
+      box-shadow: var(--shadow-pop);
+      cursor: grab;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    .strip-pip.dragging {
+      cursor: grabbing;
+    }
+
+    .strip-pip:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .pip-bar {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      z-index: 1;
+      display: flex;
+      gap: 4px;
+    }
+
+    .pip-btn {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.55);
+      color: #fff;
+      cursor: pointer;
+    }
+
+    .pip-btn:hover {
+      background: rgba(0, 0, 0, 0.75);
+    }
+
+    .pip-btn:focus-visible {
+      outline: 2px solid #fff;
+      outline-offset: 1px;
+    }
+
+    .pip-btn svg {
+      width: 16px;
+      height: 16px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .pip-play polygon {
+      fill: currentColor;
+    }
+
+    .pip-play .i-play,
+    .strip-pip.paused .pip-play .i-pause {
+      display: none;
+    }
+
+    .strip-pip.paused .pip-play .i-play {
+      display: inline;
+    }
+
+     
+    .pip-resize {
+      position: absolute;
+      right: 2px;
+      bottom: 2px;
+      z-index: 1;
+      width: 20px;
+      height: 20px;
+      cursor: nwse-resize;
+      background: linear-gradient(135deg, transparent 50%, rgba(255, 255, 255, 0.8) 50% 57%, transparent 57% 68%, rgba(255, 255, 255, 0.8) 68% 75%, transparent 75%);
+    }
+
+    @media (hover: hover) {
+      .pip-bar,
+      .pip-resize {
+        opacity: 0;
+        transition: opacity 0.15s;
+      }
+
+      .strip-pip:hover .pip-bar,
+      .strip-pip:hover .pip-resize,
+      .strip-pip:focus-within .pip-bar,
+      .strip-pip.dragging .pip-resize {
+        opacity: 1;
+      }
     }
 
      
@@ -3422,99 +3668,9 @@
      
 
      
-    .ss-btn :is(.i-x1, .i-x2) {
-      transform-origin: 12px 12px;
-      vector-effect: non-scaling-stroke;
-    }
-
-    .ss-btn:is(:hover, :focus-visible) .i-x1 {
-      animation: ss-tv-off-1 1.5s linear;
-    }
-
-    .ss-btn:is(:hover, :focus-visible) .i-x2 {
-      animation: ss-tv-off-2 1.5s linear;
-    }
-
-     
-    @keyframes ss-tv-off-1 {
-      0% {
-        transform: none;
-        animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
-      }
-
-       
-      16% {
-        transform: scaleX(0.9) rotate(-45deg);
-        animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
-      }
-
-       
-      36% {
-        transform: scaleX(0.02) rotate(-45deg);
-        opacity: 1;
-        animation-timing-function: cubic-bezier(0.4, 0, 0.7, 1);
-      }
-
-      58% {
-        transform: scaleX(0.02) rotate(-45deg);
-        opacity: 0;
-      }
-
-      66% {
-        transform: scale(0.7);
-        opacity: 0;
-        animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
-      }
-
-      100% {
-        transform: none;
-        opacity: 1;
-      }
-    }
-
-    @keyframes ss-tv-off-2 {
-      0% {
-        transform: none;
-        animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
-      }
-
-       
-      16% {
-        transform: scaleX(0.9) rotate(45deg);
-        animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
-      }
-
-       
-      36% {
-        transform: scaleX(0.02) rotate(45deg);
-        opacity: 1;
-        animation-timing-function: cubic-bezier(0.4, 0, 0.7, 1);
-      }
-
-      58% {
-        transform: scaleX(0.02) rotate(45deg);
-        opacity: 0;
-      }
-
-      66% {
-        transform: scale(0.7);
-        opacity: 0;
-        animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
-      }
-
-      100% {
-        transform: none;
-        opacity: 1;
-      }
-    }
 
      
     @media (hover: hover), (any-hover: hover) {
-
-       
-      #ss-close:hover > svg {
-        animation: btn-shut 1.5s linear;
-      }
 
        
       .pill:hover svg {
@@ -3552,24 +3708,6 @@
     .search input:focus {
       --btn-inset: 0 0 0 3px var(--accent-soft);
     }
-
-    @keyframes btn-shut {
-      0% {
-        scale: 1;
-        animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
-      }
-
-      16% {
-        scale: 1.04 0.86;
-        animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
-      }
-
-      36%,
-      100% {
-        scale: 1;
-      }
-    }
-
 
     @keyframes ic-bob-up {
       50% {
@@ -5189,10 +5327,6 @@
       color: var(--ssi-ink);
     }
 
-    .ssi-x:active {
-      transform: scale(0.9);
-    }
-
     .ssi-x svg {
       width: 18px;
       height: 18px;
@@ -5729,7 +5863,7 @@
     .mv-close {
       position: relative;
       isolation: isolate;
-      transition: color 0.16s;
+      transition: color 0.16s, transform 0.2s var(--ease);
     }
 
     .ssi-x::before,
@@ -5750,26 +5884,11 @@
       background: transparent;
     }
 
-    .ssi-x:active {
-      transform: none;
-    }
-
-    .ssi-x svg,
-    .mv-close svg {
-      transition: scale 0.2s var(--ease), rotate 0.32s var(--ease);
-    }
-
     @media (hover: hover), (any-hover: hover) {
       .ssi-x:hover::before,
       .mv-close:hover::before {
         opacity: 1;
         transform: none;
-      }
-
-      .ssi-x:hover svg,
-      .mv-close:hover svg {
-        scale: 1.1;
-        rotate: 90deg;
       }
 
       .ssi-all:hover .ssi-chev {
@@ -5788,12 +5907,6 @@
       .ssi-zbtn:hover:not(:disabled) {
         color: #fff;
       }
-    }
-
-    .ssi-x:active svg,
-    .mv-close:active svg {
-      scale: 0.9;
-      transition-duration: 0.08s;
     }
 
     .ssi-x:active::before,
@@ -5835,8 +5948,6 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .ssi-x svg,
-      .mv-close svg,
       .ssi-chev,
       .ssi-osm svg {
         scale: none !important;
@@ -7558,13 +7669,13 @@
         <button class="ss-btn opt" id="ss-full" type="button" aria-label="Full screen" data-key="F"><svg viewBox="0 0 24 24"><path class="i-tl" d="M4 9V4h5" /><path class="i-tr" d="M20 9V4h-5" /><path class="i-bl" d="M4 15v5h5" /><path class="i-br" d="M20 15v5h-5" /></svg></button>
         <a class="ss-btn opt" id="ss-open" href="#" target="_blank" rel="noopener" aria-label="Open original"><svg viewBox="0 0 24 24"><path class="i-launch" d="M14 4h6v6M20 4l-9 9" /><path d="M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5" /></svg></a>
         <a class="ss-btn" id="ss-dl" href="#" download aria-label="Download"><svg viewBox="0 0 24 24"><defs><clipPath id="ss-dl-clip"><rect x="0" y="0" width="24" height="23.7" /></clipPath></defs><g clip-path="url(#ss-dl-clip)"><path class="i-drop" d="M12 4v11M7 10l5 5 5-5" /></g><path class="i-gl" d="M5 20h7" /><path class="i-gr" d="M12 20h7" /></svg></a>
-        <button class="ss-btn" id="ss-close" type="button" aria-label="Close" data-key="Esc"><svg viewBox="0 0 24 24"><path class="i-x1" d="M6 6l12 12" /><path class="i-x2" d="M18 6L6 18" /></svg></button>
+        <button class="ss-btn close-x" id="ss-close" type="button" aria-label="Close" data-key="Esc"><svg viewBox="0 0 24 24"><path class="i-x1" d="M6 6l12 12" /><path class="i-x2" d="M18 6L6 18" /></svg></button>
       </div>
       
       <aside class="ssi" id="ss-panel" aria-labelledby="ss-panel-title" aria-hidden="true">
         <div class="ssi-head">
           <h2 class="ssi-title" id="ss-panel-title">Details</h2>
-          <button class="ssi-x" id="ss-panel-close" type="button" aria-label="Close details"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+          <button class="ssi-x close-x" id="ss-panel-close" type="button" aria-label="Close details"><svg viewBox="0 0 24 24"><path class="i-x1" d="M6 6l12 12" /><path class="i-x2" d="M18 6L6 18" /></svg></button>
         </div>
         <div class="ssi-body" id="ss-panel-body"></div>
       </aside>
@@ -7642,11 +7753,23 @@
       
       
       
+      
+      
+      
+      
+      
+      
+      
+      
+      
       var hoverPanel = (function () {
         
         
         
         var DWELL = 600, GRACE = 300;
+        
+        
+        var AIM = 300, SLACK = 12;
         
         var finePointer = matchMedia('(hover: hover) and (pointer: fine), (any-hover: hover) and (any-pointer: fine)');
         var reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -7660,6 +7783,13 @@
         var active = null;
         
         var closeDeep = false;
+        
+        
+        
+        
+        
+        
+        var aimFrom = null, lastPt = null, aimAt = null, aimTimer = 0, following = false;
         var seen = window.IntersectionObserver ? new IntersectionObserver(function (entries) {
           entries.forEach(function (e) {
             if (!e.isIntersecting && active && (e.target === active.anchor || (active.under && e.target === active.under.anchor))) closeAll();
@@ -7759,6 +7889,9 @@
           active = { owner: o, anchor: anchor, how: how, pointed: how === 'pointer', under: under };
           anchor.classList.add('hp-anchor');
           if (seen) seen.observe(anchor);
+          endAim();
+          aimFrom = how === 'pointer' ? lastPt : null;
+          follow();
           o.open(anchor, how, from === anchor ? null : from);
         }
         
@@ -7770,6 +7903,8 @@
           active = a.under;
           if (seen) seen.unobserve(a.anchor);
           a.anchor.classList.remove('hp-anchor');
+          endAim();
+          follow();
           a.owner.close(a.anchor);
         }
         
@@ -7780,7 +7915,95 @@
 
         
         
-        function arrive(el, how, may, from) {
+        
+        
+        
+        
+        function follow() {
+          var want = !!(active && active.owner.aim);
+          if (want === following) return;
+          following = want;
+          if (want) document.addEventListener('pointermove', track, { passive: true });
+          else {
+            document.removeEventListener('pointermove', track);
+            aimFrom = null;
+          }
+        }
+        function track(e) {
+          var pt = { x: e.clientX, y: e.clientY };
+          if (aimTimer) {
+            if (heading(pt)) {
+              aimAt = e.target;
+              holdAim();
+            } else {
+              endAim();
+              arrive(e.target, 'pointer', canHover(e));
+            }
+          } else if (active && active.anchor.contains(e.target)) {
+            aimFrom = pt;
+          }
+          lastPt = pt;
+        }
+        
+        function away(pt, r) {
+          var dx = Math.max(r.left - pt.x, 0, pt.x - r.right), dy = Math.max(r.top - pt.y, 0, pt.y - r.bottom);
+          return Math.sqrt(dx * dx + dy * dy);
+        }
+        
+        function side(p, a, b) {
+          return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+        }
+        
+        function heading(pt) {
+          var p = active && active.owner.aim && aimFrom && panelOf(active.owner);
+          if (!p || !p.getBoundingClientRect) return false;
+          var r = p.getBoundingClientRect(), f = aimFrom;
+          var d = away(pt, r);
+          if (d > away(lastPt || f, r) + 1) return false;
+          if (d <= SLACK || (Math.abs(pt.x - f.x) <= SLACK && Math.abs(pt.y - f.y) <= SLACK)) return true;
+          
+          var a, b;
+          if (f.y >= r.bottom) { a = { x: r.left - SLACK, y: r.bottom + SLACK }; b = { x: r.right + SLACK, y: r.bottom + SLACK }; }
+          else if (f.y <= r.top) { a = { x: r.left - SLACK, y: r.top - SLACK }; b = { x: r.right + SLACK, y: r.top - SLACK }; }
+          else if (f.x <= r.left) { a = { x: r.left - SLACK, y: r.top - SLACK }; b = { x: r.left - SLACK, y: r.bottom + SLACK }; }
+          else if (f.x >= r.right) { a = { x: r.right + SLACK, y: r.top - SLACK }; b = { x: r.right + SLACK, y: r.bottom + SLACK }; }
+          else return true;
+          var mx = (a.x + b.x) / 2 - f.x, my = (a.y + b.y) / 2 - f.y, len = Math.sqrt(mx * mx + my * my) || 1;
+          var o = { x: f.x - mx / len * SLACK, y: f.y - my / len * SLACK };
+          var s1 = side(pt, o, a), s2 = side(pt, a, b), s3 = side(pt, b, o);
+          return (s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0);
+        }
+        
+        function holdAim() {
+          clearTimeout(aimTimer);
+          aimTimer = setTimeout(function () {
+            aimTimer = 0;
+            var at = aimAt;
+            aimAt = null;
+            arrive(at, 'pointer', canHover());
+          }, AIM);
+        }
+        function endAim() {
+          clearTimeout(aimTimer);
+          aimTimer = 0;
+          aimAt = null;
+        }
+
+        
+        
+        
+        function arrive(el, how, may, from, pt) {
+          if (pt) {
+            if (following && active.anchor.contains(el)) aimFrom = pt;
+            else if (following && !within(el) && heading(pt)) {
+              aimAt = el;
+              lastPt = pt;
+              holdAim();
+              return;
+            }
+            lastPt = pt;
+          }
+          if (how === 'pointer') endAim();
           var hit = may ? anchorOf(el) : null;
           if (hit && (how === 'focus' && !hit.owner.focus || !allowed(hit.owner, hit.anchor))) hit = null;
           var nested = nestsIn(hit);
@@ -7817,7 +8040,7 @@
         }
 
         document.addEventListener('pointerover', function (e) {
-          arrive(e.target, 'pointer', canHover(e));
+          arrive(e.target, 'pointer', canHover(e), null, e.clientX === undefined ? null : { x: e.clientX, y: e.clientY });
         });
         
         document.addEventListener('pointerout', function (e) {
@@ -7848,6 +8071,7 @@
         return {
           DWELL: DWELL,
           GRACE: GRACE,
+          AIM: AIM,
           finePointer: finePointer,
           reducedMotion: reducedMotion,
           canHover: canHover,
@@ -8849,7 +9073,10 @@
             .then(function () { asking--; next(); });
         }
 
-        function show(row, f) {
+        
+        
+        
+        function show(row, f, keep) {
           if (row.querySelector('.row-strip')) return;
           var url = f.url + '/';
           
@@ -8880,20 +9107,41 @@
           if (f.tint) paint(row, f.tint);
           var settled = 0;
           items.forEach(function (it, i) {
-            var item = strip.all[i];
-            var img = doc.createElement('img');
+            var item = strip.all[i], url = tileThumbURL(item, THUMB);
+            var img = keep && keep.get(url);
+            function done(ok) {
+              if (ok) img.classList.add('ready'); else img.remove();
+              if (++settled < items.length) return;
+              strip._settled = true;
+              if (f.tint === undefined && !f.tinting) tint(strip, f);
+            }
+            if (img) {
+              keep.delete(url);
+              img._item = item;
+              strip.appendChild(img);
+              done(true);
+              return;
+            }
+            img = doc.createElement('img');
             img.alt = '';
             img.decoding = 'async';
             img.draggable = false;
             img._item = item;
             strip.appendChild(img);
-            thumbLoader.load(img, tileThumbURL(item, THUMB), function (ok) {
-              if (ok) img.classList.add('ready'); else img.remove();
-              if (++settled < items.length) return;
-              strip._settled = true;
-              if (f.tint === undefined && !f.tinting) tint(strip, f);
-            }, false, true);
+            thumbLoader.load(img, url, done, false, true);
           });
+        }
+
+        
+        
+        function loaded(row) {
+          var keep = new Map();
+          row.querySelectorAll('.row-strip > img.ready').forEach(function (img) {
+            if (!img._thumbURL || !img.src || keep.has(img._thumbURL)) return;
+            img.remove();
+            keep.set(img._thumbURL, img);
+          });
+          return keep;
         }
 
         
@@ -8986,8 +9234,12 @@
               var f = row._file;
               if (!f || f.kind !== 2 || !row.querySelector('.row-strip')) return;
               if (bubbles) bubbles.drop(row);
+              
+              
+              
+              var keep = loaded(row);
               unshow(row);
-              if (f.preview && f.row === row) show(row, f);
+              if (f.preview && f.row === row) show(row, f, keep);
             });
           }
         };
@@ -9023,13 +9275,30 @@
         }
 
         
+        
+        
+        
         function want(track, i) {
           var img = track.children[i];
           if (!img || img._wanted) return;
           img._wanted = true;
-          thumbLoader.load(img, tileThumbURL(img._item, density().thumb), function (ok) {
+          var url = tileThumbURL(img._item, density().thumb);
+          if (track._have.has(url)) {
+            img.src = url;
+            img.classList.add('ready');
+            img._settled = true;
+            return;
+          }
+          thumbLoader.load(img, url, function (ok) {
+            img._settled = true;
             if (ok) img.classList.add('ready');
           }, false, true);
+        }
+        
+        
+        function settled(track, i) {
+          var img = track.children[i];
+          return !img || !!img._settled;
         }
 
         function play(row) {
@@ -9048,6 +9317,11 @@
           panel.setAttribute('aria-hidden', 'true');
           var track = doc.createElement('span');
           track.className = 'strip-track';
+          
+          track._have = new Set();
+          strip.querySelectorAll('.row-strip > img.ready').forEach(function (img) {
+            if (img._thumbURL && img.src) track._have.add(img._thumbURL);
+          });
           var frames = [];
           for (var f = 0; f < all.length + fit + 1; f++) frames.push(all[f % all.length]);
           frames.forEach(function (item) {
@@ -9064,6 +9338,12 @@
           var s = show = { row: row, panel: panel, track: track, k: 0, timer: 0, held: held };
           function step() {
             if (show !== s || s.held) return;
+            
+            if (!settled(track, s.k + fit)) {
+              want(track, s.k + fit);
+              s.timer = setTimeout(step, STEP / 2);
+              return;
+            }
             s.k++;
             track.classList.remove('jump');
             track.style.transform = 'translateX(' + s.k * (THUMB + GAP) + 'px)';
@@ -9140,6 +9420,10 @@
       
       
       
+      
+      
+      
+      
       function stripBubble(slides) {
         var hp = window.gowsHoverPanel;
         if (!hp) return;
@@ -9149,7 +9433,10 @@
         var BOX_W = 320, BOX_H = 240, DWELL = 300, GAP = 10, EDGE = 8;
         var SIZES = [256, 512, 1024], DPR = Math.min(window.devicePixelRatio || 1, 2);
         var PICS = '.row-strip > img, .strip-track > img';
+        
+        var DRAG = 4;
         var bubble = null, onPic = false;
+        var pips = stripPips();
 
         function sync() {
           if (slides) slides.hold(onPic || !!bubble);
@@ -9234,10 +9521,39 @@
           cap.className = 'strip-bubble-name';
           cap.textContent = name(item);
           el.appendChild(cap);
+          b.name = cap.textContent;
+          
+          el.addEventListener('pointerenter', function () { if (bubble === b) el.classList.add('grab'); });
+          el.addEventListener('pointerleave', function () { el.classList.remove('grab'); });
+          
+          var press = null;
+          el.addEventListener('pointerdown', function (e) {
+            if (bubble !== b || e.button) return;
+            press = { id: e.pointerId, x: e.clientX, y: e.clientY };
+            try { el.setPointerCapture(e.pointerId); } catch (err) { }
+            e.preventDefault();
+          });
+          el.addEventListener('pointermove', function (e) {
+            if (!press || bubble !== b || e.pointerId !== press.id) return;
+            if (Math.abs(e.clientX - press.x) < DRAG && Math.abs(e.clientY - press.y) < DRAG) return;
+            detach(b, press, e);
+          });
+          function unpress() { press = null; }
+          el.addEventListener('pointerup', unpress);
+          el.addEventListener('pointercancel', unpress);
           doc.body.appendChild(el);
           sync();
           
           requestAnimationFrame(function () { if (bubble === b) hp.show(el, true); });
+        }
+
+        
+        
+        function detach(b, press, e) {
+          bubble = null;
+          hp.close();
+          sync();
+          pips.add(b, press, e);
         }
 
         function shut() {
@@ -9270,6 +9586,8 @@
         var ctl = hp.attach(doc.body, PICS, {
           nest: true,
           move: true,
+          aim: true,
+          panel: function () { return bubble && bubble.el; },
           dwell: DWELL,
           grace: 150,
           when: function (pic) {
@@ -9284,6 +9602,192 @@
           drop: function (row) {
             if (bubble && row.contains(bubble.pic)) ctl.close();
           },
+        };
+      }
+
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      function stripPips() {
+        
+        
+        
+        var MIN = 160, EDGE = 8, Z = 31, ZMAX = 44;
+        var pips = [];
+
+        
+        
+        function view() {
+          var el = doc.documentElement, body = doc.body;
+          return {
+            w: Math.min(window.innerWidth, el.clientWidth || Infinity, body.clientWidth || Infinity),
+            h: Math.min(window.innerHeight, el.clientHeight || Infinity),
+          };
+        }
+
+        
+        function fit(p) {
+          var v = view(), vw = v.w, vh = v.h;
+          var maxW = Math.max(1, Math.min(vw / 2, (vh / 2) * p.ratio));
+          var minW = Math.min(maxW, p.ratio >= 1 ? MIN : MIN * p.ratio);
+          p.w = Math.max(minW, Math.min(maxW, p.w));
+          p.h = p.w / p.ratio;
+          p.x = Math.max(EDGE, Math.min(p.x, vw - p.w - EDGE));
+          p.y = Math.max(EDGE, Math.min(p.y, vh - p.h - EDGE));
+          var st = p.el.style;
+          st.left = Math.round(p.x) + 'px';
+          st.top = Math.round(p.y) + 'px';
+          st.width = Math.round(p.w) + 'px';
+          st.height = Math.round(p.h) + 'px';
+        }
+
+        
+        function front(p) {
+          var i = pips.indexOf(p);
+          if (i < 0) return;
+          pips.splice(i, 1);
+          pips.push(p);
+          pips.forEach(function (q, k) { q.el.style.zIndex = String(Math.min(ZMAX, Z + k)); });
+        }
+
+        function close(p) {
+          var i = pips.indexOf(p);
+          if (i < 0) return;
+          pips.splice(i, 1);
+          thumbLoader.cancel(p.img);
+          if (p.video) {
+            p.video.pause();
+            p.video.removeAttribute('src');
+            p.video.load();
+          }
+          p.el.remove();
+        }
+
+        
+        function playing(p) {
+          var paused = !!p.video.paused;
+          p.el.classList.toggle('paused', paused);
+          p.play.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+        }
+
+        function button(cls, label, svg) {
+          var btn = doc.createElement('button');
+          btn.type = 'button';
+          btn.className = 'pip-btn ' + cls;
+          btn.setAttribute('aria-label', label);
+          btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + svg + '</svg>';
+          return btn;
+        }
+
+        
+        
+        function start(p, ev, mode) {
+          p.drag = { id: ev.pointerId, mode: mode, x: ev.clientX, y: ev.clientY, px: p.x, py: p.y, pw: p.w, ph: p.h };
+          p.el.classList.add('dragging');
+          try { p.el.setPointerCapture(ev.pointerId); } catch (err) { }
+        }
+
+        
+        
+        function add(b, press, e) {
+          var el = b.el, r = el.getBoundingClientRect();
+          var w = parseFloat(el.style.width) || r.width || MIN, h = parseFloat(el.style.height) || r.height || w;
+          var p = {
+            el: el, img: b.img, video: b.video, drag: null,
+            x: parseFloat(el.style.left) || r.left, y: parseFloat(el.style.top) || r.top, w: w, h: h, ratio: w / h,
+          };
+          el.className = 'strip-bubble strip-pip' + (p.video ? ' video' : '');
+          el.removeAttribute('aria-hidden');
+          el.setAttribute('role', 'group');
+          el.setAttribute('aria-label', 'Picture in picture: ' + b.name);
+          el.tabIndex = 0;
+          var bar = doc.createElement('div');
+          bar.className = 'pip-bar';
+          if (p.video) {
+            p.play = button('pip-play', 'Pause', '<path class="i-pause" d="M8 5v14M16 5v14" /><polygon class="i-play" points="7 4 19 12 7 20 7 4" />');
+            p.play.addEventListener('click', function () {
+              if (p.video.paused) {
+                var pr = p.video.play();
+                if (pr && pr.catch) pr.catch(function () { });
+              } else p.video.pause();
+              playing(p);
+            });
+            p.video.addEventListener('play', function () { playing(p); });
+            p.video.addEventListener('pause', function () { playing(p); });
+            bar.appendChild(p.play);
+          }
+          var x = button('pip-close', 'Close', '<path d="M6 6l12 12M18 6L6 18" />');
+          x.addEventListener('click', function () { close(p); });
+          bar.appendChild(x);
+          el.appendChild(bar);
+          var grip = doc.createElement('span');
+          grip.className = 'pip-resize';
+          grip.setAttribute('aria-hidden', 'true');
+          el.appendChild(grip);
+          if (p.video) playing(p);
+
+          el.addEventListener('pointerdown', function (ev) {
+            front(p);
+            var t = ev.target;
+            if (ev.button || (t.closest && t.closest('.pip-btn'))) return;
+            start(p, ev, t.closest && t.closest('.pip-resize') ? 'size' : 'move');
+            ev.preventDefault();
+          });
+          el.addEventListener('pointermove', function (ev) {
+            var d = p.drag;
+            if (!d || ev.pointerId !== d.id) return;
+            var dx = ev.clientX - d.x, dy = ev.clientY - d.y;
+            if (d.mode === 'move') {
+              p.x = d.px + dx;
+              p.y = d.py + dy;
+            } else {
+              
+              p.w = Math.max(d.pw + dx, (d.ph + dy) * p.ratio);
+            }
+            fit(p);
+          });
+          function end(ev) {
+            if (!p.drag || ev.pointerId !== p.drag.id) return;
+            p.drag = null;
+            el.classList.remove('dragging');
+            try { el.releasePointerCapture(ev.pointerId); } catch (err) { }
+          }
+          el.addEventListener('pointerup', end);
+          el.addEventListener('pointercancel', end);
+          el.addEventListener('keydown', function (ev) {
+            if (ev.key !== 'Escape') return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            close(p);
+          });
+
+          pips.push(p);
+          front(p);
+          if (press) {
+            
+            start(p, { pointerId: press.id, clientX: press.x, clientY: press.y }, 'move');
+            p.x += e.clientX - press.x;
+            p.y += e.clientY - press.y;
+          }
+          fit(p);
+          return p;
+        }
+
+        addEventListener('resize', function () { pips.forEach(fit); }, { passive: true });
+
+        return {
+          add: add,
+          
+          all: function () { return pips.map(function (p) { return p.el; }); },
         };
       }
 
@@ -12971,7 +13475,7 @@
           '<button type="button" role="tab" class="mv-tab" data-tab="structure" aria-selected="true">Structure <span class="mv-count"></span></button>' +
           '<button type="button" role="tab" class="mv-tab" data-tab="raw" aria-selected="false">Raw <span class="mv-count"></span></button></div>' +
           '<input class="mv-find" type="search" placeholder="Filter keys and values" aria-label="Filter the metadata" autocomplete="off" spellcheck="false">' +
-          '<button type="button" class="mv-close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>' +
+          '<button type="button" class="mv-close close-x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-x1" d="M6 6l12 12"/><path class="i-x2" d="M18 6L6 18"/></svg></button></header>' +
           '<div class="mv-body" tabindex="-1"><div class="mv-pane" data-pane="structure" role="tabpanel"></div><div class="mv-pane" data-pane="raw" role="tabpanel" hidden></div>' +
           '<p class="mv-none" hidden>Nothing matches.</p></div>' +
           '</div>';

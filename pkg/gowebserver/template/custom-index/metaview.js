@@ -313,7 +313,7 @@ function MetaView(opts) {
     '<button type="button" role="tab" class="mv-tab" data-tab="structure" aria-selected="true">Structure <span class="mv-count"></span></button>' +
     '<button type="button" role="tab" class="mv-tab" data-tab="raw" aria-selected="false">Raw <span class="mv-count"></span></button></div>' +
     '<input class="mv-find" type="search" placeholder="Filter keys and values" aria-label="Filter the metadata" autocomplete="off" spellcheck="false">' +
-    '<button type="button" class="mv-close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>' +
+    '<button type="button" class="mv-close close-x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-x1" d="M6 6l12 12"/><path class="i-x2" d="M18 6L6 18"/></svg></button></header>' +
     '<div class="mv-body" tabindex="-1"><div class="mv-pane" data-pane="structure" role="tabpanel"></div><div class="mv-pane" data-pane="raw" role="tabpanel" hidden></div>' +
     '<p class="mv-none" hidden>Nothing matches.</p></div>' +
     '</div>';

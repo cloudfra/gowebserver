@@ -25,6 +25,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -472,10 +473,14 @@ func TestListingWritePending(t *testing.T) {
 	dir, _ := writeTestDir(t)
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o755))
 	writeFile(t, filepath.Join(dir, "Trip #1"), "a")
-	writeFile(t, filepath.Join(dir, `a&b "c".txt`), "b")
+	odd := `a&b "c".txt`
+	if runtime.GOOS == "windows" {
+		odd = `a&b 'c'.txt` // Windows names can't hold a double quote
+	}
+	writeFile(t, filepath.Join(dir, odd), "b")
 	ts, ws, _ := queuedTestServer(t, dir, 15*time.Second, nil)
 	postDelete(t, ts, "/", "Trip #1")
-	postDelete(t, ts, "/", `a&b "c".txt`)
+	postDelete(t, ts, "/", odd)
 
 	pw := pageWriteJSON(t, writeListing(t, dir, "/", ws))
 	assert.Equal(t, int64(15000), pw.Undo)
@@ -487,7 +492,7 @@ func TestListingWritePending(t *testing.T) {
 		assert.Positive(t, p.Remaining)
 		assert.LessOrEqual(t, p.Remaining, int64(15000))
 	}
-	assert.ElementsMatch(t, []string{"Trip #1", `a&b "c".txt`}, names)
+	assert.ElementsMatch(t, []string{"Trip #1", odd}, names)
 
 	sub := writeListing(t, dir, "/sub/", ws)
 	assert.Contains(t, sub, `"pending":[]`)
