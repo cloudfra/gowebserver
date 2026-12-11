@@ -189,6 +189,11 @@ test('close closes its own; Escape in one closes it', async () => {
   const second = pips().nth(1);
   const box = await second.boundingBox();
   await b.page.mouse.move(center(box).x, center(box).y);
+  // Its X switches off like an old TV, as every X does (.close-x).
+  await second.locator('.pip-close').hover();
+  await b.page.waitForTimeout(150);
+  const tv = await second.locator('.pip-close').evaluate((btn) => ['.i-x1', '.i-x2'].map((s) => getComputedStyle(btn.querySelector(s)).animationName));
+  assert.deepEqual(tv, ['x-tv-off-1', 'x-tv-off-2']);
   await second.locator('.pip-close').click();
   assert.equal(await pips().count(), 1);
   await pips().first().locator('.pip-close').focus();

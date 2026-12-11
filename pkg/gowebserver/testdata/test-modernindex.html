@@ -9165,7 +9165,7 @@
             p.video.addEventListener('pause', function () { playing(p); });
             bar.appendChild(p.play);
           }
-          var x = button('pip-close', 'Close', '<path d="M6 6l12 12M18 6L6 18" />');
+          var x = button('pip-close close-x', 'Close', '<path class="i-x1" d="M6 6l12 12" /><path class="i-x2" d="M18 6L6 18" />');
           x.addEventListener('click', function () { close(p); });
           bar.appendChild(x);
           el.appendChild(bar);
