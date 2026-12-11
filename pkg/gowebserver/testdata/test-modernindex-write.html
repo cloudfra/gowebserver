@@ -17312,8 +17312,11 @@
       var PRESS_CLICK_MS = 400;
 
       
+      
+      
+      
       function pressSwallowed(el, e) {
-        if (!pressed || pressed !== el) return false;
+        if (!pressed) return false;
         pressed = null;
         e.preventDefault();
         e.stopPropagation();
@@ -17634,7 +17637,7 @@
           if (!el) return;
           
           
-          if ((held && held.el === el && held.type !== 'mouse') || pressed === el) {
+          if ((held && held.el === el && held.type !== 'mouse') || pressed) {
             if (held) pressFire();
             if (!CFG.write.readOnly) e.preventDefault();
             return;

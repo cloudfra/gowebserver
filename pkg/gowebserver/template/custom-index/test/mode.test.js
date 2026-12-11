@@ -712,6 +712,22 @@ test('a finger\'s long press with no click after it doesn\'t eat a later Enter',
   assert.ok(!t.d.selected.has('a b.txt'), 'a later click on the same row is a click');
 });
 
+test('a long press\'s click is its own on whichever item it lands: the rows grew under the finger', () => {
+  const t = setup();
+  const row = t.rowOf('a b.txt');
+  row.fire('pointerdown', at('touch', 100, 140));
+  t.pg.tick(500);
+  assert.ok(t.d.inMode());
+  row.fire('pointerup', at('touch', 100, 140));
+  // The row above has grown down to where the finger was.
+  const other = t.rowOf('d.txt');
+  const e = click(other.querySelector('.name'));
+  assert.ok(e.defaultPrevented, 'nothing opens');
+  assert.deepEqual([...t.d.selected], ['a b.txt'], 'and nothing else is selected');
+  click(other.querySelector('.name'));
+  assert.ok(t.d.selected.has('d.txt'), 'the next click toggles');
+});
+
 test('a mouse pressed on a row and dragged out of the list isn\'t a long press', () => {
   const t = setup();
   const row = t.rowOf('a b.txt');

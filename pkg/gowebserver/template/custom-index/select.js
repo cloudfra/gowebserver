@@ -44,8 +44,11 @@ var pressed = null;
 var PRESS_CLICK_MS = 400;
 
 // Whether click e on el is the one a long press ends in; it's swallowed.
+// It may land on another item than the press's: entering the select mode
+// grows the rows, so another can be under the finger by the time it
+// lifts.
 function pressSwallowed(el, e) {
-  if (!pressed || pressed !== el) return false;
+  if (!pressed) return false;
   pressed = null;
   e.preventDefault();
   e.stopPropagation();
@@ -366,7 +369,7 @@ function closeSwipe(instant) {
     if (!el) return;
     // A finger held on an item: the browser's own long-press menu. The
     // press is the select mode's, not the item's menu.
-    if ((held && held.el === el && held.type !== 'mouse') || pressed === el) {
+    if ((held && held.el === el && held.type !== 'mouse') || pressed) {
       if (held) pressFire();
       if (!CFG.write.readOnly) e.preventDefault();
       return;
