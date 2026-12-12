@@ -428,6 +428,17 @@ test('a tablet in full screen shows no filmstrip over a video', () => {
   assert.equal(t.dlg.classList.contains('no-strip'), false);
 });
 
+test('a video slide marks the dialog on-video, a photo leaves it off', () => {
+  const t = setup(100, { videos: true });
+  t.slideshow.open(t.all, 8, null, false);
+  assert.equal(t.dlg.classList.contains('on-video'), false, 'm8 is a photo');
+  t.key('ArrowRight');
+  assert.equal(t.$('ss-name').textContent, 'm9.mp4');
+  assert.equal(t.dlg.classList.contains('on-video'), true, 'm9 is a video');
+  t.key('PageUp'); // over a video the arrows seek, PageUp takes the slide
+  assert.equal(t.dlg.classList.contains('on-video'), false, 'back to the photo');
+});
+
 test('a photo in full screen still goes edge to edge, the strip over it', () => {
   const t = setup(30, { stage: [1280, 800], fullscreen: true, mouse: true });
   t.slideshow.open(t.all, 5, null, false);

@@ -55,7 +55,7 @@ test.before(async () => {
   const video = await recordVideo(b.page);
   const files = {};
   for (let i = 0; i < 4; i++) files['clip-' + i + '.webm'] = video;
-  srv = await serve({ files });
+  srv = await serve({ photos: 1, files });
   await b.page.goto(srv.url);
 });
 
@@ -176,6 +176,32 @@ test('the accent follows the video\'s picture as it plays', async () => {
   const early = await hue(late);
   await seek(0.8);
   await hue(early);
+  await p.keyboard.press('Escape');
+});
+
+test('a video keeps the room dark, windowed or in full screen; a photo glows', async () => {
+  const p = b.page;
+  const glow = () => p.evaluate(() => getComputedStyle(document.getElementById('ss-ambient')).opacity);
+  await p.locator('.tile[aria-label="clip-1.webm"]').click();
+  await p.waitForSelector('dialog#ss[open]');
+  await p.waitForTimeout(800);
+  assert.equal(await glow(), '0', 'in the window the picture is the light, not a glow behind it');
+  await p.click('#ss-full');
+  await p.waitForFunction(() => document.fullscreenElement === document.getElementById('ss-frame'));
+  await p.waitForTimeout(800);
+  assert.equal(await glow(), '0', 'full screen keeps it dark too');
+  await p.keyboard.press('Escape');
+  await p.waitForFunction(() => !document.fullscreenElement);
+  // Some browsers pass the key on to the slideshow too, which closes.
+  await p.waitForTimeout(600);
+  if (await p.evaluate(() => document.getElementById('ss').classList.contains('open'))) {
+    await p.keyboard.press('Escape');
+  }
+  await p.waitForFunction(() => !document.getElementById('ss').classList.contains('open'));
+  await p.locator('.tile[aria-label="photo-00000.png"]').click();
+  await p.waitForSelector('dialog#ss[open]');
+  await p.waitForTimeout(1000);
+  assert.equal(await glow(), '0.7', 'the photo next door keeps its glow');
   await p.keyboard.press('Escape');
 });
 
