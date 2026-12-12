@@ -40,6 +40,11 @@
     <span class="tb-title" id="tb-title" aria-hidden="true">{{.FileName}}</span>
     <span class="spacer"></span>
     {{if .AvailableThemes}}
+    {{if .IsMarkdown}}
+    <button class="icon-btn" id="md-src" type="button" aria-pressed="false" aria-label="Show Markdown source" title="Show Markdown source">
+      <svg viewBox="0 0 24 24"><g class="i-src"><path d="M9 8l-4 4 4 4" /><path d="M15 8l4 4-4 4" /></g></svg>
+    </button>
+    {{end}}
     <label class="select" title="Code colors">
       <select id="code-theme" aria-label="Code colors">
         {{range .AvailableThemes}}
@@ -72,6 +77,9 @@
       <p><strong>Too large to preview</strong>This file is too large for rich view (limit: 10 MB).</p>
       <a href="{{.RawURL}}" download><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>Download raw file</a>
     </div>
+    {{else if .IsMarkdown}}
+    <div class="prose" id="prose">{{.MarkdownHTML}}</div>
+    <div class="code" id="code" hidden>{{.HighlightedHTML}}</div>
     {{else}}
     <div class="code" id="code">{{.HighlightedHTML}}</div>
     {{end}}

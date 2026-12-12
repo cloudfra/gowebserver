@@ -31,3 +31,13 @@ if (copy && code && navigator.clipboard && window.isSecureContext) {
     }, function () { });
   });
 }
+
+var mdSrc = $('md-src'), prose = $('prose');
+if (mdSrc && prose) {
+  var showSource = function (on) {
+    prose.hidden = on;
+    code.hidden = !on;
+    mdSrc.setAttribute('aria-pressed', String(on));
+  };
+  mdSrc.addEventListener('click', function () { showSource(!prose.hidden); });
+}

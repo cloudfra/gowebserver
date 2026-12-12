@@ -79,6 +79,8 @@ type RichViewReport struct {
 	AvailableThemes    []string
 	ChromaCSS          template.CSS
 	HighlightedHTML    template.HTML
+	MarkdownHTML       template.HTML
+	IsMarkdown         bool
 	ApplicationVersion string
 	Oversized          bool
 }
@@ -103,6 +105,7 @@ const (
 // richview_requests_total.
 const (
 	richViewHighlighted = "highlighted"
+	richViewMarkdown    = "markdown"  // rendered as prose
 	richViewOversized   = "oversized" // too large to show
 	richViewBinary      = "binary"    // not text; served as the file
 	richViewDirectory   = "directory" // redirected to its listing
@@ -130,7 +133,7 @@ func newRichViewMetrics(mc *monitoringContext) (*richViewMetrics, error) {
 	}
 	rm := &richViewMetrics{stageMetrics: stages}
 	if rm.requests, err = m.Int64Counter("richview_requests_total",
-		metric.WithDescription("Text viewer requests, by result (highlighted, oversized, binary, directory, failed).")); err != nil {
+		metric.WithDescription("Text viewer requests, by result (highlighted, markdown, oversized, binary, directory, failed).")); err != nil {
 		return nil, err
 	}
 	if rm.sourceSize, err = m.Int64Histogram("richview_source_bytes",
@@ -301,6 +304,17 @@ func (h *richViewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if cfg := lexer.Config(); cfg != nil {
 		language = cfg.Name
 	}
+
+	// A Markdown file gets the prose view beside the source it just colored.
+	asMarkdown := isMarkdown(fileName)
+	var mdBuf bytes.Buffer
+	if asMarkdown {
+		if err := markdown.Convert(content, &mdBuf); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+
 	highlightSpan.SetAttributes(attribute.String("language", language), attribute.Int("html_bytes", htmlBuf.Len()))
 	highlighted()
 
@@ -315,10 +329,16 @@ func (h *richViewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		AvailableThemes:    richViewThemes,
 		ChromaCSS:          template.CSS(chromaCSS),
 		HighlightedHTML:    template.HTML(htmlBuf.String()),
+		MarkdownHTML:       template.HTML(mdBuf.String()),
+		IsMarkdown:         asMarkdown,
 		ApplicationVersion: internal.Version(),
 	}
 
-	result = richViewHighlighted
+	if asMarkdown {
+		result = richViewMarkdown
+	} else {
+		result = richViewHighlighted
+	}
 	_, _, rendered := h.metrics.stage(ctx, richViewStageRender)
 	defer rendered()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
