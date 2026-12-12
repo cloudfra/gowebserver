@@ -44,7 +44,9 @@ function fullScreen(pg, $) {
 }
 
 // The slideshow over a folder of n photos (every tenth item a video
-// when videos is set), on the template's own dialog markup.
+// when videos is set), on the template's own dialog markup. With write
+// (the folder's GOWS.write) the page has write.js too and every request
+// it makes is answered by answer(url, init), so a test can trash a slide.
 function setup(n, opts) {
   opts = opts || {};
   const media = [];
@@ -53,17 +55,25 @@ function setup(n, opts) {
     media.push([v ? 1 : 0, 'm' + i, 'm' + i + (v ? '.mp4' : '.jpg'), 2000, 1704110400]);
   }
   const ambient = { show() { }, reset() { }, clear() { } };
+  // A folder that can be written to, as the server sends it.
+  const write = opts.write === undefined ? undefined : Object.assign({ ops: { delete: true }, undo: 15000, pending: [], readOnly: false }, opts.write);
+  const sent = [];
   const pg = page('<p id="summary"></p><p id="no-match"></p>' + markup('custom-index/custom-index.html', '<dialog class="ss"', '</dialog>'), {
     innerWidth: opts.width || 1600,
     stored: opts.stored,
     // Only a desktop test says a mouse is in use.
     media: opts.mouse ? { [FINE_POINTER]: true } : undefined,
     globals: {
-      GOWS: { sort: 'name', thumbs: opts.thumbs !== false, videoThumbs: true, media },
+      GOWS: { sort: 'name', thumbs: opts.thumbs !== false, videoThumbs: true, media, write },
       grid: null,
       Ambient: () => ambient,
       accent: { set() { }, clear() { } },
       vividColor: () => null,
+      fetch: (url, init) => {
+        sent.push({ url, init });
+        const a = opts.answer ? opts.answer(url, init) : { status: 200, body: {} };
+        return Promise.resolve({ ok: a.status === 200, status: a.status, json: () => Promise.resolve(a.body) });
+      },
     },
   });
   const $ = (id) => pg.document.getElementById(id);
@@ -77,14 +87,37 @@ function setup(n, opts) {
   // .ss-bottom's bottom padding (more on a screen with a safe area).
   $('ss-strip').offsetHeight = 63;
   $('ss-strip').parentNode.computed = { paddingBottom: opts.safeBottom || '14px' };
-  const s = load(pg, FILES, ['slideshow', 'all']);
+  const s = load(pg, write ? FILES.concat(['custom-index/write.js']) : FILES,
+    write ? ['slideshow', 'all', 'tombstones'] : ['slideshow', 'all']);
   return {
-    pg, $, all: s.all, slideshow: s.slideshow,
+    pg, $, all: s.all, slideshow: s.slideshow, tombstones: s.tombstones, sent,
     dlg: $('ss'),
     slides: () => $('ss-stage').children,
     strip: () => $('ss-strip').children,
-    key: (k) => $('ss').fire('keydown', { key: k }),
+    // The slide of the item named, while it's mounted.
+    slide: (name) => $('ss-stage').children.find((d) => d.firstChild && d.firstChild.alt === name) || null,
+    // What the page posted, as the objects it sent.
+    posts: () => sent.filter((r) => r.init && r.init.method === 'POST').map((r) => JSON.parse(r.init.body)),
+    key: (k, extra) => $('ss').fire('keydown', Object.assign({ key: k }, extra)),
     full: () => pg.document.fullscreenElement || null,
+  };
+}
+
+// The server that keeps an item waiting to be trashed: a delete is queued
+// for remaining ms (id "id:NAME"), an undo cancels it, and a status says
+// what states says for an id — 'pending' unless it says otherwise.
+function queue(opts) {
+  opts = opts || {};
+  return (url, init) => {
+    if (init && init.method === 'POST') {
+      const b = JSON.parse(init.body);
+      if (b.op === 'delete') {
+        return { status: 200, body: { results: b.paths.map((p) => ({ path: p, ok: true, id: 'id:' + p, remaining: opts.remaining === undefined ? 15000 : opts.remaining })) } };
+      }
+      return { status: 200, body: { results: b.ids.map((id) => ({ id, state: 'canceled' })) } };
+    }
+    const ids = decodeURIComponent(url.split('ids=')[1]).split(',');
+    return { status: 200, body: { results: ids.map((id) => Object.assign({ id, state: 'pending' }, (opts.states || {})[id])) } };
   };
 }
 
@@ -434,4 +467,161 @@ test('hiding the strip over a video keeps the keys working', () => {
   assert.equal(t.$('ss-name').textContent, 'm9.mp4');
   assert.equal(t.dlg.classList.contains('no-strip'), true);
   assert.ok(t.pg.document.activeElement === t.dlg, 'the focus is back on the dialog, not lost on the body');
+});
+
+// ---- Moving a slide to the trash (write.js) ----
+
+test('the delete button is only for a folder whose items can be trashed', () => {
+  assert.equal(setup(5).$('ss-del').hidden, true, 'writes are off');
+  for (const write of [{ ops: {} }, { ops: { delete: false } }, { ops: { delete: true }, readOnly: true }]) {
+    const t = setup(5, { write });
+    t.slideshow.open(t.all, 0, null, false);
+    assert.equal(t.$('ss-del').hidden, true, JSON.stringify(write));
+  }
+  const t = setup(5, { write: {}, answer: queue() });
+  t.slideshow.open(t.all, 0, null, false);
+  assert.equal(t.$('ss-del').hidden, false);
+});
+
+test('the delete control is in the info panel\'s bar, which the i button opens', () => {
+  const t = setup(5, { write: {}, answer: queue() });
+  t.slideshow.open(t.all, 2, null, false);
+  assert.equal(t.dlg.querySelector('.ss-top #ss-del'), null, 'nothing to delete in the top bar');
+  assert.ok(t.$('ss-panel').contains(t.$('ss-del')), 'it is one of the details');
+  assert.ok(t.$('ss-del').closest('.ssi-acts'), 'in an action bar of its own');
+  // The i button is how it's reached, and filling the panel with the
+  // item's details leaves the bar where it is (info.js writes the body).
+  t.key('i');
+  assert.equal(t.dlg.classList.contains('info-on'), true);
+  assert.ok(t.$('ss-panel-body').children.length, 'the details are filled in');
+  assert.ok(t.$('ss-panel').querySelector('.ssi-acts #ss-del'), 'and the bar stays');
+});
+
+test('the delete button moves the current slide\'s item to the trash', async () => {
+  const t = setup(5, { write: {}, answer: queue() });
+  t.slideshow.open(t.all, 2, null, false);
+  t.$('ss-del').click();
+  await t.pg.settle();
+  assert.deepEqual(t.posts(), [{ op: 'delete', paths: ['m2.jpg'] }], 'the same request the list makes');
+});
+
+test('the Delete key does the same', async () => {
+  const t = setup(5, { write: {}, answer: queue() });
+  t.slideshow.open(t.all, 2, null, false);
+  t.key('Delete');
+  await t.pg.settle();
+  assert.deepEqual(t.posts(), [{ op: 'delete', paths: ['m2.jpg'] }]);
+});
+
+test('the slide stays, grayed under a tombstone with the countdown and an Undo', async () => {
+  const t = setup(5, { write: {}, answer: queue() });
+  t.slideshow.open(t.all, 2, null, false);
+  t.$('ss-del').click();
+  await t.pg.settle();
+  const div = t.slide('m2.jpg');
+  assert.ok(div, 'the slide is still in the slideshow');
+  assert.ok(div.classList.contains('tombed'));
+  assert.ok(div.firstChild.src, 'its picture stays under the tombstone');
+  const tomb = div.querySelector('.tomb');
+  assert.ok(tomb.querySelector('use[href="#ui-tomb"]'), 'the same headstone the list shows');
+  assert.equal(tomb.querySelector('.tomb-name').textContent, 'm2.jpg');
+  const arc = tomb.querySelector('.tomb-arc');
+  assert.equal(arc.animations.length, 1, 'and its ring runs down the undo window');
+  assert.ok(!tomb.querySelector('.tomb-undo').disabled, 'and its Undo still works');
+});
+
+test('with reduced motion its countdown is the seconds left, not a running ring', async () => {
+  const t = setup(5, { write: {}, answer: queue() });
+  t.pg.media('(prefers-reduced-motion: reduce)', true);
+  t.slideshow.open(t.all, 2, null, false);
+  t.$('ss-del').click();
+  await t.pg.settle();
+  const tomb = t.slide('m2.jpg').querySelector('.tomb');
+  assert.ok(tomb.classList.contains('counting'));
+  assert.equal(tomb.querySelector('.tomb-secs').textContent, '14');
+});
+
+test('Undo in the slideshow brings the slide back and keeps the keys working', async () => {
+  const t = setup(5, { write: {}, answer: queue() });
+  t.slideshow.open(t.all, 2, null, false);
+  t.$('ss-del').click();
+  await t.pg.settle();
+  t.slide('m2.jpg').querySelector('.tomb-undo').click();
+  await t.pg.settle();
+  assert.deepEqual(t.posts()[1], { op: 'undo', ids: ['id:m2.jpg'] });
+  const div = t.slide('m2.jpg');
+  assert.equal(div.classList.contains('tombed'), false, 'the picture is back');
+  assert.ok(t.pg.document.activeElement === t.dlg, 'the focus stays in the dialog, not on the Undo that went');
+  t.pg.tick(300);
+  assert.equal(div.querySelector('.tomb'), null, 'which sinks away');
+});
+
+test('Ctrl+Z undoes the slideshow\'s own delete', async () => {
+  const t = setup(5, { write: {}, answer: queue() });
+  t.slideshow.open(t.all, 2, null, false);
+  t.$('ss-del').click();
+  await t.pg.settle();
+  t.key('z', { ctrlKey: true });
+  await t.pg.settle();
+  assert.deepEqual(t.posts()[1], { op: 'undo', ids: ['id:m2.jpg'] });
+  assert.equal(t.slide('m2.jpg').classList.contains('tombed'), false);
+});
+
+test('an item on its way out keeps its tombstone when you step back to it', async () => {
+  const t = setup(5, { write: {}, answer: queue() });
+  t.slideshow.open(t.all, 2, null, false);
+  t.$('ss-del').click();
+  await t.pg.settle();
+  t.key('End');
+  assert.equal(t.slide('m2.jpg'), null, 'its slide is out of the window');
+  t.key('ArrowLeft');
+  t.key('ArrowLeft');
+  assert.ok(t.slide('m2.jpg').querySelector('.tomb'), 'and back as a tombstone, not as a picture');
+});
+
+test('the filmstrip marks the thumbnail of an item on its way out', async () => {
+  const t = setup(5, { write: {}, answer: queue() });
+  t.slideshow.open(t.all, 2, null, false);
+  const thumb = () => t.strip().find((b) => b.getAttribute('aria-label') === 'm2.jpg');
+  assert.equal(thumb().classList.contains('trashing'), false);
+  t.$('ss-del').click();
+  await t.pg.settle();
+  assert.equal(thumb().classList.contains('trashing'), true);
+  assert.equal(thumb().querySelector('.tomb-undo'), null, 'the thumbnail shows no tombstone of its own');
+  t.slide('m2.jpg').querySelector('.tomb-undo').click();
+  await t.pg.settle();
+  assert.equal(thumb().classList.contains('trashing'), false);
+});
+
+test('the commit takes the slide, and the slideshow steps on to the next item', async () => {
+  const t = setup(5, { write: {}, answer: queue({ remaining: 5000, states: { 'id:m2.jpg': { state: 'committed' } } }) });
+  // The slideshow keeps the list it was given (vis.photos, grid.js); the
+  // page's own all is another array, the one closeUp compacts.
+  t.slideshow.open(t.all.slice(), 2, null, false);
+  t.$('ss-del').click();
+  await t.pg.settle();
+  // The window runs out; the page asks what became of the delete, and
+  // the tombstone crumbles before the list and the grid close up.
+  t.pg.tick(6000);
+  await t.pg.settle();
+  t.pg.tick(600);
+  await t.pg.settle();
+  assert.equal(t.slide('m2.jpg'), null);
+  assert.equal(t.$('ss-name').textContent, 'm3.jpg');
+  assert.equal(t.$('ss-sub').firstChild.textContent, '3 of 4');
+  assert.equal(t.strip().filter((b) => b.classList.contains('trashing')).length, 0, 'and its thumbnail went with it');
+});
+
+test('the last item going closes the slideshow, there being nothing left to show', async () => {
+  const t = setup(1, { write: {}, answer: queue({ remaining: 5000, states: { 'id:m0.jpg': { state: 'committed' } } }) });
+  t.slideshow.open(t.all.slice(), 0, null, false);
+  t.$('ss-del').click();
+  await t.pg.settle();
+  t.pg.tick(6000);
+  await t.pg.settle();
+  t.pg.tick(600);
+  await t.pg.settle();
+  t.pg.frame();
+  t.pg.tick(400);
+  assert.equal(t.dlg.open, false);
 });

@@ -430,6 +430,7 @@ func TestListingWriteOff(t *testing.T) {
 	assert.NotContains(t, body, `id="ui-trash"`)
 	assert.NotContains(t, body, `id="ui-tomb"`)
 	assert.NotContains(t, body, ".tomb-undo")
+	assert.NotContains(t, body, `id="ss-del"`)
 }
 
 func TestListingWriteOn(t *testing.T) {
@@ -441,6 +442,9 @@ func TestListingWriteOn(t *testing.T) {
 	assert.Contains(t, body, `id="ui-trash"`)
 	assert.Contains(t, body, `id="ui-tomb"`)
 	assert.Contains(t, body, ".tomb-undo")
+	assert.Contains(t, body, `id="ss-del"`)
+	// The headstone stands on its line with nothing drawn on it.
+	assert.NotContains(t, body, `d="M12 8.5v6M9.5 11h5"`)
 }
 
 func TestListingWriteReadOnlyArchive(t *testing.T) {

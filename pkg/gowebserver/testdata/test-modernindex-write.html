@@ -6927,6 +6927,114 @@
     }
 
      
+    .slide > .tomb {
+      flex-direction: column;
+      justify-content: center;
+      gap: 10px;
+      padding: 18px;
+      text-align: center;
+      background-color: rgba(9, 10, 12, 0.66);
+      color: rgba(255, 255, 255, 0.8);
+    }
+
+    .slide.tombed > :is(img, video) {
+      visibility: visible;
+      opacity: 0.18;
+      filter: grayscale(1);
+    }
+
+    .slide > .tomb .tomb-icon {
+      margin: 0;
+      width: 38px;
+      height: 38px;
+      fill: rgba(255, 255, 255, 0.12);
+    }
+
+    .slide > .tomb .tomb-name {
+      flex: none;
+      max-width: 34em;
+    }
+
+    .slide > .tomb .tomb-track {
+      stroke: rgba(255, 255, 255, 0.26);
+    }
+
+    .slide > .tomb .tomb-undo {
+      border-color: rgba(255, 255, 255, 0.14);
+      background: rgba(20, 21, 26, 0.55);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      color: #fff;
+    }
+
+    .slide > .tomb .tomb-undo:hover:not(:disabled) {
+      border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .slide > .tomb .tomb-undo:disabled {
+      color: rgba(255, 255, 255, 0.6);
+    }
+
+     
+    .ss-strip button.trashing {
+      opacity: 0.4;
+      filter: grayscale(1);
+    }
+
+     
+    .ssi-acts {
+      --danger: #ff5d63;
+
+      display: flex;
+      flex: none;
+      gap: 8px;
+      padding: 10px 18px 14px;
+      border-top: 1px solid var(--ssi-line);
+    }
+
+     
+    .ssi-acts:not(:has(.ssi-act:not([hidden]))) {
+      display: none;
+    }
+
+    .ssi-act {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border: 1px solid var(--ssi-line);
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--danger);
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.2s;
+    }
+
+    .ssi-act[hidden] {
+      display: none;
+    }
+
+    .ssi-act:hover,
+    .ssi-act:focus-visible {
+       
+      --lid: ;
+      background: color-mix(in srgb, var(--danger) 16%, transparent);
+    }
+
+    .ssi-act svg {
+      flex: none;
+      width: 18px;
+      height: 18px;
+      overflow: visible;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+     
     .tomb-bit {
       position: fixed;
       z-index: 50;
@@ -8075,7 +8183,6 @@
       
       <symbol id="ui-tomb" viewBox="0 0 24 24" overflow="visible">
         <path d="M6 20.5V10a6 6 0 0112 0v10.5z" />
-        <path d="M12 8.5v6M9.5 11h5" />
         <path d="M3.5 20.5h17" />
       </symbol>
       
@@ -8167,6 +8274,10 @@
           <button class="ssi-x close-x" id="ss-panel-close" type="button" aria-label="Close details"><svg viewBox="0 0 24 24"><path class="i-x1" d="M6 6l12 12" /><path class="i-x2" d="M18 6L6 18" /></svg></button>
         </div>
         <div class="ssi-body" id="ss-panel-body"></div>
+        
+        <div class="ssi-acts">
+          <button class="ssi-act" id="ss-del" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ui-trash" /></svg>Move to trash</button>
+        </div>
       </aside>
       <button class="ss-btn ss-nav ss-prev" id="ss-prev" type="button" aria-label="Previous" data-key="←"><svg viewBox="0 0 24 24"><polyline class="i-back" points="15 18 9 12 15 6" /></svg></button>
       <button class="ss-btn ss-nav ss-next" id="ss-next" type="button" aria-label="Next" data-key="→"><svg viewBox="0 0 24 24"><polyline class="i-fwd" points="9 18 15 12 9 6" /></svg></button>
@@ -15064,6 +15175,9 @@
         var dlg = $('ss'), stage = $('ss-stage');
         var frame = $('ss-frame'), btnAuto = $('ss-auto'), btnFull = $('ss-full'), btnOpen = $('ss-open'), btnDl = $('ss-dl');
         var btnPrev = $('ss-prev'), btnNext = $('ss-next'), strip = $('ss-strip');
+        
+        
+        var btnDel = $('ss-del');
         var ambient = Ambient($('ss-ambient'), function (src) { accent.from('ss', [{ el: src, w: 1 }]); });
         var RADIUS = 1, GAP = 24, AUTO_MS = 5000, STRIP_RADIUS = 12;
 
@@ -15075,6 +15189,16 @@
 
         var fullscreenEnabled = doc.fullscreenEnabled || doc.webkitFullscreenEnabled;
         btnFull.hidden = !fullscreenEnabled;
+        if (btnDel) btnDel.hidden = !canTrash();
+
+        
+        
+        
+        
+        function canTrash() {
+          var w = CFG.write;
+          return !!(w && w.ops && w.ops.delete && !w.readOnly);
+        }
 
         function isFullscreen() {
           return !!(doc.fullscreenElement || doc.webkitFullscreenElement);
@@ -15474,6 +15598,13 @@
             img.src = preview;
             div.appendChild(img);
           }
+          
+          
+          div._item = it;
+          
+          
+          var tomb = tombFor(it.name);
+          if (tomb) drawTomb(div, it.name, tomb, false);
           div._k = k;
           return div;
         }
@@ -15723,6 +15854,9 @@
             }
             if (b !== before) strip.insertBefore(b, before); else before = before.nextSibling;
             if (k === idx) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+            
+            
+            b.classList.toggle('trashing', !!tombFor(list[k].name));
           }
           diagStrip('strip');
         }
@@ -16366,6 +16500,61 @@
         
         
         
+        
+        
+        
+        
+
+        
+        function tombFor(name) {
+          return typeof tombstones === 'object' ? tombstones.get(name) || null : null;
+        }
+
+        function tombChanged(name) {
+          if (!isOpen) return;
+          var t = tombFor(name);
+          if (t) slides.forEach(function (div, k) {
+            if (!div._tomb && list[k] && list[k].name === name) drawTomb(div, name, t, true);
+          });
+          
+          
+          
+          var a = doc.activeElement;
+          if (!t && a !== dlg && a && a.closest && a.closest('.slide .tomb')) dlg.focus();
+          renderStrip();
+        }
+
+        
+        
+        function dropped(names) {
+          if (!isOpen) return;
+          for (var k = list.length - 1; k >= 0; k--) if (names.indexOf(list[k].name) >= 0) cutItem(k);
+        }
+
+        
+        
+        function cutItem(k) {
+          var keep = [];
+          slides.forEach(function (div, j) { if (j === k) unmountSlide(div); else keep.push(div); });
+          slides.clear();
+          keep.forEach(function (div) {
+            if (div._k > k) div._k--;
+            slides.set(div._k, div);
+          });
+          Array.prototype.slice.call(strip.children).forEach(function (b) {
+            if (b._k === k) { if (b._img) thumbLoader.cancel(b._img); b.remove(); }
+            else if (b._k > k) b._k--;
+          });
+          list.splice(k, 1);
+          
+          if (!list.length) { close(); return; }
+          if (idx > k) idx--;
+          go(Math.min(idx, list.length - 1));
+        }
+
+        
+        
+        
         function open(items, start, tile, autoplay, at) {
           if (!items.length || isOpen) return;
           pendingAt = at > 0 ? at : null;
@@ -16495,6 +16684,13 @@
         btnFull.addEventListener('click', function (e) {
           if (!tapMissed(btnFull, e)) toggleFullscreen();
         });
+        
+        
+        if (btnDel) btnDel.addEventListener('click', function (e) {
+          if (tapMissed(btnDel, e)) return;
+          var it = list[idx];
+          if (it) trashItems([it.name]);
+        });
 
         dlg.addEventListener('keydown', function (e) {
           if (!isOpen) return;
@@ -16530,6 +16726,9 @@
             case 'End': go(list.length - 1); break;
             case ' ': setAuto(!auto); break;
             case 'f': if (fullscreenEnabled) btnFull.click(); break;
+            
+            
+            case 'Delete': if (btnDel && !btnDel.hidden) btnDel.click(); break;
             default: return;
           }
           e.preventDefault();
@@ -16550,7 +16749,7 @@
         }
         addEventListener('resize', function () { if (isOpen) { relayoutSlides(); renderStrip(); } });
 
-        return { open: open, openFromHash: openFromHash, dock: dock, info: info };
+        return { open: open, openFromHash: openFromHash, dock: dock, info: info, tombChanged: tombChanged, dropped: dropped };
       })();
 
       
@@ -16830,6 +17029,9 @@
         settle();
         dropEntries(names);
         if (before) closeGap(before);
+        
+        
+        if (typeof slideshow === 'object') slideshow.dropped(names);
       }
 
       
@@ -17155,6 +17357,10 @@
         
         
         t.lag = 0;
+        
+        
+        
+        if (typeof slideshow === 'object') slideshow.tombChanged(name);
         if (!t.locked) t.lockTimer = setTimeout(function () { lock(t); }, left - UNDO_MARGIN_MS);
         if (!t.locked && reducedMotion.matches) tickSecs(t);
         scheduleCheck();
@@ -17265,6 +17471,10 @@
         scheduleCheck();
         syncShake();
         syncWatch();
+        
+        
+        
+        if (typeof slideshow === 'object') slideshow.tombChanged(name);
         return t;
       }
 
@@ -17332,7 +17542,12 @@
           if (opts.still) {
             tomb.remove();
           } else {
-            flyBack(el, opts.lag);
+            
+            
+            
+            
+            
+            if (!el.classList.contains('slide')) flyBack(el, opts.lag);
             sinkAway(tomb, opts.lag);
           }
           if (opts.shake) shake(el);
@@ -17721,8 +17936,10 @@
       
       (function () {
         
+        
+        
         function tombedAt(target) {
-          var el = target && target.closest ? target.closest('.row, .tile') : null;
+          var el = target && target.closest ? target.closest('.row, .tile, .slide') : null;
           var it = el && (el._file || el._item);
           return it && el._tomb && tombstones.has(it.name) ? el : null;
         }

@@ -431,7 +431,6 @@
            (write.js). -->
       <symbol id="ui-tomb" viewBox="0 0 24 24" overflow="visible">
         <path d="M6 20.5V10a6 6 0 0112 0v10.5z" />
-        <path d="M12 8.5v6M9.5 11h5" />
         <path d="M3.5 20.5h17" />
       </symbol>
       <!-- A checked box: the item menu's Select (mode.js). -->
@@ -533,6 +532,16 @@
           <button class="ssi-x close-x" id="ss-panel-close" type="button" aria-label="Close details"><svg viewBox="0 0 24 24"><path class="i-x1" d="M6 6l12 12" /><path class="i-x2" d="M18 6L6 18" /></svg></button>
         </div>
         <div class="ssi-body" id="ss-panel-body"></div>
+{{- if .Write}}
+        <!-- What to do with the slide's item once the details are open
+             (slideshow.js): it goes to the trash as in the list (write.js).
+             Hidden unless the folder's items can really be deleted, and the
+             bar goes with it (write.css); its symbol is in the page only for
+             a writable folder. -->
+        <div class="ssi-acts">
+          <button class="ssi-act" id="ss-del" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ui-trash" /></svg>Move to trash</button>
+        </div>
+{{- end}}
       </aside>
       <button class="ss-btn ss-nav ss-prev" id="ss-prev" type="button" aria-label="Previous" data-key="←"><svg viewBox="0 0 24 24"><polyline class="i-back" points="15 18 9 12 15 6" /></svg></button>
       <button class="ss-btn ss-nav ss-next" id="ss-next" type="button" aria-label="Next" data-key="→"><svg viewBox="0 0 24 24"><polyline class="i-fwd" points="9 18 15 12 9 6" /></svg></button>

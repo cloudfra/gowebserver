@@ -275,6 +275,9 @@ function closeUp(names) {
   settle();
   dropEntries(names);
   if (before) closeGap(before);
+  // The slideshow's own list of the same items closes up too
+  // (slideshow.js, when the page has it).
+  if (typeof slideshow === 'object') slideshow.dropped(names);
 }
 
 // A copy of el (a row or a tile) over the page, where el is, as it
@@ -600,6 +603,10 @@ function tombstone(name, id, remaining, rise, since, batch, lag) {
   // The lag is the first rise's, its row's and its tile's; one built
   // again later has none.
   t.lag = 0;
+  // A slide shows the same item and is neither a row nor a tile, so
+  // write.js can't draw on it: the slideshow draws its own tombstone and
+  // marks its filmstrip thumbnail (slideshow.js, when the page has it).
+  if (typeof slideshow === 'object') slideshow.tombChanged(name);
   if (!t.locked) t.lockTimer = setTimeout(function () { lock(t); }, left - UNDO_MARGIN_MS);
   if (!t.locked && reducedMotion.matches) tickSecs(t);
   scheduleCheck();
@@ -710,6 +717,10 @@ function forget(name) {
   scheduleCheck();
   syncShake();
   syncWatch();
+  // The slides and filmstrip thumbnails follow, as the rows and tiles do
+  // (slideshow.js, when the page has it). Its own tombstone is the
+  // slideshow's to take away.
+  if (typeof slideshow === 'object') slideshow.tombChanged(name);
   return t;
 }
 
@@ -777,7 +788,12 @@ function bringBack(name, opts) {
     if (opts.still) {
       tomb.remove();
     } else {
-      flyBack(el, opts.lag);
+      // A slide is inside the slideshow's dialog: the copy flying back
+      // is a child of the page, under the dialog, where nothing of it
+      // shows, and the landing that hides the picture while the copy
+      // moves is not wanted there (custom-index.css). Its tombstone
+      // sinks and the picture is simply back.
+      if (!el.classList.contains('slide')) flyBack(el, opts.lag);
       sinkAway(tomb, opts.lag);
     }
     if (opts.shake) shake(el);
@@ -1165,9 +1181,11 @@ function onMotion(e) {
 
 // ===== Keys and clicks =====
 (function () {
-  // The row or tile target is in, when it's a tombstone's.
+  // The row, tile or slide target is in, when it's a tombstone's. A
+  // slide is the slideshow's drawing of the same thing (slideshow.js),
+  // inside its dialog rather than on the page.
   function tombedAt(target) {
-    var el = target && target.closest ? target.closest('.row, .tile') : null;
+    var el = target && target.closest ? target.closest('.row, .tile, .slide') : null;
     var it = el && (el._file || el._item);
     return it && el._tomb && tombstones.has(it.name) ? el : null;
   }
