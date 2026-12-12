@@ -483,6 +483,20 @@ test('the delete button is only for a folder whose items can be trashed', () => 
   assert.equal(t.$('ss-del').hidden, false);
 });
 
+test('the delete control is in the info panel\'s bar, which the i button opens', () => {
+  const t = setup(5, { write: {}, answer: queue() });
+  t.slideshow.open(t.all, 2, null, false);
+  assert.equal(t.dlg.querySelector('.ss-top #ss-del'), null, 'nothing to delete in the top bar');
+  assert.ok(t.$('ss-panel').contains(t.$('ss-del')), 'it is one of the details');
+  assert.ok(t.$('ss-del').closest('.ssi-acts'), 'in an action bar of its own');
+  // The i button is how it's reached, and filling the panel with the
+  // item's details leaves the bar where it is (info.js writes the body).
+  t.key('i');
+  assert.equal(t.dlg.classList.contains('info-on'), true);
+  assert.ok(t.$('ss-panel-body').children.length, 'the details are filled in');
+  assert.ok(t.$('ss-panel').querySelector('.ssi-acts #ss-del'), 'and the bar stays');
+});
+
 test('the delete button moves the current slide\'s item to the trash', async () => {
   const t = setup(5, { write: {}, answer: queue() });
   t.slideshow.open(t.all, 2, null, false);

@@ -251,6 +251,63 @@
   filter: grayscale(1);
 }
 
+/* The action bar at the foot of the slideshow's info panel, below its
+ * details: the slide's item, moved to the trash as the list's Trash does.
+ * The panel is dark whatever the theme, so its danger red is the dark
+ * theme's (.item-menu above). */
+.ssi-acts {
+  --danger: #ff5d63;
+
+  display: flex;
+  flex: none;
+  gap: 8px;
+  padding: 10px 18px 14px;
+  border-top: 1px solid var(--ssi-line);
+}
+
+/* The bar is there for its actions: with none to show there's no bar,
+ * not a hairline across an empty panel. */
+.ssi-acts:not(:has(.ssi-act:not([hidden]))) {
+  display: none;
+}
+
+.ssi-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--ssi-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--danger);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.ssi-act[hidden] {
+  display: none;
+}
+
+.ssi-act:hover,
+.ssi-act:focus-visible {
+  /* The trash can's lid flips open (.t-lid, above). */
+  --lid: ;
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+}
+
+.ssi-act svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* What's left of a tombstone as it crumbles. */
 .tomb-bit {
   position: fixed;

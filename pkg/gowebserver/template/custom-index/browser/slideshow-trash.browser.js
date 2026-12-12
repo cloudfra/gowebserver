@@ -14,17 +14,18 @@
 
 // Moving a photo to the trash from inside the slideshow, in a real
 // browser against the real server with -write.enabled and
-// -write.delete.enabled: the Trash in the slideshow's top bar (or the
-// Delete key) takes the slide's item the way the list's does. The slide
-// stays put, its picture dimmed and drained of color under a tombstone
-// with the countdown ring and Undo; its filmstrip thumbnail goes gray
-// with it, and the tile behind, out of sight under the slideshow, gets
-// the same tombstone the list gives it. Undo — the slide's own, or
-// Ctrl+Z — brings the picture back and nothing leaves the folder. When
-// the window (-write.delete.undo, short here) runs out the slide and its
-// thumbnail go, the slideshow steps on to the item that was next, and
-// the file is in the trash. The trash is XDG_DATA_HOME's, a folder of
-// the test's own.
+// -write.delete.enabled: the i button opens the slide's details, whose
+// action bar offers Move to trash (the Delete key does the same without
+// them), and it takes the slide's item the way the list's does. The
+// slide stays put, its picture dimmed and drained of color under a
+// tombstone with the countdown ring and Undo; its filmstrip thumbnail
+// goes gray with it, and the tile behind, out of sight under the
+// slideshow, gets the same tombstone the list gives it. Undo — the
+// slide's own, or Ctrl+Z — brings the picture back and nothing leaves
+// the folder. When the window (-write.delete.undo, short here) runs out
+// the slide and its thumbnail go, the slideshow steps on to the item
+// that was next, and the file is in the trash. The trash is
+// XDG_DATA_HOME's, a folder of the test's own.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -72,8 +73,19 @@ async function openSlide(p, name) {
   await p.waitForTimeout(400);
 }
 
+// Opens the slide's details with the i button, and waits for the action
+// bar at their foot to be up with its Move to trash in it.
+async function openDetails(p) {
+  await p.keyboard.press('i');
+  await p.waitForSelector('.ss.info-on .ssi-acts #ss-del', { state: 'visible' });
+}
+
 async function closeSlideshow(p) {
+  // With the details open, an Escape closes them; the slideshow is the
+  // Escape after that.
   await p.keyboard.press('Escape');
+  await p.waitForTimeout(300);
+  if (await p.evaluate(() => document.getElementById('ss').open)) await p.keyboard.press('Escape');
   await p.waitForFunction(() => !document.getElementById('ss').open);
   await p.waitForTimeout(300);
 }
@@ -102,11 +114,24 @@ async function neverTrashed(p, name, before) {
   await slideTombed(p, name, false);
 }
 
-test('the top bar\'s Trash: the slide grays out under a tombstone with its ring', async () => {
+test('the details\' Move to trash: the slide grays out under a tombstone with its ring', async () => {
   const p = b.page;
   await p.goto(srv.url);
   await openSlide(p, 'photo-00001.png');
-  assert.equal(await p.locator('#ss-del').isVisible(), true, 'the folder can be written to');
+  assert.equal(await p.locator('.ss-top #ss-del').count(), 0, 'the top bar has nothing to delete');
+  assert.equal(await p.locator('#ss-del').isVisible(), false, 'nor is it offered before the details');
+  await openDetails(p);
+  // The bar is there for its action: take the action away and the bar
+  // goes with it, rather than leaving a hairline across an empty panel.
+  const bar = await p.evaluate(() => {
+    const btn = document.getElementById('ss-del'), acts = document.querySelector('.ssi-acts');
+    const shown = getComputedStyle(acts).display;
+    btn.hidden = true;
+    const gone = getComputedStyle(acts).display;
+    btn.hidden = false;
+    return [shown, gone];
+  });
+  assert.deepEqual(bar, ['flex', 'none'], 'the bar goes when its action does');
   await p.click('#ss-del');
   await slideTombed(p, 'photo-00001.png', true);
 
@@ -115,6 +140,9 @@ test('the top bar\'s Trash: the slide grays out under a tombstone with its ring'
   assert.equal(await tomb.locator('.tomb-undo').textContent(), 'Undo');
   assert.equal(await tomb.locator('.tomb-undo').isDisabled(), false);
   assert.equal(await tomb.locator('.tomb-arc').evaluate((a) => a.getAnimations().length), 1, 'the ring runs down the window');
+  // The headstone the list draws too: its outline and the ground it
+  // stands on, with nothing drawn on it.
+  assert.equal(await p.evaluate(() => document.querySelector('symbol#ui-tomb').querySelectorAll('path').length), 2, 'no cross on the tombstone');
 
   // The picture is still there, behind it, dimmed and drained of color.
   const look = await p.evaluate(() => {
@@ -151,6 +179,7 @@ test('the slide\'s Undo brings the picture back, and the keys still work', async
   await p.goto(srv.url);
   const before = trashNow();
   await openSlide(p, 'photo-00001.png');
+  await openDetails(p);
   await p.click('#ss-del');
   await slideTombed(p, 'photo-00001.png', true);
   await p.click('#ss-stage .slide.tombed .tomb-undo');
@@ -186,6 +215,7 @@ test('when the window runs out the slide goes and the slideshow steps on', async
   const p = b.page;
   await p.goto(srv.url);
   await openSlide(p, 'photo-00001.png');
+  await openDetails(p);
   await p.click('#ss-del');
   await slideTombed(p, 'photo-00001.png', true);
   // The window ends, the tombstone crumbles, and the slideshow closes

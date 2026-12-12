@@ -3,8 +3,8 @@ var slideshow = (function () {
   var dlg = $('ss'), stage = $('ss-stage');
   var frame = $('ss-frame'), btnAuto = $('ss-auto'), btnFull = $('ss-full'), btnOpen = $('ss-open'), btnDl = $('ss-dl');
   var btnPrev = $('ss-prev'), btnNext = $('ss-next'), strip = $('ss-strip');
-  // The Trash button is in the page only for a folder the server lets
-  // this page write to (custom-index.html).
+  // The info panel's Move to trash is in the page only for a folder the
+  // server lets this page write to (custom-index.html).
   var btnDel = $('ss-del');
   var ambient = Ambient($('ss-ambient'), function (src) { accent.from('ss', [{ el: src, w: 1 }]); });
   var RADIUS = 1, GAP = 24, AUTO_MS = 5000, STRIP_RADIUS = 12;
