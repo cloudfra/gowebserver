@@ -58,6 +58,7 @@ type webServerImpl struct {
 	ffmpeg              *ffmpeg.FFmpeg // nil when ffmpeg is unavailable
 	write               Write
 	auth                Auth
+	webdav              WebDAV
 	qrCode              bool
 	certificateHosts    string
 
@@ -233,6 +234,23 @@ func (ws *webServerImpl) Serve(wait func()) error {
 			return err
 		}
 		ws.addHandler(serverMux, ws.uploadHTTPPath, uploadHandler, handlerUpload)
+	}
+
+	if ws.webdav.Enabled {
+		if local, ok := webDAVSource(ws.fileSystemServePath); ok {
+			davPath := normalizeHTTPPath(ws.webdav.Path)
+			if davPath == "/" {
+				davPath = webDAVDefaultPath
+			}
+			davHandler, err := newWebDAVHandler(local, ws.webdav.ReadOnly)
+			if err != nil {
+				return err
+			}
+			slog.Info("Endpoint", "webdav", davPath, "localPath", local)
+			ws.addHandler(serverMux, davPath, http.StripPrefix(strings.TrimRight(davPath, "/"), davHandler), handlerWebDAV)
+		} else {
+			slog.Warn("WebDAV is on, but no served path is a local directory to mount")
+		}
 	}
 
 	if ws.diagnosticsPath != "" {
@@ -421,6 +439,7 @@ func New(conf *Config) (WebServer, error) {
 		ffmpeg:              ff,
 		write:               conf.Write,
 		auth:                conf.Auth,
+		webdav:              conf.WebDAV,
 		qrCode:              conf.QRCode,
 		certificateHosts:    conf.HTTPS.Certificate.CertificateHosts,
 	}

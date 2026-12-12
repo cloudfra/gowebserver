@@ -44,6 +44,7 @@ const (
 	handlerProxy     = "proxy"   // passed on to another server
 	handlerIndex     = "index"   // the list of served paths
 	handlerDebug     = "debug"
+	handlerWebDAV    = "webdav" // the WebDAV protocol of a mounted drive (webdav.go)
 )
 
 // durationSeconds are the histogram buckets for how long the server's
@@ -99,7 +100,7 @@ func newRequestMetrics(mc *monitoringContext) (*requestMetrics, error) {
 		return nil, err
 	}
 	if rm.firstByte, err = m.Float64Histogram("http_server_time_to_first_byte_seconds",
-		metric.WithDescription("From a request arriving to the first byte of its response, by handler (file, listing, thumbnail, videometa, mediainfo, richview, upload, write, proxy, index, debug)."),
+		metric.WithDescription("From a request arriving to the first byte of its response, by handler (file, listing, thumbnail, videometa, mediainfo, richview, upload, write, proxy, index, debug, webdav)."),
 		metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(durationSeconds...)); err != nil {
 		return nil, err
 	}

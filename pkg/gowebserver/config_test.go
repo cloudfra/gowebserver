@@ -95,6 +95,11 @@ func TestPopulatedConfig(t *testing.T) {
 			AllowedOrigins: []string{"https://files.example.com"},
 			Delete:         WriteDelete{Enabled: true},
 		},
+		WebDAV: WebDAV{
+			Enabled:  true,
+			Path:     "/webdav",
+			ReadOnly: true,
+		},
 	}
 
 	if diff := cmp.Diff(populatedConfigYaml, conf.String(), gowsTesting.IgnoreCarriageReturns()); diff != "" {
@@ -227,6 +232,11 @@ func TestPopulatedYamlConfig(t *testing.T) {
 			AllowedOrigins: []string{"https://files.example.com"},
 			Delete:         WriteDelete{Enabled: true},
 		},
+		WebDAV: WebDAV{
+			Enabled:  true,
+			Path:     "/webdav",
+			ReadOnly: true,
+		},
 	}
 
 	if diff := cmp.Diff(want, got, gowsTesting.IgnoreCarriageReturns()); diff != "" {
@@ -284,7 +294,8 @@ func TestDefaultConfiguration(t *testing.T) {
 		Thumbnails: Thumbnails{
 			Enabled: true,
 		},
-		Write: Write{Delete: WriteDelete{Undo: 15 * time.Second}},
+		Write:  Write{Delete: WriteDelete{Undo: 15 * time.Second}},
+		WebDAV: WebDAV{Path: webDAVDefaultPath},
 	}
 
 	if diff := cmp.Diff(want, got, gowsTesting.IgnoreCarriageReturns()); diff != "" {
@@ -560,5 +571,47 @@ func TestAuthSecretsOutOfConfigString(t *testing.T) {
 	}
 	if conf.Auth.Password != "hunter2" || conf.Auth.APIKey != "share-key" {
 		t.Errorf("String() changed the config: %+v", conf.Auth)
+	}
+}
+
+func TestWebDAVConfigDefaultsOff(t *testing.T) {
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(WebDAV{Path: webDAVDefaultPath}, got.WebDAV); diff != "" {
+		t.Errorf("default WebDAV mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestWebDAVConfigYAML(t *testing.T) {
+	got := writeConfigFromYAML(t, `
+webdav:
+  enabled: true
+  path: /dav
+  readOnly: true
+`)
+	want := WebDAV{Enabled: true, Path: "/dav", ReadOnly: true}
+	if diff := cmp.Diff(want, got.WebDAV); diff != "" {
+		t.Errorf("WebDAV mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestWebDAVFlags(t *testing.T) {
+	oldEnabled, oldPath, oldReadOnly := *webDAVEnabledFlag, *webDAVPathFlag, *webDAVReadOnlyFlag
+	t.Cleanup(func() {
+		*webDAVEnabledFlag, *webDAVPathFlag, *webDAVReadOnlyFlag = oldEnabled, oldPath, oldReadOnly
+	})
+	*webDAVEnabledFlag = true
+	*webDAVPathFlag = "/dav"
+	*webDAVReadOnlyFlag = true
+
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := WebDAV{Enabled: true, Path: "/dav", ReadOnly: true}
+	if diff := cmp.Diff(want, got.WebDAV); diff != "" {
+		t.Errorf("WebDAV mismatch (-want +got):\n%s", diff)
 	}
 }

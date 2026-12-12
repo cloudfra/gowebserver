@@ -44,3 +44,7 @@ auth:
   username: ""
   password: ""
   apiKey: ""
+webdav:
+  enabled: false
+  path: ""
+  readOnly: false
