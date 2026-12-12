@@ -199,6 +199,15 @@ func TestWebServer_Serve_Multi(t *testing.T) {
 }
 
 func TestWebServer_Serve(t *testing.T) {
+	// Ten mounts, each with a server and its own archive decoding of its own,
+	// times GO_TEST_COUNT: this one test is most of what puts a deflake pass
+	// over go test's ten minute deadline, so it is not a short test. The steps
+	// that run the suite without -test.short, make test and make coverage.txt,
+	// still serve all ten mounts.
+	if testing.Short() {
+		t.Skip("over the deflake pass's ten minute budget")
+	}
+
 	archivePaths := []string{"/.", "/", "/index.html", "/site.js", "/assets/", "/assets/fivesix", "/assets/fivesix/", "/assets/fivesix/5.txt", "/assets/more/3.txt", "/assets/1.txt"}
 	testCases := []struct {
 		name string
