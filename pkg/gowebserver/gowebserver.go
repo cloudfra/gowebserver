@@ -124,22 +124,34 @@ func buildCertificateHostnames(conf *Config) []string {
 		add(hostname)
 	}
 
-	if addrs, err := net.InterfaceAddrs(); err == nil {
-		for _, addr := range addrs {
-			var ip net.IP
-			switch v := addr.(type) {
-			case *net.IPNet:
-				ip = v.IP
-			case *net.IPAddr:
-				ip = v.IP
-			}
-			if ip != nil && !ip.IsLoopback() {
-				add(ip.String())
-			}
-		}
+	for _, ip := range localAddresses() {
+		add(ip.String())
 	}
 
 	return hostnames
+}
+
+// localAddresses returns the machine's IP addresses that are not loopback, in
+// the order its interfaces report them.
+func localAddresses() []net.IP {
+	var ips []net.IP
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	for _, addr := range addrs {
+		var ip net.IP
+		switch v := addr.(type) {
+		case *net.IPNet:
+			ip = v.IP
+		case *net.IPAddr:
+			ip = v.IP
+		}
+		if ip != nil && !ip.IsLoopback() {
+			ips = append(ips, ip)
+		}
+	}
+	return ips
 }
 
 func createCertificate(conf *Config) error {

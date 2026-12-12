@@ -57,6 +57,8 @@ type webServerImpl struct {
 	ffmpeg              *ffmpeg.FFmpeg // nil when ffmpeg is unavailable
 	write               Write
 	auth                Auth
+	qrCode              bool
+	certificateHosts    string
 
 	httpListenPort  int
 	httpsListenPort int
@@ -299,6 +301,12 @@ func (ws *webServerImpl) Serve(wait func()) error {
 
 	ws.setPorts(httpPort, httpsPort)
 
+	if ws.qrCode {
+		if err := printStartupQRCode(os.Stderr, httpPort, ws.certificateHosts); err != nil {
+			slog.Error("cannot print the startup QR code", "error", err)
+		}
+	}
+
 	if ws.certificateFilePath != "" {
 		// A plain HTTP request to the HTTPS port is redirected to https://.
 		httpsListener, err := newHTTPSRedirectListener(httpsSocket, ws.monitoringCtx, httpsFirstByteTimeout, httpsRedirectTimeout)
@@ -407,6 +415,8 @@ func New(conf *Config) (WebServer, error) {
 		ffmpeg:              ff,
 		write:               conf.Write,
 		auth:                conf.Auth,
+		qrCode:              conf.QRCode,
+		certificateHosts:    conf.HTTPS.Certificate.CertificateHosts,
 	}
 
 	return ws, nil
