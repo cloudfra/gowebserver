@@ -56,6 +56,7 @@ type webServerImpl struct {
 	requestMetrics      *requestMetrics
 	ffmpeg              *ffmpeg.FFmpeg // nil when ffmpeg is unavailable
 	write               Write
+	auth                Auth
 
 	httpListenPort  int
 	httpsListenPort int
@@ -280,7 +281,10 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		}
 	}()
 
-	httpHandler := cors.Default().Handler(gzipHandler(serverMux))
+	// Auth is inside CORS: a preflight OPTIONS carries no credentials, and
+	// cors answers it without calling the wrapped handler, so cross-origin
+	// writes still start. See authHandler.
+	httpHandler := cors.Default().Handler(authHandler(ws.auth, ws.metricsServePath, gzipHandler(serverMux)))
 
 	httpPort, err := getPort(httpSocket)
 	if err != nil {
@@ -346,6 +350,11 @@ func New(conf *Config) (WebServer, error) {
 	if conf == nil {
 		conf = &Config{}
 	}
+	// A Config can reach here without Load, so the check that turns a
+	// half-set credential into a startup error runs here too.
+	if err := conf.Auth.validate(); err != nil {
+		return nil, err
+	}
 	sp := []servePath{}
 	for _, paths := range conf.Serve {
 		p, err := expandPath(paths.Source)
@@ -397,6 +406,7 @@ func New(conf *Config) (WebServer, error) {
 		verbose:             conf.Verbose,
 		ffmpeg:              ff,
 		write:               conf.Write,
+		auth:                conf.Auth,
 	}
 
 	return ws, nil

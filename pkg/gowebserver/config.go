@@ -74,8 +74,13 @@ var (
 	thumbnailsEnabledFlag   = flag.Bool("thumbnails.enabled", true, "Serve resized images and video frames when a file is requested with width or height query parameters.")
 	thumbnailsCachePathFlag = flag.String("thumbnails.cachepath", "", "BoltDB file that caches thumbnails across restarts. Empty uses <user cache dir>/gowebserver/thumbnails.db; \"memory:\" keeps them in memory only.")
 
+	// Auth Flags
+	authUsernameFlag = flag.String("auth.username", "", "Username for HTTP Basic Auth. Needs -auth.password. Empty turns Basic Auth off.")
+	authPasswordFlag = flag.String("auth.password", "", "Password for HTTP Basic Auth. Needs -auth.username. Empty turns Basic Auth off.")
+	authAPIKeyFlag   = flag.String("auth.apikey", "", "Static key a client must send in the X-API-Key header to be let in. Empty turns it off.")
+
 	// Write Flags
-	writeEnabledFlag        = flag.Bool("write.enabled", false, "Allow changes to served folders (the master switch for -write.delete.enabled). There is no login: put the server behind a proxy that controls access.")
+	writeEnabledFlag        = flag.Bool("write.enabled", false, "Allow changes to served folders (the master switch for -write.delete.enabled). Without -auth.username/-auth.password or -auth.apikey there is no login: put the server behind a proxy that controls access.")
 	writeAllowedOriginsFlag = flag.String("write.allowedorigins", "", "Comma-separated origins (scheme://host[:port]) besides the server's own that may make write requests.")
 	writeDeleteEnabledFlag  = flag.Bool("write.delete.enabled", false, "Allow moving files and folders to the trash. Requires -write.enabled.")
 	writeDeleteUndoFlag     = flag.Duration("write.delete.undo", defaultDeleteUndo, "How long a delete waits, undoable, before it goes to the trash; 0: at once.")
@@ -148,10 +153,56 @@ type Config struct {
 	Thumbnails Thumbnails `yaml:"thumbnails"`
 	Debug      Debug      `yaml:"debug"`
 	Write      Write      `yaml:"write"`
+	Auth       Auth       `yaml:"auth"`
+}
+
+// Auth configures who may reach the server: HTTP Basic Auth, a static API
+// key, both, or neither. It covers every endpoint but the metrics path, so
+// Prometheus can still scrape; see auth.go.
+type Auth struct {
+	// Username and Password are the HTTP Basic Auth credentials. Both are
+	// needed for Basic Auth, and each is a plain value: it shows in the
+	// command line and the configuration file.
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
+	// APIKey is the static key a client sends in the X-API-Key header.
+	APIKey string `yaml:"apiKey"`
+}
+
+// On is whether any access control is set.
+func (a Auth) On() bool {
+	return a.BasicOn() || a.APIKeyOn()
+}
+
+// BasicOn is whether HTTP Basic Auth is checked: both halves of the
+// credential are set.
+func (a Auth) BasicOn() bool {
+	return a.Username != "" && a.Password != ""
+}
+
+// APIKeyOn is whether the X-API-Key header is checked.
+func (a Auth) APIKeyOn() bool {
+	return a.APIKey != ""
+}
+
+// validate is an error for auth settings that can't be used: one half of
+// the Basic Auth credential without the other, which reads as Basic Auth
+// being on while it is off.
+func (a Auth) validate() error {
+	if (a.Username == "") == (a.Password == "") {
+		return nil
+	}
+	missing := "auth.password"
+	if a.Username == "" {
+		missing = "auth.username"
+	}
+	return fmt.Errorf("%s is missing: Basic Auth needs both a username and a password, and turns off with neither", missing)
 }
 
 // Write configures changes to served folders. All of it is off unless set,
-// and there is no login: it belongs behind a proxy that controls access.
+// and without [Auth] there is no login: it belongs behind a proxy that
+// controls access, or behind -auth.username/-auth.password or
+// -auth.apikey.
 type Write struct {
 	// Enabled is the master switch; each operation also needs its own.
 	Enabled bool `yaml:"enabled"`
@@ -177,6 +228,9 @@ const defaultDeleteUndo = 15 * time.Second
 func (c *Config) validate() error {
 	if c.Write.Delete.Undo < 0 {
 		return fmt.Errorf("write.delete.undo is %v, but can't be negative", c.Write.Delete.Undo)
+	}
+	if err := c.Auth.validate(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -231,12 +285,24 @@ type Serve struct {
 	Endpoint string `yaml:"endpoint"`
 }
 
-// String returns a string representation of the config.
+// redactedSecret stands in for a secret in the rendered config, so that
+// logging the config with -verbose doesn't print it.
+const redactedSecret = "[redacted]"
+
+// String returns a string representation of the config, with the auth
+// secrets replaced so they don't end up in the log.
 func (c *Config) String() string {
+	hidden := *c
+	if hidden.Auth.Password != "" {
+		hidden.Auth.Password = redactedSecret
+	}
+	if hidden.Auth.APIKey != "" {
+		hidden.Auth.APIKey = redactedSecret
+	}
 	b := &bytes.Buffer{}
 	e := yaml.NewEncoder(b)
 	e.SetIndent(2)
-	if err := e.Encode(c); err != nil {
+	if err := e.Encode(&hidden); err != nil {
 		return err.Error()
 	}
 	if err := e.Close(); err != nil {
@@ -392,6 +458,11 @@ func loadFromFlags() (*Config, error) {
 			Enabled:        *writeEnabledFlag,
 			AllowedOrigins: splitList(*writeAllowedOriginsFlag),
 			Delete:         WriteDelete{Enabled: *writeDeleteEnabledFlag, Undo: *writeDeleteUndoFlag},
+		},
+		Auth: Auth{
+			Username: *authUsernameFlag,
+			Password: *authPasswordFlag,
+			APIKey:   *authAPIKeyFlag,
 		},
 	}
 	if err := conf.validate(); err != nil {

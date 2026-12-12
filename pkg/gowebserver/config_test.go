@@ -469,3 +469,94 @@ func TestWriteDeleteUndoNegative(t *testing.T) {
 		}
 	})
 }
+
+func TestAuthConfigDefaultsOff(t *testing.T) {
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(Auth{}, got.Auth); diff != "" {
+		t.Errorf("default Auth mismatch (-want +got):\n%s", diff)
+	}
+	if got.Auth.On() {
+		t.Error("On() = true by default")
+	}
+}
+
+func TestAuthConfigYAML(t *testing.T) {
+	got := writeConfigFromYAML(t, `
+auth:
+  username: files
+  password: hunter2
+  apiKey: share-key
+`)
+	want := Auth{Username: "files", Password: "hunter2", APIKey: "share-key"}
+	if diff := cmp.Diff(want, got.Auth); diff != "" {
+		t.Errorf("Auth mismatch (-want +got):\n%s", diff)
+	}
+	if !got.Auth.BasicOn() || !got.Auth.APIKeyOn() || !got.Auth.On() {
+		t.Errorf("BasicOn() = %v, APIKeyOn() = %v, On() = %v, want all true", got.Auth.BasicOn(), got.Auth.APIKeyOn(), got.Auth.On())
+	}
+}
+
+func TestAuthFlags(t *testing.T) {
+	oldUser, oldPass, oldKey := *authUsernameFlag, *authPasswordFlag, *authAPIKeyFlag
+	t.Cleanup(func() {
+		*authUsernameFlag, *authPasswordFlag, *authAPIKeyFlag = oldUser, oldPass, oldKey
+	})
+	*authUsernameFlag = "files"
+	*authPasswordFlag = "hunter2"
+	*authAPIKeyFlag = "share-key"
+
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Auth{Username: "files", Password: "hunter2", APIKey: "share-key"}
+	if diff := cmp.Diff(want, got.Auth); diff != "" {
+		t.Errorf("Auth mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// A credential that is only half set reads as Basic Auth being on while it
+// is off, so it stops the server instead.
+func TestAuthHalfCredential(t *testing.T) {
+	t.Run("flag", func(t *testing.T) {
+		oldUser := *authUsernameFlag
+		t.Cleanup(func() { *authUsernameFlag = oldUser })
+		*authUsernameFlag = "files"
+		_, err := loadFromFlags()
+		if err == nil || !strings.Contains(err.Error(), "auth.password") {
+			t.Errorf("username without a password: err = %v, want one naming auth.password", err)
+		}
+	})
+	t.Run("yaml", func(t *testing.T) {
+		oldFile := *configFileFlag
+		t.Cleanup(func() { *configFileFlag = oldFile })
+		filename := filepath.Join(t.TempDir(), "config.yaml")
+		gowsTesting.MustFile(t, filename, []byte("auth:\n  password: hunter2\n"))
+		*configFileFlag = filename
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "auth.username") {
+			t.Errorf("password without a username: err = %v, want one naming auth.username", err)
+		}
+	})
+}
+
+// The config is logged with -verbose, so the secrets must not be in how it
+// renders; the values they stand for stay as they were loaded.
+func TestAuthSecretsOutOfConfigString(t *testing.T) {
+	conf := &Config{Auth: Auth{Username: "files", Password: "hunter2", APIKey: "share-key"}}
+	s := conf.String()
+	for _, secret := range []string{"hunter2", "share-key"} {
+		if strings.Contains(s, secret) {
+			t.Errorf("String() renders the secret %q:\n%s", secret, s)
+		}
+	}
+	if !strings.Contains(s, "username: files") || !strings.Contains(s, redactedSecret) {
+		t.Errorf("String() lacks the username and %s:\n%s", redactedSecret, s)
+	}
+	if conf.Auth.Password != "hunter2" || conf.Auth.APIKey != "share-key" {
+		t.Errorf("String() changed the config: %+v", conf.Auth)
+	}
+}

@@ -47,6 +47,7 @@ sc.exe start gowebserver
 * Folder previews: in the enhanced file browser, a folder's row shows a strip of its first photos and videos between its name and its size (or, when it has none, from the nearest folders below it, up to three levels down), as many as fit, fading in as they load, and the folder's icon takes their most vivid color (the row itself is left as it is). A folder's URL with `?preview` lists them as JSON.
 * Density: the enhanced file browser's toolbar chooses how dense the listing is (compact, comfortable or spacious: the rows' height, their strips' thumbnails and the photo grid's tiles); the browser remembers the choice.
 * Metrics export to Prometheus.
+* Basic Auth and API key access control (see [Authentication](#authentication)).
 * Prebuild binaries for all major OSes.
 
 ## ffmpeg
@@ -100,6 +101,27 @@ debug:
 
 They used to be `monitoring.debugEndpoint` (`-monitoring.debugendpoint`) and a top-level `debug: true` (`-debug`). A configuration file that still uses those stops the server at startup with an error saying where each one is now.
 
+## Authentication
+
+By default the server answers anyone who can reach it. `auth` puts a door in front of it: HTTP Basic Auth, a static API key, or both. Each is off unless set, and with none set nothing is asked for:
+
+```yaml
+auth:
+  username: ""        # Basic Auth username (-auth.username)
+  password: ""        # Basic Auth password (-auth.password)
+  apiKey: ""          # key a client sends in the X-API-Key header (-auth.apikey)
+```
+
+| Flag             | YAML            | Meaning                                                                                               |
+| ---------------- | --------------- | ----------------------------------------------------------------------------------------------------- |
+| `-auth.username` | `auth.username` | Username for HTTP Basic Auth. Needs `-auth.password`; one of them without the other stops the server. |
+| `-auth.password` | `auth.password` | Password for HTTP Basic Auth. Needs `-auth.username`.                                                 |
+| `-auth.apikey`   | `auth.apiKey`   | A static key a client must send in the `X-API-Key` header to be let in.                               |
+
+A request that carries neither credential is answered with 401, and with Basic Auth on the answer also carries the challenge that makes a browser ask for the username and password. The key is checked first, so a client that has one doesn't need Basic Auth too. Every endpoint is behind the door but the metrics path, so Prometheus keeps scraping without a credential.
+
+A credential that is only half set would read as Basic Auth being on while it does nothing, so it stops the server at startup instead. Both are plain text wherever they're set — `ps` shows the flags of a running server, and anything that can read the configuration file has what's in it — and `-verbose` logs the configuration with the password and the key replaced by `[redacted]`. There's one username and password, no path is exempt but the metrics path, and there's no session or expiry: for more than that, put the server behind a proxy.
+
 ## Writing
 
 Changing the served folders is off by default. Each operation has its own switch, and `write.enabled` is the master switch for all of them:
@@ -126,7 +148,7 @@ To act on many items at once, press and hold one (half a second, with a finger o
 
 Some folders can't be written, and the file browser says why when you try: folders inside an archive (`x.zip.d/`), git repositories, proxied sites, and served folders whose path has a `#` or `?`.
 
-Writes have no login. Anyone who can reach the server can make them, so turn them on only behind a proxy that controls access.
+Writes are behind [Authentication](#authentication) when it's set: with `-auth.username`/`-auth.password` or `-auth.apikey`, only a client that carries the credential gets as far as making one. With none of them there is no login and anyone who can reach the server can make writes, so turn them on only behind a proxy that controls access.
 
 ## Diagnostics
 
@@ -226,6 +248,7 @@ The core server implementation lives in `pkg/gowebserver/`:
 
 * `config.go` — CLI flags and YAML config loading.
 * `httpserver.go` — `WebServer` interface, HTTP/HTTPS listener setup, handler registration.
+* `auth.go` — the Basic Auth and API key door in front of every endpoint but the metrics path.
 * `filesystem.go` and `filesystem_*.go` — `FileSystem` interface and its implementations for local directories, archives, git repositories, and nested archives.
 * `index.go` / `customindex.go` — the file browser's directory listing.
 * `monitoring.go` — Prometheus metrics, OpenTelemetry tracing, and pprof endpoints.

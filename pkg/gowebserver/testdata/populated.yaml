@@ -42,3 +42,7 @@ write:
   delete:
     enabled: true
     undo: 0s
+auth:
+  username: ""
+  password: ""
+  apiKey: ""
