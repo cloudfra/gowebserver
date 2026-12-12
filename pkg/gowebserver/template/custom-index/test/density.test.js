@@ -38,7 +38,7 @@ function setup(n, stored) {
   });
   const body = pg.document.getElementById('files-body');
   body.getBoundingClientRect = () => ({ top: TOP - pg.scrollY, height: 0 });
-  const d = load(pg, ['custom-index/util.js', 'custom-index/density.js', 'custom-index/data.js', 'custom-index/folders.js', 'custom-index/list.js'],
+  const d = load(pg, ['custom-index/util.js', 'custom-index/density.js', 'custom-index/data.js', 'custom-index/pip.js', 'custom-index/folders.js', 'custom-index/list.js'],
     ['applyFilter', 'fileList', 'densityControl']);
   d.applyFilter('');
   const buttons = () => pg.document.getElementById('density').querySelectorAll('button');
@@ -153,7 +153,7 @@ function gridSetup(stored) {
   const el = pg.document.getElementById('media');
   el.clientWidth = 1280;
   el.getBoundingClientRect = () => ({ top: 100 - pg.scrollY });
-  const g = load(pg, ['custom-index/util.js', 'custom-index/density.js', 'custom-index/diag.js', 'custom-index/thumbs.js', 'custom-index/data.js', 'custom-index/grid.js'],
+  const g = load(pg, ['custom-index/util.js', 'custom-index/density.js', 'custom-index/diag.js', 'custom-index/thumbs.js', 'custom-index/data.js', 'custom-index/pip.js', 'custom-index/grid.js'],
     ['grid', 'applyFilter']);
   g.applyFilter('');
   return { pg, el, cols: () => el.querySelectorAll('.m-row')[1].children.length };

@@ -82,6 +82,23 @@ func TestTrashURIOddNames(t *testing.T) {
 	assert.Equal(t, "unsupported", mountReason(dir))
 }
 
+// A serve source names a server, and is served by proxy, only by its scheme:
+// one that merely begins with the same letters ("httpdocs") is a local folder,
+// as it is for ufs, which opens anything without a scheme as a local file
+// system. So it is opened in trash mode and written to, not refused as a proxy.
+func TestIsSupportedHTTPName(t *testing.T) {
+	for _, local := range []string{"httpdocs", "http", "https_notes", "http/v1"} {
+		assert.False(t, isSupportedHTTP(local), local)
+	}
+	for _, proxy := range []string{"http://example.com", "https://example.com/x", "HTTP://example.com"} {
+		assert.True(t, isSupportedHTTP(proxy), proxy)
+	}
+
+	// Gone from "proxy", and a missing folder is "archive" like any other source
+	// that isn't a local directory.
+	assert.Equal(t, "archive", mountReason("httpdocs"))
+}
+
 func TestWriteSetups(t *testing.T) {
 	zip := gowsTesting.MustZipFilePath(t)
 	dir := t.TempDir()

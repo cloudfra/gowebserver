@@ -38,7 +38,7 @@ function setup(files, opts) {
       return el;
     };
   }
-  const d = load(pg, ['custom-index/util.js', 'custom-index/data.js', 'custom-index/folders.js', 'custom-index/list.js'], ['applyFilter', 'fileList']);
+  const d = load(pg, ['custom-index/util.js', 'custom-index/data.js', 'custom-index/pip.js', 'custom-index/folders.js', 'custom-index/list.js'], ['applyFilter', 'fileList']);
   d.applyFilter('');
   const rows = () => body.querySelectorAll('.row');
   return {

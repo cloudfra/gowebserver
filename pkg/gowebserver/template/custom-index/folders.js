@@ -391,7 +391,7 @@ function stripSlideshow() {
 // bubble (hover-panel.js's aim: on its way there, the rows and pictures
 // it crosses are passed over), where it lights up and wobbles a little,
 // to say it can be picked up; leaving both closes it. Dragging it
-// detaches it into a picture in picture (stripPips) that stays on the
+// detaches it into a picture in picture (pip, pip.js) that stays on the
 // page. A click on the thumbnail still opens the folder. Its picture is
 // the file's, sized to fit the bubble, ahead of the thumbnail queue;
 // until it's in, the strip's own thumbnail, which is already loaded,
@@ -404,24 +404,13 @@ function stripBubble(slides) {
   // before it opens, and how far it keeps from the picture and from the
   // window's edges.
   var BOX_W = 320, BOX_H = 240, DWELL = 300, GAP = 10, EDGE = 8;
-  var SIZES = [256, 512, 1024], DPR = Math.min(window.devicePixelRatio || 1, 2);
   var PICS = '.row-strip > img, .strip-track > img';
   // How far the pointer, pressed on the bubble, moves before it's a drag.
   var DRAG = 4;
   var bubble = null, onPic = false;
-  var pips = stripPips();
 
   function sync() {
     if (slides) slides.hold(onPic || !!bubble);
-  }
-
-  // The file's picture, at least w by h CSS pixels, at its own ratio.
-  function pictureURL(item, w, h) {
-    var want = Math.max(w, h) * DPR, s = SIZES[SIZES.length - 1];
-    for (var i = 0; i < SIZES.length; i++) {
-      if (SIZES[i] >= want) { s = SIZES[i]; break; }
-    }
-    return item.url + '?width=' + s + '&height=' + s + '&fit=inside';
   }
 
   // The bubble's box for picture pic: its ratio fit in BOX_W by BOX_H,
@@ -468,7 +457,7 @@ function stripBubble(slides) {
     el.appendChild(low);
     el.appendChild(img);
     var b = bubble = { pic: pic, el: el, img: img, video: null };
-    thumbLoader.load(img, pictureURL(item, box.w, box.h), function (ok) {
+    thumbLoader.load(img, pipPictureURL(item.url, box.w, box.h), function (ok) {
       if (ok) img.classList.add('ready');
     }, true);
     if (item.video) {
@@ -526,7 +515,7 @@ function stripBubble(slides) {
     bubble = null;
     hp.close();
     sync();
-    pips.add(b, press, e);
+    pip.add({ el: b.el, img: b.img, video: b.video, name: b.name, kind: 'strip' }, press, e);
   }
 
   function shut() {
@@ -575,191 +564,5 @@ function stripBubble(slides) {
     drop: function (row) {
       if (bubble && row.contains(bubble.pic)) ctl.close();
     },
-  };
-}
-
-// ===== Pictures in picture =====
-// A strip's bubble pulled off the list (stripBubble) floats over the page
-// on its own, a picture in picture: not the browser's, a window of the
-// page's, as many as wanted. Dragged anywhere (a mouse, a pen or a
-// finger: pointer capture), always kept in the window; resized from its
-// corner at its own ratio, from MIN on its long side up to a quarter of
-// the window (half its width and half its height); the one touched comes
-// to the front. A video plays on, muted, from where the bubble was, with
-// play/pause; every one has close, and Escape in it closes it. Its
-// controls show while the pointer or focus is on it, and always where
-// there's no hover. Once out, nothing of the list's touches it: another
-// bubble, a scroll, the list dropping the row it came from.
-function stripPips() {
-  // The smallest long side, the room kept from the window's edges, and
-  // the stacking: over the toolbar (20) and the scrubber (25), under a
-  // bubble (45), so a new one is never hidden behind one.
-  var MIN = 160, EDGE = 8, Z = 31, ZMAX = 44;
-  var pips = [];
-
-  // The window's size, less the page's scrollbar (its gutter is kept,
-  // and a fixed element under it is hidden).
-  function view() {
-    var el = doc.documentElement, body = doc.body;
-    return {
-      w: Math.min(window.innerWidth, el.clientWidth || Infinity, body.clientWidth || Infinity),
-      h: Math.min(window.innerHeight, el.clientHeight || Infinity),
-    };
-  }
-
-  // Keeps p's size in bounds and p in the window, and puts it there.
-  function fit(p) {
-    var v = view(), vw = v.w, vh = v.h;
-    var maxW = Math.max(1, Math.min(vw / 2, (vh / 2) * p.ratio));
-    var minW = Math.min(maxW, p.ratio >= 1 ? MIN : MIN * p.ratio);
-    p.w = Math.max(minW, Math.min(maxW, p.w));
-    p.h = p.w / p.ratio;
-    p.x = Math.max(EDGE, Math.min(p.x, vw - p.w - EDGE));
-    p.y = Math.max(EDGE, Math.min(p.y, vh - p.h - EDGE));
-    var st = p.el.style;
-    st.left = Math.round(p.x) + 'px';
-    st.top = Math.round(p.y) + 'px';
-    st.width = Math.round(p.w) + 'px';
-    st.height = Math.round(p.h) + 'px';
-  }
-
-  // p goes over the others.
-  function front(p) {
-    var i = pips.indexOf(p);
-    if (i < 0) return;
-    pips.splice(i, 1);
-    pips.push(p);
-    pips.forEach(function (q, k) { q.el.style.zIndex = String(Math.min(ZMAX, Z + k)); });
-  }
-
-  function close(p) {
-    var i = pips.indexOf(p);
-    if (i < 0) return;
-    pips.splice(i, 1);
-    thumbLoader.cancel(p.img);
-    if (p.video) {
-      p.video.pause();
-      p.video.removeAttribute('src');
-      p.video.load();
-    }
-    p.el.remove();
-  }
-
-  // The play/pause button says what it will do.
-  function playing(p) {
-    var paused = !!p.video.paused;
-    p.el.classList.toggle('paused', paused);
-    p.play.setAttribute('aria-label', paused ? 'Play' : 'Pause');
-  }
-
-  function button(cls, label, svg) {
-    var btn = doc.createElement('button');
-    btn.type = 'button';
-    btn.className = 'pip-btn ' + cls;
-    btn.setAttribute('aria-label', label);
-    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + svg + '</svg>';
-    return btn;
-  }
-
-  // Starts dragging p (mode 'move') or resizing it ('size') with the
-  // pointer of ev.
-  function start(p, ev, mode) {
-    p.drag = { id: ev.pointerId, mode: mode, x: ev.clientX, y: ev.clientY, px: p.x, py: p.y, pw: p.w, ph: p.h };
-    p.el.classList.add('dragging');
-    try { p.el.setPointerCapture(ev.pointerId); } catch (err) { }
-  }
-
-  // Bubble b becomes a picture in picture; the pointer that pulled it,
-  // pressed at press and now at e, drags it on.
-  function add(b, press, e) {
-    var el = b.el, r = el.getBoundingClientRect();
-    var w = parseFloat(el.style.width) || r.width || MIN, h = parseFloat(el.style.height) || r.height || w;
-    var p = {
-      el: el, img: b.img, video: b.video, drag: null,
-      x: parseFloat(el.style.left) || r.left, y: parseFloat(el.style.top) || r.top, w: w, h: h, ratio: w / h,
-    };
-    el.className = 'strip-bubble strip-pip' + (p.video ? ' video' : '');
-    el.removeAttribute('aria-hidden');
-    el.setAttribute('role', 'group');
-    el.setAttribute('aria-label', 'Picture in picture: ' + b.name);
-    el.tabIndex = 0;
-    var bar = doc.createElement('div');
-    bar.className = 'pip-bar';
-    if (p.video) {
-      p.play = button('pip-play', 'Pause', '<path class="i-pause" d="M8 5v14M16 5v14" /><polygon class="i-play" points="7 4 19 12 7 20 7 4" />');
-      p.play.addEventListener('click', function () {
-        if (p.video.paused) {
-          var pr = p.video.play();
-          if (pr && pr.catch) pr.catch(function () { });
-        } else p.video.pause();
-        playing(p);
-      });
-      p.video.addEventListener('play', function () { playing(p); });
-      p.video.addEventListener('pause', function () { playing(p); });
-      bar.appendChild(p.play);
-    }
-    var x = button('pip-close close-x', 'Close', '<path class="i-x1" d="M6 6l12 12" /><path class="i-x2" d="M18 6L6 18" />');
-    x.addEventListener('click', function () { close(p); });
-    bar.appendChild(x);
-    el.appendChild(bar);
-    var grip = doc.createElement('span');
-    grip.className = 'pip-resize';
-    grip.setAttribute('aria-hidden', 'true');
-    el.appendChild(grip);
-    if (p.video) playing(p);
-
-    el.addEventListener('pointerdown', function (ev) {
-      front(p);
-      var t = ev.target;
-      if (ev.button || (t.closest && t.closest('.pip-btn'))) return;
-      start(p, ev, t.closest && t.closest('.pip-resize') ? 'size' : 'move');
-      ev.preventDefault();
-    });
-    el.addEventListener('pointermove', function (ev) {
-      var d = p.drag;
-      if (!d || ev.pointerId !== d.id) return;
-      var dx = ev.clientX - d.x, dy = ev.clientY - d.y;
-      if (d.mode === 'move') {
-        p.x = d.px + dx;
-        p.y = d.py + dy;
-      } else {
-        // The corner follows the pointer as far as the ratio lets it.
-        p.w = Math.max(d.pw + dx, (d.ph + dy) * p.ratio);
-      }
-      fit(p);
-    });
-    function end(ev) {
-      if (!p.drag || ev.pointerId !== p.drag.id) return;
-      p.drag = null;
-      el.classList.remove('dragging');
-      try { el.releasePointerCapture(ev.pointerId); } catch (err) { }
-    }
-    el.addEventListener('pointerup', end);
-    el.addEventListener('pointercancel', end);
-    el.addEventListener('keydown', function (ev) {
-      if (ev.key !== 'Escape') return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      close(p);
-    });
-
-    pips.push(p);
-    front(p);
-    if (press) {
-      // The drag that pulled it out goes on.
-      start(p, { pointerId: press.id, clientX: press.x, clientY: press.y }, 'move');
-      p.x += e.clientX - press.x;
-      p.y += e.clientY - press.y;
-    }
-    fit(p);
-    return p;
-  }
-
-  addEventListener('resize', function () { pips.forEach(fit); }, { passive: true });
-
-  return {
-    add: add,
-    // The pictures in picture, the front one last.
-    all: function () { return pips.map(function (p) { return p.el; }); },
   };
 }

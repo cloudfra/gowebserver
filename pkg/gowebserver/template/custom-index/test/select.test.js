@@ -56,7 +56,7 @@ function setup(opts) {
   });
   const media = pg.document.getElementById('media');
   pg.grid = { relayout: () => { } };
-  const d = load(pg, ['page-theme/hover-panel.js', 'custom-index/util.js', 'custom-index/data.js', 'custom-index/folders.js', 'custom-index/list.js',
+  const d = load(pg, ['page-theme/hover-panel.js', 'custom-index/util.js', 'custom-index/data.js', 'custom-index/pip.js', 'custom-index/folders.js', 'custom-index/list.js',
     'custom-index/write.js', 'custom-index/select.js', 'custom-index/details.js', 'custom-index/mode.js'],
   ['all', 'listEntries', 'applyFilter', 'fileList', 'openItemMenu', 'closeItemMenu', 'openSwipe', 'closeSwipe']);
   d.applyFilter('');
