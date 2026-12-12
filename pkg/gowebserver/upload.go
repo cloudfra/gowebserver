@@ -24,6 +24,7 @@ import (
 	"html/template"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -128,51 +129,14 @@ func (uh *uploadHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		files := m.File[uploadFileFormName]
 		for i := range files {
 			fileName := sanitizeFileName(files[i].Filename)
-
-			ctx, childSpan := uploadTracer.Start(ctx, "upload.file", trace.WithAttributes(attribute.String("filename", fileName)))
-			defer childSpan.End()
 			span.AddEvent("create file", trace.WithAttributes(attribute.String("filename", fileName)))
 
-			file, err := files[i].Open()
+			localPath, err := uh.processUploadedFile(ctx, files[i], fileName)
 			if err != nil {
-				resp.Error = fmt.Errorf("InternalError: Cannot download file (%s), %w", fileName, err)
-				writeUploadResponse(w, resp, http.StatusInternalServerError, logger, childSpan)
+				resp.Error = err
+				writeUploadResponse(w, resp, http.StatusInternalServerError, logger, span)
 				return
 			}
-			defer func() {
-				if err := file.Close(); err != nil {
-					slog.Error("failed to close uploaded multipart file", "fileName", fileName, "error", err)
-				}
-			}()
-
-			localPath := filepath.Join(uh.uploadDirectory, fileName)
-
-			if err := ensureDirs(localPath); err != nil {
-				resp.Error = fmt.Errorf("InternalError: Cannot create directory to store file (%s), %w", uh.uploadDirectory, err)
-				writeUploadResponse(w, resp, http.StatusInternalServerError, logger, childSpan)
-				return
-			}
-
-			f, err := os.Create(filepath.Clean(localPath))
-			if err != nil {
-				resp.Error = fmt.Errorf("InternalError: Cannot create file (%s), %w", localPath, err)
-				writeUploadResponse(w, resp, http.StatusInternalServerError, logger, childSpan)
-				return
-			}
-			defer func() {
-				if err := f.Close(); err != nil {
-					slog.Error("failed to close uploaded destination file", "localPath", localPath, "error", err)
-				}
-			}()
-			bytesWritten, err := io.Copy(f, file)
-			if err != nil {
-				resp.Error = fmt.Errorf("InternalError: Cannot write file (%s), %w", localPath, err)
-				writeUploadResponse(w, resp, http.StatusInternalServerError, logger, childSpan)
-				return
-			}
-			childSpan.SetAttributes(attribute.Int64("bytesWritten", bytesWritten))
-			uh.uploadedBytesTotal.Add(ctx, bytesWritten)
-			uh.uploadedFilesTotal.Add(ctx, 1)
 			logger.Info("Upload Complete", "fileName", fileName, "localPath", localPath)
 		}
 
@@ -180,6 +144,49 @@ func (uh *uploadHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		resp.Success = true
 		writeUploadResponse(w, resp, http.StatusOK, logger, span)
 	}
+}
+
+// processUploadedFile stores one uploaded file in the upload directory and
+// returns its local path. It closes both file handles when it returns, so a
+// multi-file upload never holds every file open until the request ends.
+func (uh *uploadHTTPHandler) processUploadedFile(ctx context.Context, fh *multipart.FileHeader, fileName string) (string, error) {
+	ctx, span := uh.tp.Tracer(uploadTraceName).Start(ctx, "upload.file", trace.WithAttributes(attribute.String("filename", fileName)))
+	defer span.End()
+
+	file, err := fh.Open()
+	if err != nil {
+		return "", fmt.Errorf("InternalError: Cannot download file (%s), %w", fileName, err)
+	}
+	defer func() {
+		if err := file.Close(); err != nil {
+			slog.Error("failed to close uploaded multipart file", "fileName", fileName, "error", err)
+		}
+	}()
+
+	localPath := filepath.Join(uh.uploadDirectory, fileName)
+
+	if err := ensureDirs(localPath); err != nil {
+		return "", fmt.Errorf("InternalError: Cannot create directory to store file (%s), %w", uh.uploadDirectory, err)
+	}
+
+	f, err := os.Create(filepath.Clean(localPath))
+	if err != nil {
+		return "", fmt.Errorf("InternalError: Cannot create file (%s), %w", localPath, err)
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			slog.Error("failed to close uploaded destination file", "localPath", localPath, "error", err)
+		}
+	}()
+
+	bytesWritten, err := io.Copy(f, file)
+	if err != nil {
+		return "", fmt.Errorf("InternalError: Cannot write file (%s), %w", localPath, err)
+	}
+	span.SetAttributes(attribute.Int64("bytesWritten", bytesWritten))
+	uh.uploadedBytesTotal.Add(ctx, bytesWritten)
+	uh.uploadedFilesTotal.Add(ctx, 1)
+	return localPath, nil
 }
 
 func newUploadHandler(mc *monitoringContext, uploadHTTPPath string, uploadDirectory string) (http.Handler, error) {
