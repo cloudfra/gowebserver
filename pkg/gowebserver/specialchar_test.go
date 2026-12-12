@@ -31,6 +31,15 @@ func previewBody(body []byte) string {
 }
 
 func TestWebServer_Serve_SpecialCharFiles(t *testing.T) {
+	// Five archives, each in a server of its own and decoded by its own
+	// reader, times GO_TEST_COUNT: with TestWebServer_Serve already out of the
+	// deflake pass, these five are the largest part left in it, and on a
+	// runner the pass is still past go test's ten minute default. The odd
+	// names are served in the short pass by the zip tests beside this one.
+	if testing.Short() {
+		t.Skip("over the deflake pass's ten minute budget")
+	}
+
 	specialPaths := []struct {
 		urlPath string
 		desc    string
