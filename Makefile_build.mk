@@ -28,13 +28,6 @@ TAR = tar
 
 GO_TEST_COUNT = 25
 
-# go test's own default timeout is ten minutes, which is shorter than one
-# deflake pass through pkg/gowebserver at GO_TEST_COUNT: the binary is killed at
-# 600s with most of its counts already finished, so a suite that merely got
-# long is reported as a hang. Kept under the 30 minute job so that a real hang
-# still dumps early enough to be worth reading.
-GO_TEST_TIMEOUT = 20m
-
 ifeq ($(PRODUCTION), 1)
 	IGNORE_LINT_CHECK =
 else
@@ -280,7 +273,7 @@ test-go: $(TEST_ASSETS)
 	$(GO) test -shuffle=on -tags testing ${SOURCE_DIRS}
 
 test-deflake: $(TEST_ASSETS)
-	CGO_ENABLED=1 $(GO) test -shuffle=on -tags testing $(GO_RACE) ${SOURCE_DIRS} -cover -count $(GO_TEST_COUNT) -timeout $(GO_TEST_TIMEOUT) -test.short
+	CGO_ENABLED=1 $(GO) test -shuffle=on -tags testing $(GO_RACE) ${SOURCE_DIRS} -cover -count $(GO_TEST_COUNT) -test.short
 
 ifneq ($(wildcard install/terraform),)
 test-tf: $(TERRAFORM) $(TEST_ASSETS)
