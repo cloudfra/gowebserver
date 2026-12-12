@@ -25,11 +25,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/cloudfra/gowebserver/internal"
@@ -109,7 +107,7 @@ func (uh *uploadHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			uh.requestDuration.Record(context.WithoutCancel(ctx), time.Since(start).Seconds(), metric.WithAttributes(attribute.String("result", result)))
 		}()
 
-		if !isSameOrigin(r) {
+		if !sameOrigin(r, nil) {
 			result = uploadRejected
 			resp.Error = fmt.Errorf("forbidden: cross-origin upload requests are not allowed")
 			writeUploadResponse(w, resp, http.StatusForbidden, logger, span)
@@ -214,24 +212,6 @@ func newUploadHandler(mc *monitoringContext, uploadHTTPPath string, uploadDirect
 		uploadedFilesTotal: uploadedFilesTotal,
 		tmpl:               tmpl,
 	}, nil
-}
-
-// isSameOrigin reports whether the request's Origin header (if present)
-// matches the request's own Host, to guard the upload endpoint against
-// cross-site form submissions. Requests without an Origin header (e.g.
-// same-origin form posts from older browsers, or non-browser clients) are
-// allowed through since they cannot be issued cross-site by a browser in a
-// way that this check would catch.
-func isSameOrigin(r *http.Request) bool {
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return true
-	}
-	originURL, err := url.Parse(origin)
-	if err != nil {
-		return false
-	}
-	return strings.EqualFold(originURL.Host, r.Host)
 }
 
 func writeUploadResponse(w http.ResponseWriter, resp uploadResponse, statusCode int, logger *slog.Logger, span trace.Span) {

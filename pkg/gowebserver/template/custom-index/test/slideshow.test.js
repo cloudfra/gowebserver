@@ -156,7 +156,7 @@ test('a filmstrip thumbnail that fails becomes the placeholder', async () => {
   t.pg.frame();
   const failed = t.strip().filter((b) => b.classList.contains('err'));
   assert.equal(failed.length, 1);
-  assert.equal(failed[0].querySelector('img'), null);
+  assert.ok(failed[0].querySelector('img') === null);
   assert.equal(t.strip().filter((b) => b.querySelector('img')).length, 4);
 });
 
@@ -235,19 +235,19 @@ test('a phone with no full screen still gets the whole stage', () => {
   // slide has to fill the phone by itself.
   const t = setup(30, { stage: [844, 390] });
   t.slideshow.open(t.all, 5, null, false);
-  assert.equal(t.full(), null);
+  assert.ok(t.full() === null);
   assert.equal(t.slides()[0].style.padding, '0px 0px 0px 0px');
 });
 
 test('a desktop or a tablet opens the gallery in a window', () => {
   const desktop = setup(30, { stage: [1280, 800], fullscreen: true, mouse: true });
   desktop.slideshow.open(desktop.all, 5, null, false);
-  assert.equal(desktop.full(), null);
+  assert.ok(desktop.full() === null);
   assert.equal(desktop.slides()[0].style.padding, '76px 96px 104px 96px', 'room for the controls');
 
   const tablet = setup(30, { stage: [1024, 768], fullscreen: true });
   tablet.slideshow.open(tablet.all, 5, null, false);
-  assert.equal(tablet.full(), null);
+  assert.ok(tablet.full() === null);
 });
 
 test('autoplay on a desktop still goes full screen', () => {
@@ -265,18 +265,18 @@ test('a phone shown full screen once stays windowed after it declines', () => {
   t.$('ss-full').click();
   assert.equal(t.full(), t.$('ss-frame'), 'still full screen, filling it');
   t.$('ss-full').click();
-  assert.equal(t.full(), null);
+  assert.ok(t.full() === null);
   assert.equal(t.pg.stored[FULLSCREEN_KEY], 'off');
 
   const next = setup(30, { stage: [390, 844], fullscreen: true, stored: { [FULLSCREEN_KEY]: 'off' } });
   next.slideshow.open(next.all, 5, null, false);
-  assert.equal(next.full(), null, 'the next gallery opens the way it was left');
+  assert.ok(next.full() === null, 'the next gallery opens the way it was left');
 });
 
 test('asking for full screen forgets a phone declining it', () => {
   const t = setup(30, { stage: [1280, 800], fullscreen: true, mouse: true, stored: { [FULLSCREEN_KEY]: 'off' } });
   t.slideshow.open(t.all, 5, null, false);
-  assert.equal(t.full(), null);
+  assert.ok(t.full() === null);
   t.$('ss-full').click();
   assert.equal(t.full(), t.$('ss-frame'));
   assert.equal(FULLSCREEN_KEY in t.pg.stored, false);
@@ -325,7 +325,7 @@ test('in full screen a video covers the screen, and the strip comes up from its 
   // Out of full screen the window keeps its usual room.
   t.$('ss-full').click();
   t.$('ss-full').click();
-  assert.equal(t.full(), null);
+  assert.ok(t.full() === null);
   assert.equal(t.slides()[0].style.padding, '76px 96px 104px 96px');
 });
 
@@ -391,7 +391,7 @@ test('a tablet in full screen shows no filmstrip over a video', () => {
   // Out of full screen, the windowed strip sits under the video again.
   t.$('ss-full').click();
   t.$('ss-full').click();
-  assert.equal(t.full(), null);
+  assert.ok(t.full() === null);
   assert.equal(t.dlg.classList.contains('no-strip'), false);
 });
 
@@ -433,5 +433,5 @@ test('hiding the strip over a video keeps the keys working', () => {
   b.click();
   assert.equal(t.$('ss-name').textContent, 'm9.mp4');
   assert.equal(t.dlg.classList.contains('no-strip'), true);
-  assert.equal(t.pg.document.activeElement, t.dlg, 'the focus is back on the dialog, not lost on the body');
+  assert.ok(t.pg.document.activeElement === t.dlg, 'the focus is back on the dialog, not lost on the body');
 });

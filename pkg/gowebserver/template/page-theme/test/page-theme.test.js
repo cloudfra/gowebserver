@@ -27,6 +27,7 @@ function setup(opts) {
   const pg = page(opts.html || HTML, opts);
   const $ = (id) => pg.document.getElementById(id);
   if (opts.theme) pg.document.documentElement.dataset.theme = opts.theme;
+  if (opts.before) opts.before(pg);
   // The title sits 120px down a 300px header; the toolbar title is
   // 40px in, in a font half the size.
   $('title').offsetTop = 120;
@@ -44,32 +45,114 @@ function setup(opts) {
   };
 }
 
-test('the theme button cycles automatic, light, dark and remembers the choice', () => {
-  const t = setup();
-  const btn = t.$('theme');
-  assert.equal(btn.getAttribute('aria-label'), 'Theme: automatic');
-  assert.equal(t.root.dataset.theme, undefined);
+const DARK = '(prefers-color-scheme: dark)', REDUCED = '(prefers-reduced-motion: reduce)';
 
-  btn.click();
-  assert.equal(t.root.dataset.theme, 'light');
-  assert.equal(t.pg.stored['gows-theme'], 'light');
-  assert.equal(btn.title, 'Theme: light');
+test('the theme button switches between light and dark only', () => {
+  const t = setup(); // the system is light
+  const btn = t.$('theme');
+  assert.equal(btn.getAttribute('aria-label'), 'Switch to dark theme');
+  assert.equal(t.root.dataset.theme, undefined, 'the system\'s, to start');
 
   btn.click();
   assert.equal(t.root.dataset.theme, 'dark');
-  assert.equal(t.pg.stored['gows-theme'], 'dark');
+  assert.equal(t.pg.stored['gows-theme'], 'dark', 'against the system: kept');
+  assert.equal(btn.title, 'Switch to light theme');
 
   btn.click();
-  assert.equal(t.root.dataset.theme, undefined, 'automatic leaves it to the system');
-  assert.equal('gows-theme' in t.pg.stored, false);
+  assert.equal(t.root.dataset.theme, undefined, 'the system\'s own: following the system again');
+  assert.equal('gows-theme' in t.pg.stored, false, 'and nothing kept');
+  assert.equal(btn.title, 'Switch to dark theme');
   assert.match(btn.innerHTML, /^<svg/);
+
+  btn.click();
+  assert.equal(t.root.dataset.theme, 'dark', 'no third, automatic, step');
+});
+
+test('on a dark system, light is the one kept', () => {
+  const t = setup({ media: { [DARK]: true } });
+  const btn = t.$('theme');
+  assert.equal(btn.getAttribute('aria-label'), 'Switch to light theme');
+  btn.click();
+  assert.equal(t.root.dataset.theme, 'light');
+  assert.equal(t.pg.stored['gows-theme'], 'light');
+  btn.click();
+  assert.equal(t.root.dataset.theme, undefined);
+  assert.equal('gows-theme' in t.pg.stored, false);
 });
 
 test('the button starts from the theme the page already has', () => {
-  const t = setup({ theme: 'dark' });
-  assert.equal(t.$('theme').getAttribute('aria-label'), 'Theme: dark');
+  const t = setup({ theme: 'dark', stored: { 'gows-theme': 'dark' } });
+  assert.equal(t.$('theme').getAttribute('aria-label'), 'Switch to light theme');
   t.$('theme').click();
+  assert.equal(t.root.dataset.theme, undefined, 'light is the system\'s');
+});
+
+test('a kept theme the system already has is let go, so the page follows the system', () => {
+  const t = setup({ theme: 'dark', stored: { 'gows-theme': 'dark' }, media: { [DARK]: true } });
   assert.equal(t.root.dataset.theme, undefined);
+  assert.equal('gows-theme' in t.pg.stored, false);
+  assert.equal(t.$('theme').getAttribute('aria-label'), 'Switch to light theme');
+});
+
+test('the system coming round to the kept theme lets it go; the system following on, the page follows', () => {
+  const t = setup(); // light system
+  t.$('theme').click();
+  assert.equal(t.root.dataset.theme, 'dark');
+  t.pg.media(DARK, true);
+  assert.equal(t.root.dataset.theme, undefined, 'the system is dark too now');
+  assert.equal('gows-theme' in t.pg.stored, false);
+  t.pg.media(DARK, false);
+  assert.equal(t.root.dataset.theme, undefined, 'following the system back to light');
+  assert.equal(t.$('theme').getAttribute('aria-label'), 'Switch to dark theme', 'and the button with it');
+});
+
+// A browser with view transitions: transitions lists what started one,
+// and animations what the root was animated with.
+function withTransitions(opts) {
+  const transitions = [], animations = [];
+  const t = setup(Object.assign({}, opts, {
+    before(pg) {
+      pg.document.startViewTransition = (fn) => {
+        const vt = { classes: pg.document.documentElement.className };
+        transitions.push(vt);
+        fn();
+        vt.ready = Promise.resolve();
+        vt.finished = Promise.resolve();
+        return vt;
+      };
+      pg.document.documentElement.animate = (frames, o) => { animations.push({ frames, o }); };
+    },
+  }));
+  t.$('theme').rect = { top: 20, left: 1200, width: 40, height: 40 };
+  return Object.assign(t, { transitions, animations });
+}
+
+test('the new theme is revealed through a circle growing from the button', async () => {
+  const t = withTransitions();
+  t.$('theme').click();
+  assert.equal(t.transitions.length, 1, 'as a view transition');
+  assert.equal(t.transitions[0].classes, 'theme-wipe', 'without the browser\'s cross-fade');
+  assert.equal(t.root.dataset.theme, 'dark', 'changed inside it');
+  await t.pg.settle();
+  assert.equal(t.animations.length, 1);
+  const { frames, o } = t.animations[0];
+  // From the button's middle, (1220, 40), to the farthest corner, (0, 800).
+  const far = Math.ceil(Math.hypot(1220, 760));
+  assert.equal(JSON.stringify(frames.clipPath), JSON.stringify(['circle(0px at 1220px 40px)', 'circle(' + far + 'px at 1220px 40px)']));
+  assert.equal(o.pseudoElement, '::view-transition-new(root)');
+  assert.ok(o.duration > 0);
+  await t.pg.settle();
+  assert.equal(t.root.className, '', 'and the class goes once it\'s done');
+});
+
+test('with reduced motion, or without view transitions, the theme just changes', () => {
+  const t = withTransitions({ media: { [REDUCED]: true } });
+  t.$('theme').click();
+  assert.equal(t.transitions.length, 0);
+  assert.equal(t.root.dataset.theme, 'dark');
+  const u = setup();
+  u.$('theme').click();
+  assert.equal(u.root.dataset.theme, 'dark');
 });
 
 test('breadcrumbs link each folder above this one', () => {

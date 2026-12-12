@@ -33,3 +33,9 @@ debug:
   endpoint: ""
   shutdown: false
   diagnostics: ""
+write:
+  enabled: false
+  allowedOrigins: []
+  delete:
+    enabled: false
+    undo: 0s

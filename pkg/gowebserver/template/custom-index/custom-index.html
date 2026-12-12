@@ -10,12 +10,18 @@
     try {
       var t = localStorage.getItem('gows-theme');
       if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      // The listing's density (density.js), before the first paint.
+      var d = localStorage.getItem('gows-density');
+      if (d === 'compact' || d === 'spacious') document.documentElement.dataset.density = d;
     } catch (e) { }
   </script>
   <style>
     {{template "page-style"}}
 
     {{include "custom-index.css"}}
+{{- if .Write}}
+    {{include "write.css"}}
+{{- end}}
   </style>
 </head>
 
@@ -410,6 +416,36 @@
       <symbol id="vd-check" viewBox="0 0 24 24">
         <path d="M5.5 12.5l4.2 4.2L18.5 7.8" />
       </symbol>
+{{- if .Write}}
+      <!-- A trash can (write.js); its lid (.t-lid) flips open as an item
+           drops in. -->
+      <symbol id="ui-trash" viewBox="0 0 24 24" overflow="visible">
+        <g class="t-lid">
+          <path d="M3.5 6.5h17" />
+          <path d="M9.5 6.5v-2a1 1 0 011-1h3a1 1 0 011 1v2" />
+        </g>
+        <path d="M5.5 6.5l1.1 12.6a2 2 0 002 1.9h6.8a2 2 0 002-1.9l1.1-12.6" />
+        <path d="M10 10.5v6M14 10.5v6" />
+      </symbol>
+      <!-- A headstone, where a deleted item was until it's undone or gone
+           (write.js). -->
+      <symbol id="ui-tomb" viewBox="0 0 24 24" overflow="visible">
+        <path d="M6 20.5V10a6 6 0 0112 0v10.5z" />
+        <path d="M12 8.5v6M9.5 11h5" />
+        <path d="M3.5 20.5h17" />
+      </symbol>
+      <!-- A checked box: the item menu's Select (mode.js). -->
+      <symbol id="ui-select" viewBox="0 0 24 24">
+        <rect x="4" y="4" width="16" height="16" rx="4.5" />
+        <path d="M8.4 12.3l2.5 2.5 4.8-5.2" />
+      </symbol>
+      <!-- A window with a smaller one over its corner: the item menu's
+           Picture in picture (pip.js). -->
+      <symbol id="ui-pip" viewBox="0 0 24 24">
+        <rect x="3" y="5" width="18" height="14" rx="2.5" />
+        <rect x="12" y="11" width="6.5" height="5" rx="1.2" />
+      </symbol>
+{{- end}}
     </defs>
   </svg>
 
@@ -433,7 +469,12 @@
         {{if eq .SortBy "date-desc"}}<a href="?sort=date" aria-current="true">Date<svg><use href="#ui-down" /></svg></a>{{else if eq .SortBy "date"}}<a href="?sort=date-desc" aria-current="true">Date<svg><use href="#ui-up" /></svg></a>{{else}}<a href="?sort=date-desc">Date</a>{{end}}
         {{if eq .SortBy "size-desc"}}<a href="?sort=size" aria-current="true">Size<svg><use href="#ui-down" /></svg></a>{{else if eq .SortBy "size"}}<a href="?sort=size-desc" aria-current="true">Size<svg><use href="#ui-up" /></svg></a>{{else}}<a href="?sort=size-desc">Size</a>{{end}}
       </nav>
-      <button class="icon-btn" id="theme" type="button" aria-label="Theme: automatic">
+      <div class="seg density" id="density" role="radiogroup" aria-label="Density">
+        <button type="button" role="radio" aria-checked="false" data-density="compact" aria-label="Compact" title="Compact"><svg viewBox="0 0 24 24"><path d="M5 5.5h14M5 9.8h14M5 14.2h14M5 18.5h14" /></svg></button>
+        <button type="button" role="radio" aria-checked="true" data-density="comfortable" aria-label="Comfortable" title="Comfortable"><svg viewBox="0 0 24 24"><path d="M5 6.5h14M5 12h14M5 17.5h14" /></svg></button>
+        <button type="button" role="radio" aria-checked="false" data-density="spacious" aria-label="Spacious" title="Spacious"><svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="6" rx="1.5" /><rect x="5" y="13.5" width="14" height="6" rx="1.5" /></svg></button>
+      </div>
+      <button class="icon-btn" id="theme" type="button" aria-label="Switch theme">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 010 16z" fill="currentColor" /></svg>
       </button>
     </div>
@@ -458,7 +499,7 @@
       <p class="empty" id="no-match" hidden><strong>No matches</strong>Nothing in this folder matches your filter.</p>
     </main>
 
-    <div class="footer">Go Web Server {{ .ApplicationVersion }}, {{ .ApplicationBuildstamp }}</div>
+    <footer class="site-footer">Go Web Server {{ .ApplicationVersion }}, {{ .ApplicationBuildstamp }}</footer>
   </div>
 
   <div class="scrub" id="scrub" aria-hidden="true"><div class="scrub-label" id="scrub-label"></div><div class="scrub-thumb" id="scrub-thumb"></div></div>
@@ -482,14 +523,14 @@
         <button class="ss-btn opt" id="ss-full" type="button" aria-label="Full screen" data-key="F"><svg viewBox="0 0 24 24"><path class="i-tl" d="M4 9V4h5" /><path class="i-tr" d="M20 9V4h-5" /><path class="i-bl" d="M4 15v5h5" /><path class="i-br" d="M20 15v5h-5" /></svg></button>
         <a class="ss-btn opt" id="ss-open" href="#" target="_blank" rel="noopener" aria-label="Open original"><svg viewBox="0 0 24 24"><path class="i-launch" d="M14 4h6v6M20 4l-9 9" /><path d="M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5" /></svg></a>
         <a class="ss-btn" id="ss-dl" href="#" download aria-label="Download"><svg viewBox="0 0 24 24"><defs><clipPath id="ss-dl-clip"><rect x="0" y="0" width="24" height="23.7" /></clipPath></defs><g clip-path="url(#ss-dl-clip)"><path class="i-drop" d="M12 4v11M7 10l5 5 5-5" /></g><path class="i-gl" d="M5 20h7" /><path class="i-gr" d="M12 20h7" /></svg></a>
-        <button class="ss-btn" id="ss-close" type="button" aria-label="Close" data-key="Esc"><svg viewBox="0 0 24 24"><path class="i-x1" d="M6 6l12 12" /><path class="i-x2" d="M18 6L6 18" /></svg></button>
+        <button class="ss-btn close-x" id="ss-close" type="button" aria-label="Close" data-key="Esc"><svg viewBox="0 0 24 24"><path class="i-x1" d="M6 6l12 12" /><path class="i-x2" d="M18 6L6 18" /></svg></button>
       </div>
       <!-- The current slide's details (info.js): docked at the right, or a
            sheet over the bottom of a small screen. -->
       <aside class="ssi" id="ss-panel" aria-labelledby="ss-panel-title" aria-hidden="true">
         <div class="ssi-head">
           <h2 class="ssi-title" id="ss-panel-title">Details</h2>
-          <button class="ssi-x" id="ss-panel-close" type="button" aria-label="Close details"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+          <button class="ssi-x close-x" id="ss-panel-close" type="button" aria-label="Close details"><svg viewBox="0 0 24 24"><path class="i-x1" d="M6 6l12 12" /><path class="i-x2" d="M18 6L6 18" /></svg></button>
         </div>
         <div class="ssi-body" id="ss-panel-body"></div>
       </aside>
@@ -520,7 +561,9 @@
       // [isVideo, url, name, size, unix mtime, a video's sidecars (badges, see videometa.go)]
       media: [
         {{- range $.DirEntries}}{{if .IsImage}}[0,{{urlEncode .Name}},{{.Name}},{{.Size}},{{.ModTime.Unix}}],{{else if .IsVideo}}[1,{{urlEncode .Name}},{{.Name}},{{.Size}},{{.ModTime.Unix}}{{if .Badges}},{{.Badges}}{{end}}],{{end}}{{end -}}
-      ]
+      ]{{if .Write}},
+      // What the page may write here (see write.go): ops and a reason the folder is read-only.
+      write: {{.Write}}{{end}}
     };
   </script>
   <script>
@@ -530,9 +573,13 @@
       {{include "util.js"}}
       {{include "diag.js"}}
 
+      {{include "density.js"}}
+
       {{include "thumbs.js"}}
 
       {{include "data.js"}}
+
+      {{include "pip.js"}}
 
       {{include "folders.js"}}
 
@@ -553,7 +600,15 @@
       {{include "info.js"}}
 
       {{include "slideshow.js"}}
+{{if .Write}}
+      {{include "write.js"}}
 
+      {{include "select.js"}}
+
+      {{include "details.js"}}
+
+      {{include "mode.js"}}
+{{end}}
       {{include "main.js"}}
     })();
   </script>

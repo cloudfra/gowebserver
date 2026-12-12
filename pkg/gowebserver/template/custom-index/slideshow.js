@@ -808,7 +808,6 @@ var slideshow = (function () {
   var pointers = new Map(), g = null, pinch = null, lastTap = null, tapTimer = 0;
 
   stage.addEventListener('pointerdown', function (e) {
-    if (e.target.tagName === 'VIDEO' && e.pointerType === 'mouse') return;
     if (e.target.closest && e.target.closest('.vdock')) return;
     if (e.button > 0) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -825,6 +824,9 @@ var slideshow = (function () {
     }
     if (pointers.size > 2) return;
     g = { mode: 'pending', x0: e.clientX, y0: e.clientY, t0: performance.now(), lx: e.clientX, ly: e.clientY, lt: performance.now(), vx: 0, vy: 0, zx: zoom.x, zy: zoom.y, type: e.pointerType };
+    // A mouse on a video only clicks it: dragging it pages or dismisses
+    // nothing.
+    if (e.target.tagName === 'VIDEO' && e.pointerType === 'mouse') g.still = true;
   });
 
   stage.addEventListener('pointermove', function (e) {
@@ -847,7 +849,8 @@ var slideshow = (function () {
     g.lx = e.clientX; g.ly = e.clientY; g.lt = now;
     var mx2 = e.clientX - g.x0, my2 = e.clientY - g.y0;
     if (g.mode === 'pending' && Math.hypot(mx2, my2) > 8) {
-      if (zoom.z > 1) g.mode = 'pan';
+      if (g.still) g.mode = 'none';
+      else if (zoom.z > 1) g.mode = 'pan';
       else if (Math.abs(mx2) >= Math.abs(my2)) g.mode = 'swipe';
       else if (my2 > 0) g.mode = 'dismiss';
       else g.mode = 'none';
@@ -873,6 +876,7 @@ var slideshow = (function () {
     }
   });
 
+  var DISMISS_FLICK = 48;
   function pointerEnd(e) {
     if (!pointers.has(e.pointerId)) return;
     pointers.delete(e.pointerId);
@@ -892,7 +896,9 @@ var slideshow = (function () {
       else if ((mx > W * 0.18 || gs.vx > 0.45) && idx > 0) go(idx - 1, durationFor(gs.vx));
       else { dx = 0; position(320); }
     } else if (gs.mode === 'dismiss') {
-      if (my > H * 0.18 || gs.vy > 0.6) requestClose();
+      // A flick counts only once it has gone somewhere: a finger
+      // that slides a little as it taps is still a tap's.
+      if (my > H * 0.18 || (gs.vy > 0.6 && my > DISMISS_FLICK)) requestClose();
       else {
         dlg.querySelector('.ss-bg').style.opacity = '';
         position(320);
@@ -907,28 +913,93 @@ var slideshow = (function () {
   stage.addEventListener('pointerup', pointerEnd);
   stage.addEventListener('pointercancel', pointerEnd);
 
+  // ---- Taps ----
+  // A tap waits out TAP_MS for a second one, which makes it a double
+  // tap: on a photo that zooms; on a video, on its left or right third,
+  // it skips back or on by SKIP_S seconds, and each tap more on that
+  // side within TAP_MS of the last skips as much again (three taps are
+  // twenty seconds). Its middle third, the dock's band and the room
+  // around the video skip nothing: a double tap there is one tap.
+  //
+  // A single tap is what's left once no second one came: on a touch
+  // screen it shows or hides the controls; a mouse plays or pauses a
+  // video, and closes the slideshow from the room around the slide,
+  // but only out of full screen and away from the controls (nearControl),
+  // so a click that misses a button never leaves. Full screen ends only
+  // when asked: its button, F, Escape, the browser's own way out, or a
+  // swipe down.
+  var TAP_MS = 300, SKIP_S = 10, NEAR_PX = 32;
+  var skipRun = null;
+
+  // Where a tap at (x, y) is on the current video: -1 or 1 on its left
+  // or right third, 0 anywhere else on a video's slide, null on a photo.
+  function tapZone(x, y) {
+    var m = currentMedia();
+    if (!m || m.tagName !== 'VIDEO' || dock.current() !== m) return null;
+    if (dock.covers(x, y)) return 0;
+    // Filling the screen, the video runs past its edges: its thirds
+    // are of the part that's seen.
+    var r = m.getBoundingClientRect(), f = frame.getBoundingClientRect();
+    var left = Math.max(r.left, f.left), right = Math.min(r.right, f.width ? f.right : r.right);
+    if (x < left || x > right || y < r.top || y > r.bottom || right <= left) return 0;
+    var at = (x - left) / (right - left);
+    return at < 1 / 3 ? -1 : at > 2 / 3 ? 1 : 0;
+  }
+
+  function skip(run, x, y) {
+    run.n++;
+    dock.skip(run.dir * SKIP_S, run.dir * SKIP_S * run.n, x, y);
+  }
+
+  // Whether (x, y) is on or near one of the slideshow's controls.
+  function nearControl(x, y) {
+    var els = dlg.querySelectorAll('.ss-top, .ss-nav, .ss-strip, .vd-panel');
+    for (var i = 0; i < els.length; i++) {
+      var r = els[i].getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      if (x >= r.left - NEAR_PX && x <= r.right + NEAR_PX && y >= r.top - NEAR_PX && y <= r.bottom + NEAR_PX) return true;
+    }
+    return false;
+  }
+
+  function singleTap(p) {
+    if (p.type !== 'mouse') { toggleChrome(); return; }
+    var m = currentMedia();
+    if (m && m.tagName === 'VIDEO' && p.target === m && dock.current() === m) { dock.act('toggle'); return; }
+    if (isFullscreen() || nearControl(p.x, p.y)) { showChrome(); return; }
+    if (p.target === stage || p.target.classList.contains('slide')) requestClose();
+  }
+
   function tap(x, y, type, target) {
-    var now = performance.now();
-    if (lastTap && now - lastTap.t < 300 && Math.hypot(x - lastTap.x, y - lastTap.y) < 30) {
-      clearTimeout(tapTimer);
-      lastTap = null;
-      // On a video, a double tap skips back or on by ten seconds,
-      // after the side it's on.
-      var m = currentMedia();
-      if (m && m.tagName === 'VIDEO' && dock.current() === m) {
-        var r = m.getBoundingClientRect();
-        dock.act(x < r.left + r.width / 2 ? 'seek:-10' : 'seek:10');
-        return;
-      }
-      if (zoom.z > 1) resetZoom(true); else zoomAt(2.5, x, y, null, true);
+    var now = performance.now(), zone = tapZone(x, y);
+    if (skipRun && now - skipRun.t < TAP_MS && zone === skipRun.dir) {
+      skipRun.t = now;
+      skip(skipRun, x, y);
       return;
     }
-    lastTap = { t: now, x: x, y: y };
+    skipRun = null;
+    var prev = lastTap;
+    var pair = prev && now - prev.t < TAP_MS && (zone === null
+      ? prev.zone === null && Math.hypot(x - prev.x, y - prev.y) < 30
+      : zone === prev.zone);
+    if (pair) {
+      clearTimeout(tapTimer);
+      lastTap = null;
+      if (zone) {
+        skipRun = { dir: zone, n: 0, t: now };
+        skip(skipRun, x, y);
+      } else if (zone === 0) {
+        singleTap(prev);
+      } else if (zoom.z > 1) resetZoom(true);
+      else zoomAt(2.5, x, y, null, true);
+      return;
+    }
+    var p = lastTap = { t: now, x: x, y: y, zone: zone, type: type, target: target };
     clearTimeout(tapTimer);
     tapTimer = setTimeout(function () {
-      if (type !== 'mouse') toggleChrome();
-      else if (target === stage || target.classList.contains('slide')) requestClose();
-    }, 300);
+      if (lastTap === p) lastTap = null;
+      singleTap(p);
+    }, TAP_MS);
   }
 
   // Wheel: pinch-zoom on trackpads (ctrlKey) and scroll-zoom on mice;
@@ -1003,11 +1074,43 @@ var slideshow = (function () {
     if (on) scheduleAuto(); else clearTimeout(autoTimer);
   }
 
-  // ---- Fly animation between a grid tile and the slide ----
-  // Keyframes that shrink box (the media's on-screen rect) onto the
-  // tile: scaled to cover it, then clipped to its shape.
-  function flyRects(tile, box) {
-    var t = tile.getBoundingClientRect();
+  // ---- The grid tile growing into the slide, and back ----
+  // Opening from a tile, the tile's picture grows from its place in the
+  // grid into the slide's, while the backdrop and the controls fade in
+  // (.open); closing shrinks the current slide's picture back into its
+  // own tile, which may not be the one it opened from, scrolled onto
+  // the screen first. The moving picture (.ss-fly) is the whole
+  // picture at the slide's size, scaled to cover the tile and clipped
+  // to its shape (flyRects), so the tile's square crop opens out into
+  // the whole picture with nothing jumping at either end. Opening, it's
+  // the tile's own thumbnail, already decoded, so nothing waits on the
+  // network; the slide's picture takes over once it's in. It's drawn
+  // in the frame, so a gallery going full screen as it opens (a
+  // phone's) shows it too. Without a tile showing a picture, or with
+  // reduced motion, the slideshow only fades.
+  var FLY_IN_MS = 380, FLY_OUT_MS = 340;
+  // How long the moving picture takes to fade into the slide's own,
+  // and how long the slide's takes to fade in (.slide img), when it
+  // wasn't in yet.
+  var FLY_SWAP_MS = 160, SLIDE_FADE_MS = 300;
+  // How long it takes to move onto a slide that came out another size.
+  var FLY_MOVE_MS = 220;
+  // How long the flight waits for full screen to come or go.
+  var FS_WAIT_MS = 700;
+  var flight = null;
+  // How long the backdrop takes to fade in (.ss-bg), and its timer.
+  var FADE_MS = 400, fadeTimer = 0;
+
+  // The page's easing token name (page-theme.css), for an animation
+  // made in script, which can't name a custom property.
+  function easing(name, fallback) {
+    var v = getComputedStyle(root).getPropertyValue(name);
+    return (v && v.trim()) || fallback;
+  }
+
+  // Keyframes that shrink box (the media's on-screen rect) onto t (the
+  // tile's): scaled to cover it, then clipped to its shape.
+  function flyRects(t, box) {
     var f = { w: box.width, h: box.height }, fx = box.left, fy = box.top;
     var scale = Math.max(t.width / f.w, t.height / f.h);
     var ix = (f.w - t.width / scale) / 2, iy = (f.h - t.height / scale) / 2;
@@ -1022,67 +1125,180 @@ var slideshow = (function () {
     };
   }
 
+  // The moving picture over box: an image's address, or a canvas.
   function flyEl(src, box) {
-    var fly = doc.createElement('img');
+    var fly = src;
+    if (typeof src === 'string') {
+      fly = doc.createElement('img');
+      fly.alt = '';
+      fly.src = src;
+    }
     fly.className = 'ss-fly';
-    fly.alt = '';
-    fly.src = src;
+    fly.setAttribute('aria-hidden', 'true');
     fly.style.left = box.left + 'px';
     fly.style.top = box.top + 'px';
     fly.style.width = box.width + 'px';
     fly.style.height = box.height + 'px';
-    dlg.appendChild(fly);
+    frame.appendChild(fly);
     return fly;
   }
 
+  // The tile's picture, when it can fly: it's showing, and motion is
+  // on. It's the tile's thumbnail, or the video that is the tile when
+  // there's none (a frame of it is what flies, flyPicture).
   function canFly(tile) {
-    var img = tile && tile.querySelector('img');
-    return !reducedMotion.matches && img && tile.classList.contains('ready') && img.naturalWidth && img.animate ? img : null;
+    if (reducedMotion.matches || !tile || !tile.classList.contains('ready') || !tile.animate) return null;
+    var img = tile.querySelector('img');
+    if (img && img.naturalWidth) return img;
+    var v = tile.querySelector('video');
+    return v && v.readyState >= 2 && v.videoWidth ? v : null;
   }
 
-  function flyIn(tile) {
-    var img = canFly(tile);
-    if (!img) return;
-    var f = fitRect(img.naturalWidth, img.naturalHeight, CFG.thumbs ? Infinity : 2);
-    var s = stage.getBoundingClientRect();
-    var rects = flyRects(tile, { left: s.left + f.x, top: s.top + f.y, width: f.w, height: f.h });
-    var fly = flyEl(img.currentSrc || img.src, rects.box);
-    tile.classList.add('flying');
-    var slideImg = currentMedia();
-    if (slideImg) slideImg.style.visibility = 'hidden';
-    var anim = fly.animate([rects.from, rects.to], { duration: 420, easing: 'cubic-bezier(0.2, 0.9, 0.2, 1)' });
-    anim.onfinish = anim.oncancel = function () {
-      tile.classList.remove('flying');
-      var m = currentMedia();
-      var finish = function () { if (m) m.style.visibility = ''; fly.remove(); };
-      // Keep the (already decoded) grid image up until the slide's own
-      // image is ready, so there is never an empty frame.
-      if (m && m.tagName === 'IMG' && !m.classList.contains('ready')) {
-        m.style.visibility = '';
-        m.addEventListener('load', function () { setTimeout(finish, 60); }, { once: true });
-        setTimeout(finish, 4000);
-      } else if (m && m.tagName === 'VIDEO' && m.readyState < 1) {
-        // A video has a placeholder size until its metadata says
-        // how big it is; stay on the thumbnail until then.
-        m.addEventListener('loadedmetadata', function () { setTimeout(finish, 60); }, { once: true });
-        setTimeout(finish, 4000);
-      } else finish();
+  // What flies for el, an image or a video: the image's address, or a
+  // canvas with the video's frame as it stands. Null when the frame
+  // can't be had.
+  function flyPicture(el) {
+    if (el.tagName !== 'VIDEO') return el.currentSrc || el.src;
+    try {
+      var k = Math.min(1, 960 / el.videoWidth), c = doc.createElement('canvas');
+      c.width = Math.round(el.videoWidth * k);
+      c.height = Math.round(el.videoHeight * k);
+      c.getContext('2d').drawImage(el, 0, 0, c.width, c.height);
+      return c;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // Runs fn once full screen has come or gone (the slides are laid out
+  // again by then: those listeners came first), or been refused, or
+  // after FS_WAIT_MS, whichever is first.
+  var FS_EVENTS = ['fullscreenchange', 'webkitfullscreenchange', 'fullscreenerror', 'webkitfullscreenerror'];
+  function afterFullscreen(fn) {
+    var done = false, timer = 0;
+    var go = function () {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      FS_EVENTS.forEach(function (t) { doc.removeEventListener(t, go); });
+      fn();
     };
+    FS_EVENTS.forEach(function (t) { doc.addEventListener(t, go); });
+    timer = setTimeout(go, FS_WAIT_MS);
   }
 
+  // Grows tile's picture into the current slide. fs says full screen
+  // was just asked for: the slide's place is known only once it's in.
+  // A video plays as it would have, its picture hidden under the flight
+  // until it lands.
+  function flyIn(tile, fs) {
+    var img = canFly(tile), pic = img && flyPicture(img);
+    if (!pic) return;
+    // Where the tile is now, before full screen covers the page.
+    var from = tile.getBoundingClientRect();
+    var it = list[idx];
+    var f = { tile: tile, div: slides.get(idx), fly: null, anim: null };
+    flight = f;
+    tile.classList.add('flying');
+    if (f.div) f.div.classList.add('landing');
+    var start = function () {
+      if (flight !== f) return;
+      // Sized as sizeMedia will size the slide. A thumbnail's size
+      // isn't the original's: a photo's preview fills its box, and a
+      // video is taken to (settle moves onto it if it doesn't).
+      var plain = img.tagName === 'VIDEO' ? !isFullscreen() : !it.video && !CFG.thumbs;
+      var r = fitRect(img.naturalWidth || img.videoWidth, img.naturalHeight || img.videoHeight, plain ? 2 : Infinity, it.video);
+      var s = stage.getBoundingClientRect();
+      var rects = flyRects(from, { left: s.left + r.x, top: s.top + r.y, width: r.w, height: r.h });
+      f.box = rects.box;
+      f.fly = flyEl(pic, rects.box);
+      f.anim = f.fly.animate([rects.from, rects.to], { duration: FLY_IN_MS, easing: easing('--ease-out', 'cubic-bezier(0.16, 1, 0.3, 1)') });
+      f.anim.onfinish = function () { land(f); };
+    };
+    if (fs && !isFullscreen()) afterFullscreen(start); else start();
+  }
+
+  // The flight is over. The moving picture stays until the slide's own
+  // is in (a video's once it knows its size), so there's never an
+  // empty frame, then gives way to it (settle).
+  function land(f) {
+    if (flight !== f) return;
+    f.tile.classList.remove('flying');
+    var m = f.div && f.div.isConnected && f.div.firstChild, ev = null;
+    if (m && m.tagName === 'IMG' && !m.classList.contains('ready')) ev = 'load';
+    else if (m && m.tagName === 'VIDEO' && m.readyState < 1) ev = 'loadedmetadata';
+    if (!ev) { settle(f); return; }
+    // A photo fades in (SLIDE_FADE_MS), still hidden under the flight.
+    m.addEventListener(ev, function () { f.timer = setTimeout(function () { settle(f); }, ev === 'load' ? SLIDE_FADE_MS : 0); }, { once: true });
+    f.timer = setTimeout(function () { settle(f); }, 4000);
+  }
+
+  // The moving picture gives way to the slide's: it fades into it, or,
+  // when the slide came out another size or place (a video's thumbnail
+  // doesn't say how big the video is), first moves onto it.
+  function settle(f) {
+    if (flight !== f) return;
+    clearTimeout(f.timer);
+    var fly = f.fly, box = f.box, m = slides.get(idx) === f.div && f.div.firstChild;
+    var b = m && m.getBoundingClientRect();
+    var done = function () {
+      if (flight !== f) return;
+      flight = null;
+      fly.remove();
+    };
+    if (b && b.width && Math.max(Math.abs(b.left - box.left), Math.abs(b.top - box.top), Math.abs(b.width - box.width), Math.abs(b.height - box.height)) > 2) {
+      f.anim = fly.animate([{ transform: 'none' }, {
+        transform: 'translate(' + (b.left + b.width / 2 - box.left - box.width / 2) + 'px,' + (b.top + b.height / 2 - box.top - box.height / 2) + 'px) ' +
+          'scale(' + b.width / box.width + ',' + b.height / box.height + ')'
+      }], { duration: FLY_MOVE_MS, easing: easing('--ease', 'cubic-bezier(0.32, 0.72, 0, 1)'), fill: 'forwards' });
+      f.anim.onfinish = function () {
+        if (f.div) f.div.classList.remove('landing');
+        done();
+      };
+      return;
+    }
+    if (f.div) f.div.classList.remove('landing');
+    f.anim = fly.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FLY_SWAP_MS, easing: 'linear', fill: 'forwards' });
+    f.anim.onfinish = done;
+  }
+
+  // Stops a flight still on its way, for closing.
+  function dropFlight() {
+    var f = flight;
+    if (!f) return;
+    flight = null;
+    clearTimeout(f.timer);
+    if (f.anim) { f.anim.onfinish = null; f.anim.cancel(); }
+    if (f.fly) f.fly.remove();
+    f.tile.classList.remove('flying');
+    if (f.div) f.div.classList.remove('landing');
+  }
+
+  // What shrinks back from m into the tile showing pic: m's own
+  // picture when it's in (a video's frame where it was left), else the
+  // tile's. The tile needn't show one yet (the grid may have just laid
+  // it out again, leaving full screen); null when neither has one.
+  function flySource(m, pic) {
+    var ready = m.tagName === 'IMG' ? m.classList.contains('ready') : m.readyState >= 2 && m.videoWidth;
+    return (ready && flyPicture(m)) || (pic && flyPicture(pic)) || null;
+  }
+
+  // Shrinks m, which was at box, into the current item's tile, after
+  // scrolling the grid to it; done gets the tile (null without one).
   function flyOut(m, box, done) {
     var it = list[idx];
-    var tile = !it.video && grid ? grid.reveal(it) : null;
-    if (!canFly(tile) || !m || m.tagName !== 'IMG' || !m.classList.contains('ready')) { done(); return; }
-    var rects = flyRects(tile, { left: box.left, top: box.top, width: box.width, height: box.height });
-    var fly = flyEl(m.currentSrc || m.src, rects.box);
+    var tile = grid && it ? grid.reveal(it) : null;
+    var src = !reducedMotion.matches && tile && tile.animate && m && box && box.width && flySource(m, canFly(tile));
+    if (!src) { done(tile); return; }
+    var rects = flyRects(tile.getBoundingClientRect(), box);
+    var fly = flyEl(src, rects.box);
     tile.classList.add('flying');
     m.style.visibility = 'hidden';
-    var anim = fly.animate([rects.to, rects.from], { duration: 360, easing: 'cubic-bezier(0.3, 0, 0.1, 1)', fill: 'forwards' });
+    var anim = fly.animate([rects.to, rects.from], { duration: FLY_OUT_MS, easing: easing('--ease', 'cubic-bezier(0.32, 0.72, 0, 1)'), fill: 'forwards' });
     anim.onfinish = anim.oncancel = function () {
       tile.classList.remove('flying');
       fly.remove();
-      done();
+      done(tile);
     };
   }
 
@@ -1103,6 +1319,12 @@ var slideshow = (function () {
     strip.innerHTML = '';
     dlg.querySelector('.ss-bg').style.opacity = '';
     root.classList.add('ss-lock');
+    // The page keeps its own color under the backdrop while that fades
+    // in (ss-fading), so the grid around the growing picture dims rather
+    // than going black at once.
+    root.classList.add('ss-fading');
+    clearTimeout(fadeTimer);
+    fadeTimer = setTimeout(function () { if (!closing) root.classList.remove('ss-fading'); }, FADE_MS);
     if (grid) grid.dropPreviews();
     dlg.showModal();
     measure();
@@ -1116,11 +1338,16 @@ var slideshow = (function () {
     mountWindow();
     position(0);
     updateInfo();
+    // Back closes it, onto the tile of the slide it closes on (flyOut
+    // scrolls the grid there): the browser mustn't then scroll the page
+    // back to where it was. Closed, the page's entry is restored as
+    // usual again (a reload).
+    try { history.scrollRestoration = 'manual'; } catch (e) { }
     try { history.pushState({ gowsSlideshow: true }, ''); } catch (e) { }
     requestAnimationFrame(function () { dlg.classList.add('open'); });
-    // The fly image is drawn by the dialog, outside the full-screen
-    // element, so a gallery that opens full screen skips the flight.
-    if (!autoFs) flyIn(tile);
+    // The tile's picture grows into the slide, into full screen too
+    // when it's going there.
+    flyIn(tile, autoFs);
     showChrome();
     setAuto(!!autoplay);
     playCurrentVideo();
@@ -1135,6 +1362,7 @@ var slideshow = (function () {
   function close() {
     if (!isOpen || closing) return;
     closing = true;
+    dropFlight();
     setAuto(false);
     info.close(true);
     accent.clear('ss');
@@ -1145,10 +1373,27 @@ var slideshow = (function () {
     if (m && m.tagName === 'VIDEO') m.pause();
     dock.detach();
     clearHash();
+    var fs = isFullscreen();
     exitFullscreen();
     dlg.querySelector('.ss-bg').style.opacity = '0';
     dlg.classList.remove('open');
-    flyOut(m, box, function () {
+    clearTimeout(fadeTimer);
+    root.classList.add('ss-fading');
+    // Out of full screen, the picture flies from where the window shows
+    // it, once the slides are laid out there, and the grid too: it lays
+    // itself out for the window's width (its ResizeObserver) in the
+    // next frame.
+    var fly = function () {
+      if (fs) {
+        m = currentMedia();
+        box = m && m.getBoundingClientRect();
+      }
+      flyOut(m, box, landed);
+    };
+    var later = function () { requestAnimationFrame(function () { requestAnimationFrame(fly); }); };
+    if (fs && isFullscreen()) afterFullscreen(later); else if (fs) later(); else fly();
+    // Focus goes back to the grid, on the tile of the slide closed on.
+    function landed(tile) {
       resetZoom(false);
       dx = 0;
       setTimeout(function () {
@@ -1157,11 +1402,13 @@ var slideshow = (function () {
         Array.prototype.slice.call(strip.querySelectorAll('img')).forEach(thumbLoader.cancel);
         strip.innerHTML = '';
         dlg.close();
-        root.classList.remove('ss-lock');
+        root.classList.remove('ss-lock', 'ss-fading');
         isOpen = false;
         closing = false;
+        try { history.scrollRestoration = 'auto'; } catch (e) { }
+        if (tile && tile.isConnected) tile.focus({ preventScroll: true });
       }, reducedMotion.matches ? 0 : 200);
-    });
+    }
   }
 
   addEventListener('popstate', function () { if (isOpen) close(); });
@@ -1176,11 +1423,17 @@ var slideshow = (function () {
     requestClose();
   });
 
-  $('ss-close').addEventListener('click', requestClose);
+  // A tap the browser moved onto these from beside them isn't theirs
+  // (tapMissed): leaving takes a tap on the button itself.
+  $('ss-close').addEventListener('click', function (e) {
+    if (!tapMissed(this, e)) requestClose();
+  });
   btnPrev.addEventListener('click', function () { step(-1); });
   btnNext.addEventListener('click', function () { step(1); });
   btnAuto.addEventListener('click', function () { setAuto(!auto); });
-  btnFull.addEventListener('click', toggleFullscreen);
+  btnFull.addEventListener('click', function (e) {
+    if (!tapMissed(btnFull, e)) toggleFullscreen();
+  });
 
   dlg.addEventListener('keydown', function (e) {
     if (!isOpen) return;

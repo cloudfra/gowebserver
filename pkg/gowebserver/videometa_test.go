@@ -178,7 +178,7 @@ func videoMetaServer(t *testing.T, dir, bin string, thumbs bool) http.Handler {
 			t.Fatal(err)
 		}
 	}
-	h, closeFS, err := newHandlerFromFS(dir, &monitoringContext{}, th, ff)
+	h, closeFS, err := newHandlerFromFS(dir, &monitoringContext{}, th, ff, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

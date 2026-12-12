@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,8 @@ import (
 	gomainTesting "github.com/cloudfra/gomain/testing"
 	gowsTesting "github.com/cloudfra/gowebserver/internal/gowebserver/testing"
 	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 var (
@@ -464,4 +467,58 @@ func TestNormalizeHTTPPath(t *testing.T) {
 			}
 		})
 	}
+}
+
+// With no root to serve, each serve path has its handler, and each its
+// own write setup: a local folder is opened in trash mode, an archive is
+// read-only, and the generated root index answers no write.
+func TestServeWriteNoRoot(t *testing.T) {
+	dir, data := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "x.txt"), "x")
+	baseURL, closer := serveAsync(t, &Config{
+		Serve: []Serve{
+			{Source: dir, Endpoint: "/a"},
+			{Source: gowsTesting.MustZipFilePath(t), Endpoint: "/e"},
+		},
+		Write: deleteOn,
+	})
+	defer closer()
+
+	assert.Equal(t, ok("x.txt"), deleteResults(t, postWrite(t, http.MethodPost, baseURL+"/a/?write", "application/json", deleteBody(t, "x.txt"), nil)))
+	assert.NoFileExists(t, filepath.Join(dir, "x.txt"))
+	if runtime.GOOS == "linux" {
+		assert.FileExists(t, filepath.Join(data, "Trash", "files", "x.txt"))
+	}
+
+	a := postWrite(t, http.MethodPost, baseURL+"/e/?write", "application/json", deleteBody(t, "site.js"), nil)
+	assert.Equal(t, http.StatusForbidden, a.status, a.body)
+	assert.Equal(t, map[string]string{"error": "read-only", "reason": "archive"}, writeError(t, a))
+	resp, err := http.Get(baseURL + "/e/site.js")
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+
+	a = postWrite(t, http.MethodPost, baseURL+"/?write", "application/json", deleteBody(t, "a"), nil)
+	assert.NotContains(t, a.contentType, "application/json")
+	assert.DirExists(t, dir)
+}
+
+// A server stopping commits what's queued before it returns.
+func TestServeCommitsOnStop(t *testing.T) {
+	linuxTrash(t)
+	dir, data := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "x.txt"), "x")
+	cfg := deleteOn
+	cfg.Delete.Undo = time.Hour
+	baseURL, closer := serveAsync(t, &Config{
+		Serve: []Serve{{Source: dir, Endpoint: "/"}},
+		Write: cfg,
+	})
+	got := deleteResults(t, postWrite(t, http.MethodPost, baseURL+"/?write", "application/json", deleteBody(t, "x.txt"), nil))
+	require.Len(t, got, 1)
+	assert.NotEmpty(t, got[0].ID)
+	assert.FileExists(t, filepath.Join(dir, "x.txt"))
+	closer()
+	assert.NoFileExists(t, filepath.Join(dir, "x.txt"))
+	assert.FileExists(t, filepath.Join(data, "Trash", "files", "x.txt"))
 }

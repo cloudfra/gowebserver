@@ -3,8 +3,10 @@
 // name and its size, fading out toward the name, so a library kept in
 // many nested folders can be browsed without opening each one. Once the
 // strip is in, its most vivid color (vividColor, as the page takes its
-// accent from its photos) tints the folder's row; a folder of gray or
-// muted photos keeps the usual look. The server picks them (the folder's URL with
+// accent from its photos) tints the folder's icon, and only its icon:
+// the row itself keeps the list's look, so the color marks the folder
+// without reading as a selected line. A folder of gray or muted photos
+// keeps the usual icon. The server picks them (the folder's URL with
 // ?preview, see folderpreview.go); it's asked only for folders that come
 // near the screen, a couple at a time, and the thumbnails go through the
 // thumbnail queue as heavy ones, so a strip never holds up a folder's own
@@ -16,9 +18,9 @@
 var folderPreviews = (function () {
   if (!CFG.thumbs || !window.IntersectionObserver || !window.fetch) return null;
   var LIMIT = 2, waiting = [], asking = 0;
-  // The strip's thumbnails are this many CSS pixels square (.row-strip
-  // img in the stylesheet).
-  var THUMB = 40, GAP = 4;
+  // The strip's thumbnails are density().thumb CSS pixels square
+  // (.row-strip img, --strip-thumb in the stylesheet), GAP apart.
+  var GAP = 4;
 
   // A preview's item it, of the folder at url, as the grid has its items.
   function itemOf(url, it) {
@@ -44,7 +46,10 @@ var folderPreviews = (function () {
       .then(function () { asking--; next(); });
   }
 
-  function show(row, f) {
+  // keep: thumbnails already loaded, by URL, from a strip this one
+  // replaces (restrip): they go in as they are, so a strip made again
+  // never shows empty while the same pictures load again.
+  function show(row, f, keep) {
     if (row.querySelector('.row-strip')) return;
     var url = f.url + '/';
     // A video's thumbnail needs the server to grab frames.
@@ -59,7 +64,7 @@ var folderPreviews = (function () {
     // it fades out at.
     row.classList.add('has-strip');
     main.insertBefore(strip, meta);
-    var room = strip.clientWidth;
+    var room = strip.clientWidth, THUMB = density().thumb;
     if (room < THUMB) {
       // A long name leaves no room.
       strip.remove();
@@ -75,22 +80,44 @@ var folderPreviews = (function () {
     if (f.tint) paint(row, f.tint);
     var settled = 0;
     items.forEach(function (it, i) {
-      var item = strip.all[i];
-      var img = doc.createElement('img');
-      img.alt = '';
-      img.decoding = 'async';
-      img.draggable = false;
-      strip.appendChild(img);
-      thumbLoader.load(img, tileThumbURL(item, THUMB), function (ok) {
+      var item = strip.all[i], url = tileThumbURL(item, THUMB);
+      var img = keep && keep.get(url);
+      function done(ok) {
         if (ok) img.classList.add('ready'); else img.remove();
         if (++settled < items.length) return;
         strip._settled = true;
         if (f.tint === undefined && !f.tinting) tint(strip, f);
-      }, false, true);
+      }
+      if (img) {
+        keep.delete(url);
+        img._item = item;
+        strip.appendChild(img);
+        done(true);
+        return;
+      }
+      img = doc.createElement('img');
+      img.alt = '';
+      img.decoding = 'async';
+      img.draggable = false;
+      img._item = item;
+      strip.appendChild(img);
+      thumbLoader.load(img, url, done, false, true);
     });
   }
 
-  // Tints the folder's row with the most vivid color of its strip's
+  // Takes row's loaded thumbnails out of its strip, by URL, for the strip
+  // made in its place (show's keep).
+  function loaded(row) {
+    var keep = new Map();
+    row.querySelectorAll('.row-strip > img.ready').forEach(function (img) {
+      if (!img._thumbURL || !img.src || keep.has(img._thumbURL)) return;
+      img.remove();
+      keep.set(img._thumbURL, img);
+    });
+    return keep;
+  }
+
+  // Tints the folder's icon with the most vivid color of its strip's
   // thumbnails, the nearest ones (by the size) counting most. Lightness
   // is left to the theme (--accent-l), as for the page's accent. The row
   // the color is for may be dropped and built again while it's worked
@@ -113,10 +140,23 @@ var folderPreviews = (function () {
     });
   }
 
+  // The color goes on the icon's chip (.chip.tinted), never on the row.
   function paint(row, col) {
-    row.style.setProperty('--row-h', col.h.toFixed(1));
-    row.style.setProperty('--row-c', col.c.toFixed(3));
-    row.classList.add('row-accent');
+    var chip = row.querySelector('.chip');
+    if (!chip) return;
+    chip.style.setProperty('--tint-h', col.h.toFixed(1));
+    chip.style.setProperty('--tint-c', col.c.toFixed(3));
+    chip.classList.add('tinted');
+  }
+
+  // Takes row's strip away (its thumbnails canceled), for it to be shown
+  // again.
+  function unshow(row) {
+    var strip = row.querySelector('.row-strip');
+    if (!strip) return;
+    strip.querySelectorAll('img').forEach(thumbLoader.cancel);
+    strip.remove();
+    row.classList.remove('has-strip');
   }
 
   // A folder near the screen: its strip, from the answer it already has,
@@ -133,6 +173,7 @@ var folderPreviews = (function () {
     next();
   }, { rootMargin: '300px 0px' });
   var slides = stripSlideshow();
+  var bubbles = stripBubble(slides);
 
   return {
     // The list built row for entry f. It gets its strip once it's near
@@ -149,12 +190,30 @@ var folderPreviews = (function () {
     // can drop it under the pointer, its slideshow playing.
     unwatch: function (row, f) {
       if (f.kind !== 2) return;
+      if (bubbles) bubbles.drop(row);
       if (slides && slides.isOpen(row)) slides.close();
       seen.unobserve(row);
       var i = waiting.indexOf(f);
       if (i >= 0) waiting.splice(i, 1);
       if (f.row === row) f.row = null;
       row.querySelectorAll('.row-strip img').forEach(thumbLoader.cancel);
+    },
+    // The density changed (density.js): a strip's thumbnails are another
+    // size, so as many fit as did no longer. Each strip in the page is
+    // made again from the answer it has, at the new size.
+    restrip: function (rows) {
+      if (slides && slides.isOpen()) slides.close();
+      rows.forEach(function (row) {
+        var f = row._file;
+        if (!f || f.kind !== 2 || !row.querySelector('.row-strip')) return;
+        if (bubbles) bubbles.drop(row);
+        // Its pictures loaded at a size the new one asks for too go
+        // straight into the new strip: the strips change size, they
+        // don't go blank.
+        var keep = loaded(row);
+        unshow(row);
+        if (f.preview && f.row === row) show(row, f, keep);
+      });
     }
   };
 })();
@@ -172,27 +231,47 @@ var folderPreviews = (function () {
 // at the strip's own thumbnail size, so nothing new is asked of the
 // server beyond the next few thumbnails, which go through the
 // thumbnail queue like the strip's. With reduced motion asked for, the
-// strip stays as it is.
+// strip stays as it is. It holds still while the pointer is on one of
+// its pictures, or one is bubbling out (stripBubble), so what the
+// pointer is on stays under it.
 function stripSlideshow() {
   var hp = window.gowsHoverPanel;
   if (!hp) return;
-  // How long each step shows, and the strip's thumbnails' size and gap
-  // (as in folderPreviews).
-  var STEP = 700, THUMB = 40, GAP = 4;
-  var show = null;
+  // How long each step shows, and the strip's thumbnails' gap (as in
+  // folderPreviews; their size is density().thumb).
+  var STEP = 700, GAP = 4;
+  // show is the slideshow playing; held whether it's to hold still.
+  var show = null, held = false;
 
   function stripOf(row) {
     return row.querySelector('.row-strip');
   }
 
-  // Loads frame i of the track, if it isn't loading already.
+  // Loads frame i of the track, if it isn't loading already. A picture
+  // the strip beneath has already loaded at that size is the frame's at
+  // once: the slideshow opens over the strip showing what it showed, not
+  // empty slots waiting their turn in the thumbnail queue.
   function want(track, i) {
     var img = track.children[i];
     if (!img || img._wanted) return;
     img._wanted = true;
-    thumbLoader.load(img, tileThumbURL(img._item, THUMB), function (ok) {
+    var url = tileThumbURL(img._item, density().thumb);
+    if (track._have.has(url)) {
+      img.src = url;
+      img.classList.add('ready');
+      img._settled = true;
+      return;
+    }
+    thumbLoader.load(img, url, function (ok) {
+      img._settled = true;
       if (ok) img.classList.add('ready');
     }, false, true);
+  }
+  // Whether frame i has loaded (or failed to): the slideshow steps only
+  // onto one that has, so an empty slot never comes into view.
+  function settled(track, i) {
+    var img = track.children[i];
+    return !img || !!img._settled;
   }
 
   function play(row) {
@@ -204,12 +283,18 @@ function stripSlideshow() {
     // The folder's photos, then from the first again, round as often as
     // it takes to fill the strip once more past the last: wherever the
     // loop is, every slot has a photo, and its end looks like its start.
+    var THUMB = density().thumb;
     var fit = Math.max(1, Math.floor((strip.clientWidth + GAP) / (THUMB + GAP)));
     var panel = doc.createElement('span');
     panel.className = 'strip-show hover-panel';
     panel.setAttribute('aria-hidden', 'true');
     var track = doc.createElement('span');
     track.className = 'strip-track';
+    // What the strip shows already, by URL.
+    track._have = new Set();
+    strip.querySelectorAll('.row-strip > img.ready').forEach(function (img) {
+      if (img._thumbURL && img.src) track._have.add(img._thumbURL);
+    });
     var frames = [];
     for (var f = 0; f < all.length + fit + 1; f++) frames.push(all[f % all.length]);
     frames.forEach(function (item) {
@@ -223,27 +308,33 @@ function stripSlideshow() {
     panel.appendChild(track);
     strip.appendChild(panel);
     for (var i = 0; i <= fit + 1; i++) want(track, i);
-    var s = show = { row: row, panel: panel, track: track, k: 0, timer: 0 };
+    var s = show = { row: row, panel: panel, track: track, k: 0, timer: 0, held: held };
     function step() {
-      if (show !== s) return;
+      if (show !== s || s.held) return;
+      // The frame this step brings fully into view isn't in yet: wait.
+      if (!settled(track, s.k + fit)) {
+        want(track, s.k + fit);
+        s.timer = setTimeout(step, STEP / 2);
+        return;
+      }
       s.k++;
       track.classList.remove('jump');
       track.style.transform = 'translateX(' + s.k * (THUMB + GAP) + 'px)';
       want(track, s.k + fit + 1);
-      if (s.k >= all.length) {
-        // On the copy of the start: back to the start, unseen.
-        s.timer = setTimeout(function () {
-          if (show !== s) return;
-          s.k = 0;
-          track.classList.add('jump');
-          track.style.transform = '';
-          s.timer = setTimeout(step, STEP / 2);
-        }, STEP / 2);
-        return;
-      }
-      s.timer = setTimeout(step, STEP);
+      s.timer = setTimeout(s.k >= all.length ? back : step, s.k >= all.length ? STEP / 2 : STEP);
     }
-    s.timer = setTimeout(step, STEP);
+    // On the copy of the start: back to the start, unseen.
+    function back() {
+      if (show !== s || s.held) return;
+      s.k = 0;
+      track.classList.add('jump');
+      track.style.transform = '';
+      s.timer = setTimeout(step, STEP / 2);
+    }
+    s.resume = function () {
+      s.timer = setTimeout(s.k >= all.length ? back : step, STEP);
+    };
+    if (!s.held) s.timer = setTimeout(step, STEP);
     // A frame after it's in the page, so the reveal transitions.
     requestAnimationFrame(function () { if (show === s) hp.show(panel, true); });
   }
@@ -261,9 +352,19 @@ function stripSlideshow() {
     }, 300);
   }
 
+  // Holds the slideshow still (on) or lets it step on again.
+  function hold(on) {
+    held = !!on;
+    var s = show;
+    if (!s || s.held === held) return;
+    s.held = !!on;
+    clearTimeout(s.timer);
+    if (!on) s.resume();
+  }
+
   // The list builds and drops rows as the page scrolls; anchors are
   // looked up as events come, so a row built again is one too.
-  return hp.attach(doc.body, '.row.has-strip', {
+  var ctl = hp.attach(doc.body, '.row.has-strip', {
     // Off the row, it closes at once: there's nothing to move into. Each
     // row waits out its own dwell (no move), so a sweep down the list
     // plays nothing.
@@ -275,4 +376,193 @@ function stripSlideshow() {
     open: play,
     close: stop,
   });
+  return { isOpen: ctl.isOpen, close: ctl.close, hold: hold };
+}
+
+// ===== A strip's picture bubbling out =====
+// A strip's thumbnails are small. Resting the pointer on one, in the
+// strip or in its slideshow, bubbles it out: a larger copy grows from
+// it with a little overshoot, floating over the list beside it, and a
+// video plays there, muted. Moving along the strip moves the bubble at
+// once from picture to picture; moving off them puts it back. While the
+// pointer is on a picture the slideshow holds still. It's a hover panel
+// nested in the row's (page-theme/hover-panel.js), so the slideshow
+// stays open beneath it. The pointer can go from the picture onto the
+// bubble (hover-panel.js's aim: on its way there, the rows and pictures
+// it crosses are passed over), where it lights up and wobbles a little,
+// to say it can be picked up; leaving both closes it. Dragging it
+// detaches it into a picture in picture (pip, pip.js) that stays on the
+// page. A click on the thumbnail still opens the folder. Its picture is
+// the file's, sized to fit the bubble, ahead of the thumbnail queue;
+// until it's in, the strip's own thumbnail, which is already loaded,
+// shows in its place. With reduced motion asked for it just appears,
+// and doesn't wobble.
+function stripBubble(slides) {
+  var hp = window.gowsHoverPanel;
+  if (!hp) return;
+  // The bubble's largest box, how long the pointer rests on a picture
+  // before it opens, and how far it keeps from the picture and from the
+  // window's edges.
+  var BOX_W = 320, BOX_H = 240, DWELL = 300, GAP = 10, EDGE = 8;
+  var PICS = '.row-strip > img, .strip-track > img';
+  // How far the pointer, pressed on the bubble, moves before it's a drag.
+  var DRAG = 4;
+  var bubble = null, onPic = false;
+
+  function sync() {
+    if (slides) slides.hold(onPic || !!bubble);
+  }
+
+  // The bubble's box for picture pic: its ratio fit in BOX_W by BOX_H,
+  // centered over pic, or under it when there's no room above, and
+  // inside the window.
+  function place(pic) {
+    var r = pic.getBoundingClientRect();
+    var ratio = pic.naturalWidth && pic.naturalHeight ? pic.naturalWidth / pic.naturalHeight : 1;
+    var w = BOX_W, h = Math.round(BOX_W / ratio);
+    if (h > BOX_H) { h = BOX_H; w = Math.round(BOX_H * ratio); }
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    var left = Math.max(EDGE, Math.min(cx - w / 2, vw - w - EDGE));
+    var top = r.top - GAP - h;
+    if (top < EDGE) top = Math.min(r.bottom + GAP, vh - h - EDGE);
+    return { left: left, top: top, w: w, h: h, ox: cx - left, oy: cy - top, from: Math.max(r.width, r.height) / Math.max(w, h) };
+  }
+
+  function name(item) {
+    var parts = item.url.split('/');
+    try { return decodeURIComponent(parts[parts.length - 1]); } catch (e) { return parts[parts.length - 1]; }
+  }
+
+  function open(pic) {
+    shut();
+    var item = pic._item, box = place(pic);
+    var el = doc.createElement('div');
+    el.className = 'strip-bubble hover-panel' + (item.video ? ' video' : '');
+    el.setAttribute('aria-hidden', 'true');
+    el.style.left = box.left + 'px';
+    el.style.top = box.top + 'px';
+    el.style.width = box.w + 'px';
+    el.style.height = box.h + 'px';
+    el.style.transformOrigin = box.ox + 'px ' + box.oy + 'px';
+    el.style.setProperty('--bubble-from', box.from.toFixed(3));
+    // The strip's thumbnail at once, the sharper picture over it.
+    var low = doc.createElement('img');
+    low.alt = '';
+    low.className = 'low';
+    low.src = pic.currentSrc || pic.src;
+    var img = doc.createElement('img');
+    img.alt = '';
+    img.decoding = 'async';
+    el.appendChild(low);
+    el.appendChild(img);
+    var b = bubble = { pic: pic, el: el, img: img, video: null };
+    thumbLoader.load(img, pipPictureURL(item.url, box.w, box.h), function (ok) {
+      if (ok) img.classList.add('ready');
+    }, true);
+    if (item.video) {
+      // As a video tile's hover preview (tileVideo, grid.js): muted, so
+      // the browser lets it play on its own, looping, in place.
+      var v = b.video = doc.createElement('video');
+      v.muted = true;
+      v.defaultMuted = true;
+      v.autoplay = true;
+      v.loop = true;
+      v.playsInline = true;
+      v.disablePictureInPicture = true;
+      v.setAttribute('muted', '');
+      v.setAttribute('playsinline', '');
+      v.preload = 'auto';
+      v.addEventListener('playing', function () { v.classList.add('ready'); });
+      v.src = item.url;
+      el.appendChild(v);
+      var p = v.play();
+      if (p && p.catch) p.catch(function () { });
+    }
+    var cap = doc.createElement('span');
+    cap.className = 'strip-bubble-name';
+    cap.textContent = name(item);
+    el.appendChild(cap);
+    b.name = cap.textContent;
+    // The pointer on it: lit up, a little wobble, a hand to grab it with.
+    el.addEventListener('pointerenter', function () { if (bubble === b) el.classList.add('grab'); });
+    el.addEventListener('pointerleave', function () { el.classList.remove('grab'); });
+    // Pressed and pulled: it comes away as a picture in picture.
+    var press = null;
+    el.addEventListener('pointerdown', function (e) {
+      if (bubble !== b || e.button) return;
+      press = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      try { el.setPointerCapture(e.pointerId); } catch (err) { }
+      e.preventDefault();
+    });
+    el.addEventListener('pointermove', function (e) {
+      if (!press || bubble !== b || e.pointerId !== press.id) return;
+      if (Math.abs(e.clientX - press.x) < DRAG && Math.abs(e.clientY - press.y) < DRAG) return;
+      detach(b, press, e);
+    });
+    function unpress() { press = null; }
+    el.addEventListener('pointerup', unpress);
+    el.addEventListener('pointercancel', unpress);
+    doc.body.appendChild(el);
+    sync();
+    // A frame after it's in the page, so it grows.
+    requestAnimationFrame(function () { if (bubble === b) hp.show(el, true); });
+  }
+
+  // The bubble b, dragged: no longer the hover panel's, it's a picture in
+  // picture, its video playing on and the pointer still holding it.
+  function detach(b, press, e) {
+    bubble = null;
+    hp.close();
+    sync();
+    pip.add({ el: b.el, img: b.img, video: b.video, name: b.name, kind: 'strip' }, press, e);
+  }
+
+  function shut() {
+    var b = bubble;
+    if (!b) return;
+    bubble = null;
+    hp.show(b.el, false);
+    thumbLoader.cancel(b.img);
+    if (b.video) {
+      b.video.pause();
+      b.video.removeAttribute('src');
+      b.video.load();
+    }
+    setTimeout(function () { b.el.remove(); }, 300);
+    sync();
+  }
+
+  // The slideshow holds still as soon as the pointer is on a picture,
+  // before the bubble's dwell ends.
+  doc.body.addEventListener('pointerover', function (e) {
+    var t = e.target;
+    var now = !!(t && t.closest && t.closest(PICS)) && hp.canHover(e);
+    if (now === onPic) return;
+    onPic = now;
+    sync();
+  });
+  // The bubble floats over the list: it doesn't scroll with its picture.
+  addEventListener('scroll', function () { if (bubble) ctl.close(); }, { passive: true });
+
+  var ctl = hp.attach(doc.body, PICS, {
+    nest: true,
+    move: true,
+    aim: true,
+    panel: function () { return bubble && bubble.el; },
+    dwell: DWELL,
+    grace: 150,
+    when: function (pic) {
+      return !!pic._item && pic.classList.contains('ready') && !!pic.closest('.row');
+    },
+    open: open,
+    close: shut,
+  });
+
+  return {
+    // The list is dropping row: a bubble of one of its pictures goes.
+    drop: function (row) {
+      if (bubble && row.contains(bubble.pic)) ctl.close();
+    },
+  };
 }

@@ -15,6 +15,7 @@
 package gowebserver
 
 import (
+	"bytes"
 	_ "embed"
 	"io"
 	"net/http"
@@ -29,6 +30,9 @@ import (
 
 //go:embed testdata/test-modernindex.html
 var testModernIndexHTML []byte
+
+//go:embed testdata/test-modernindex-write.html
+var testModernIndexWriteHTML []byte
 
 func TestIndexHTTPHandlerServeHTTP(t *testing.T) {
 	t.Parallel()
@@ -70,5 +74,27 @@ func TestIndexHTTPHandlerServeHTTP(t *testing.T) {
 			gowsTesting.MustFile(t, outputFile, data)
 			t.Errorf("Fix the HTML mismatch\ncp %s %s", outputFile, sourceFile)
 		}
+	}
+}
+
+// The same page with write.enabled and write.delete.enabled on, as a
+// writable folder's listing is.
+func TestIndexHTMLWrite(t *testing.T) {
+	t.Parallel()
+	const sourceFile = "pkg/gowebserver/testdata/test-modernindex-write.html"
+
+	params, _ := indexReport([]string{"/ok", "/abc"})
+	params.Write = &pageWrite{Ops: pageWriteOps{Delete: deleteOn.DeleteOn()}, Undo: 15000, Pending: []pendingStatus{}, ReadOnly: false}
+	var buf bytes.Buffer
+	if err := executeTemplate(customIndexHTML, params, &buf); err != nil {
+		t.Fatal(err)
+	}
+	data := buf.Bytes()
+
+	if diff := cmp.Diff(string(testModernIndexWriteHTML), string(data)); diff != "" {
+		t.Errorf("index mismatch (-want +got):\n%s", diff)
+		outputFile := filepath.Join(os.TempDir(), filepath.Base(sourceFile))
+		gowsTesting.MustFile(t, outputFile, data)
+		t.Errorf("Fix the HTML mismatch\ncp %s %s", outputFile, sourceFile)
 	}
 }

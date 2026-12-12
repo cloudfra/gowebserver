@@ -290,6 +290,9 @@ function vpIcon(id) {
   return '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#vd-' + id + '"/></svg>';
 }
 
+// How long a double tap's skip stays on screen after the last tap.
+var VP_SKIP_SHOW = 650;
+
 // How long the pointer rests on a button before its tooltip shows.
 var VP_TIP_DELAY = 400;
 
@@ -309,6 +312,7 @@ function VideoDock(opts) {
   };
   el.innerHTML =
     '<div class="vd-flash" aria-hidden="true"></div>' +
+    '<div class="vd-skip" aria-hidden="true"></div>' +
     '<div class="vd-cap" aria-live="off" hidden></div>' +
     '<div class="vd-panel">' +
     '<div class="vd-tl" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">' +
@@ -354,6 +358,7 @@ function VideoDock(opts) {
   var btnMute = q('.vd-mute'), volume = q('.vd-volume'), btnRate = q('.vd-rate'), rateText = q('.vd-rate-text');
   var btnCC = q('.vd-cc'), btnFull = q('.vd-full'), btnMore = q('.vd-more'), btnMarkers = q('.vd-mk-menu');
   var menu = q('.vd-menu'), menuTitle = q('.vd-menu-title'), menuList = q('.vd-menu-list');
+  var skipEl = q('.vd-skip'), skipTimer = 0;
   var cap = q('.vd-cap'), flash = q('.vd-flash'), tip = q('.vd-tip'), panel = q('.vd-panel');
 
   // Coming and going (.vd-rise, custom-index.css): the timeline first,
@@ -435,8 +440,6 @@ function VideoDock(opts) {
     el.hidden = false;
     pendingAt = at;
     EVENTS.forEach(function (t) { v.addEventListener(t, onMedia); });
-    v.addEventListener('click', onVideoClick);
-    v.addEventListener('pointerdown', onVideoPointer);
     var vol = parseFloat(store(VOLUME_KEY));
     if (vol >= 0 && vol <= 1) { v.volume = vol || 1; v.muted = vol === 0; }
     if (pendingAt != null && v.readyState >= 1) seekTo(pendingAt);
@@ -459,8 +462,6 @@ function VideoDock(opts) {
     report(true);
     var t = v.currentTime;
     EVENTS.forEach(function (ty) { v.removeEventListener(ty, onMedia); });
-    v.removeEventListener('click', onVideoClick);
-    v.removeEventListener('pointerdown', onVideoPointer);
     tracks.forEach(function (tr) { if (tr.track) tr.track.removeEventListener('cuechange', showCues); });
     v = null;
     it = null;
@@ -663,6 +664,32 @@ function VideoDock(opts) {
     var dur = duration();
     v.currentTime = Math.max(0, dur > 0 ? Math.min(dur - 0.05, t) : t);
     update(v.currentTime);
+  }
+
+  // A double tap's skip: n seconds, shown where the tap was (x, y, on
+  // screen) as how far the taps so far have gone (total). It shows,
+  // and goes once the taps stop.
+  function skip(n, total, x, y) {
+    if (!v) return;
+    seekTo(v.currentTime + n);
+    var r = el.getBoundingClientRect();
+    skipEl.textContent = total < 0 ? '« ' + -total + ' s' : total + ' s »';
+    skipEl.style.left = (x - r.left) + 'px';
+    skipEl.style.top = (y - r.top) + 'px';
+    skipEl.classList.remove('on');
+    void skipEl.offsetWidth;
+    skipEl.classList.add('on');
+    clearTimeout(skipTimer);
+    skipTimer = setTimeout(function () { skipEl.classList.remove('on'); }, VP_SKIP_SHOW);
+  }
+
+  // Whether the screen point (x, y) is the dock's: its band of
+  // controls, or anywhere while the strip of scenes is up.
+  function covers(x, y) {
+    if (!v) return false;
+    if (scenes.busy()) return true;
+    var r = panel.getBoundingClientRect();
+    return r.height > 0 && y >= r.top && y <= r.bottom && x >= r.left && x <= r.right;
   }
 
   function showFlash(text) {
@@ -1272,12 +1299,9 @@ function VideoDock(opts) {
   });
 
   // ---- The buttons ----
-  function onVideoPointer(e) { v._vpPointer = e.pointerType; }
-  function onVideoClick() {
-    // A mouse click plays or pauses; a tap shows the controls instead
-    // (the slideshow's own tap).
-    if (v && v._vpPointer === 'mouse') act('toggle');
-  }
+  // A click or tap on the video itself is the slideshow's (its tap):
+  // a mouse's plays or pauses, a finger's shows the controls, and a
+  // double one at either side skips (skip).
 
   btnPlay.addEventListener('click', function () { act('toggle'); });
   q('.vd-prev-mk').addEventListener('click', function () { act('marker:-1'); });
@@ -1295,7 +1319,8 @@ function VideoDock(opts) {
     v.volume = +volume.value;
     v.muted = +volume.value === 0;
   });
-  btnFull.addEventListener('click', function () { act('fullscreen'); });
+  // Leaving full screen takes a tap on the button itself (tapMissed).
+  btnFull.addEventListener('click', function (e) { if (!tapMissed(btnFull, e)) act('fullscreen'); });
 
   function syncPlay() {
     if (!v) return;
@@ -1528,7 +1553,7 @@ function VideoDock(opts) {
 
   return {
     el: el, attach: attach, detach: detach, place: place, act: act, key: key, syncFull: syncFull,
-    holdsChrome: holdsChrome,
+    holdsChrome: holdsChrome, skip: skip, covers: covers,
     current: function () { return v; },
     time: function () { return v ? v.currentTime : 0; },
     flash: showFlash

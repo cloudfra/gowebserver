@@ -1,0 +1,981 @@
+/* ===== Writing: the fall, the tombstone, undo (write.js) =====
+ * A trashed row or tile falls out of its place: a copy of it (.ghost,
+ * .fall-ghost) is put over the page where it is, and write.js drops it
+ * off the bottom of the window (Web Animations). The item itself stays
+ * where it is, so the virtualized list and grid don't move, and shows
+ * its tombstone (.tomb) instead of itself (.tombed) until the delete is
+ * done or undone. Undone, a copy (.fly-back) flies back up into the
+ * place, where the item shows again once it has landed (.landing). */
+.ghost {
+  position: fixed;
+  z-index: 50;
+  margin: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+/* A row picked up is a card: it has the surface the list's box gave it. */
+.row.ghost {
+  border-top-color: transparent;
+  border-radius: 12px;
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+}
+
+.tile.ghost {
+  box-shadow: var(--shadow-pop);
+}
+
+/* Tiles built again once the item's gone show their pictures at once
+ * (settle in write.js). */
+.media.settling .tile img,
+.media.settling .tile video {
+  transition: none;
+}
+
+/* The item under its tombstone is there, but not to be seen, clicked or
+ * tabbed to; as its copy lands it's there to take the focus. */
+.tombed > :not(.tomb) {
+  visibility: hidden;
+}
+
+.landing > :not(.tomb) {
+  opacity: 0;
+}
+
+.tombed {
+  cursor: default;
+}
+
+/* The tombstone: in a row, a line (headstone, name struck through, the
+ * ring, Undo); in a tile, the same stacked in its middle. */
+.tomb {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* The headstone in the middle of the row's 72 px icon column, the
+   * name where the row's name was. */
+  padding: 0 14px 0 25px;
+  color: var(--ink-3);
+  font: 500 0.875rem/1.2 var(--font-ui);
+  background:
+    repeating-linear-gradient(-45deg, transparent 0 10px, color-mix(in srgb, var(--ink) 3%, transparent) 10px 20px);
+}
+
+.tomb.sinking {
+  pointer-events: none;
+}
+
+.tomb-icon {
+  flex: none;
+  margin-right: 13px;
+  width: 22px;
+  height: 22px;
+  overflow: visible;
+  fill: color-mix(in srgb, var(--ink) 8%, transparent);
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tomb-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-decoration-thickness: 1.5px;
+}
+
+/* The ring runs down the undo window; with reduced motion it's the
+ * seconds left, as text (.counting). */
+.tomb-ring {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+
+.tomb-dial {
+  width: 24px;
+  height: 24px;
+  transform: rotate(-90deg) scaleY(-1);
+  fill: none;
+  stroke-width: 2.4;
+}
+
+.tomb-track {
+  stroke: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.tomb-arc {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+
+.tomb-secs {
+  position: absolute;
+  font: 650 0.6875rem/1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.tomb.counting .tomb-dial {
+  display: none;
+}
+
+.tomb.locked .tomb-ring {
+  display: none;
+}
+
+.tomb-undo {
+  flex: none;
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--raised);
+  color: var(--ink);
+  font: 650 0.8125rem/1 var(--font-ui);
+  cursor: pointer;
+  box-shadow: var(--shadow);
+  transition: transform 0.15s var(--ease-out), background-color 0.15s;
+}
+
+.tomb-undo:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 10%, var(--raised));
+}
+
+.tomb-undo:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.tomb-undo:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tomb-undo:disabled {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-3);
+  font-weight: 500;
+  cursor: default;
+}
+
+.tile > .tomb {
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+  text-align: center;
+  background-color: var(--tile);
+}
+
+.tile > .tomb .tomb-icon {
+  margin: 0;
+  width: 34px;
+  height: 34px;
+}
+
+.tile > .tomb .tomb-name {
+  flex: none;
+  max-width: 100%;
+}
+
+/* What's left of a tombstone as it crumbles. */
+.tomb-bit {
+  position: fixed;
+  z-index: 50;
+  width: 8px;
+  height: 6px;
+  border-radius: 1px 3px;
+  background: var(--ink-3);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Hinged at its right end, so it opens toward what's coming. */
+.t-lid {
+  transform-box: view-box;
+  transform-origin: 20.5px 6.5px;
+  animation: var(--lid) trash-lid 1s both;
+}
+
+@keyframes trash-lid {
+  0%,
+  18% {
+    transform: rotate(0);
+    animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1.3);
+  }
+
+  30%,
+  42% {
+    transform: rotate(42deg);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.5);
+  }
+
+  50% {
+    transform: rotate(-8deg);
+    animation-timing-function: ease-out;
+  }
+
+  57% {
+    transform: rotate(4deg);
+  }
+
+  64%,
+  100% {
+    transform: rotate(0);
+  }
+}
+
+/* What the server refused: a shake, and a red ring for a while. */
+.shake {
+  --danger: #e5484d;
+  outline: 2px solid var(--danger);
+  outline-offset: -2px;
+  animation: shake 0.3s ease-in-out;
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    translate: 0;
+  }
+
+  17%,
+  50%,
+  83% {
+    translate: -6px;
+  }
+
+  33%,
+  67% {
+    translate: 6px;
+  }
+}
+
+/* One message at a time, at the bottom of the window; a click puts it
+ * away. A new one replaces the last with a bounce (.bump). */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(24px, calc(env(safe-area-inset-bottom) + 12px));
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 11px 18px 11px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  font: 500 0.875rem/1.35 var(--font-ui);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 24px);
+  transition: transform 0.35s var(--ease-out), opacity 0.2s;
+}
+
+.toast.show {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+
+.toast::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dot, var(--accent));
+}
+
+.toast[data-kind="ok"] {
+  --dot: #30a46c;
+}
+
+.toast[data-kind="error"] {
+  --dot: #e5484d;
+}
+
+/* A Trash of many: "3 items moved to the trash · Undo all". */
+.toast-sep {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.toast-act {
+  flex: none;
+  margin: -4px -6px -4px 0;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  font: 650 0.875rem/1.2 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.15s var(--ease-out), background-color 0.15s;
+}
+
+.toast-act:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.toast-act:active {
+  transform: scale(0.95);
+}
+
+.toast-act:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-act {
+    transition: none;
+  }
+}
+
+.toast.bump {
+  animation: toast-bump 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes toast-bump {
+  0% {
+    scale: 0.92;
+  }
+
+  60% {
+    scale: 1.04;
+  }
+
+  100% {
+    scale: 1;
+  }
+}
+
+/* ===== One item's menu (select.js) =====
+ * The menu pops out of the pointer with a spring; select.js plays it
+ * (Web Animations), and plays nothing with reduced motion. Red is the
+ * color of what moves to the trash. */
+.item-menu,
+.swipe-panel {
+  /* By the theme's color-scheme (page-theme.css). */
+  --danger: light-dark(#d93036, #ff5d63);
+  --danger-ink: light-dark(#fff, #1a0607);
+}
+
+/* A finger swipes a row or a tile sideways for its actions or details;
+ * up and down still scroll, and two fingers still zoom. A long press
+ * is the select mode's (mode.js): the system's own menu and text
+ * selection don't fight it. */
+.files-body .row,
+.media .tile {
+  touch-action: pan-y pinch-zoom;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.item-menu {
+  position: fixed;
+  z-index: 46;
+  min-width: 184px;
+  padding: 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  font: 500 0.875rem/1.2 var(--font-ui);
+}
+
+.item-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px 9px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--danger);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+
+/* Select (mode.js) isn't a deletion: the ink's color. */
+.item-menu-item.plain {
+  color: var(--ink);
+}
+
+.item-menu-item:hover,
+.item-menu-item:focus-visible {
+  /* The trash can's lid flips open (.t-lid, write.css above). */
+  --lid: ;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  outline: none;
+}
+
+.item-menu-item svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ===== Swipes: an item's actions or details, in line (select.js) =====
+ * The panel is a child of the row or tile, just outside its edge (the
+ * actions at its left, the details at its right); every child of the
+ * item, the panel too, slides --swipe-x along with a transform, so the
+ * list and the grid lay out nothing new. The row clips what's slid out
+ * of it (a tile already does). While the finger drags it (.swipe-drag)
+ * it follows at once; let go, it springs. With reduced motion nothing
+ * slides: the panel fades in over the item (.swipe-still). */
+.files-body .row.swiping {
+  clip-path: inset(0);
+}
+
+.files-body .row.swiping > *,
+.media .tile.swiping > * {
+  transform: translateX(var(--swipe-x, 0));
+  transition: transform 0.32s cubic-bezier(0.34, 1.3, 0.64, 1);
+  will-change: transform;
+}
+
+.files-body .row.swiping.swipe-drag > *,
+.media .tile.swiping.swipe-drag > * {
+  transition: none;
+}
+
+.swipe-panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: stretch;
+  font: 500 0.8125rem/1.25 var(--font-ui);
+}
+
+.swipe-actions {
+  right: 100%;
+}
+
+.swipe-details {
+  left: 100%;
+  width: 80%;
+  max-width: 220px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 10px;
+  color: var(--ink-2);
+  background: var(--raised);
+  font-variant-numeric: tabular-nums;
+}
+
+.files-body .row .swipe-details {
+  width: auto;
+  max-width: 80%;
+}
+
+/* Red is the color of what moves to the trash. */
+.swipe-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 88px;
+  padding: 0 14px;
+  border: 0;
+  background: var(--danger);
+  color: var(--danger-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.files-body .row .swipe-action {
+  flex-direction: row;
+  gap: 8px;
+}
+
+.swipe-action svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.swipe-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  list-style: none;
+}
+
+.files-body .row .swipe-lines {
+  flex-direction: row;
+  gap: 10px;
+}
+
+/* A tile's lines wrap (it has the height); a row's stay on its line. */
+.swipe-lines li {
+  overflow-wrap: anywhere;
+}
+
+.files-body .row .swipe-lines li {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.swipe-lines li:first-child {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.swipe-spin {
+  width: 18px;
+  height: 18px;
+  border: 2px solid color-mix(in srgb, var(--ink) 15%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: swipe-spin 0.8s linear infinite;
+}
+
+@keyframes swipe-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* Reduced motion: the item stays; its panel fades in over it, and out. */
+.swiping.swipe-still > .swipe-panel {
+  inset: 0;
+  width: auto;
+  max-width: none;
+  justify-content: center;
+  transform: none;
+  animation: swipe-fade 0.16s ease-out;
+}
+
+.swiping.swipe-still > .swipe-actions {
+  background: color-mix(in srgb, var(--raised) 85%, transparent);
+}
+
+.swiping.swipe-still > .swipe-panel.closing {
+  opacity: 0;
+  transition: opacity 0.16s ease-out;
+}
+
+@keyframes swipe-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swipe-spin {
+    animation: swipe-pulse 1.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes swipe-pulse {
+  to {
+    opacity: 0.35;
+  }
+}
+
+/* ===== The select mode (mode.js) =====
+ * html.selecting: each row grows by --sel-line-h for its details line
+ * under the name (list.js measures it again, as for the density), and
+ * its icon moves aside for the checkbox. A tile can't move (grid.js
+ * lays it out): it shrinks a little where it is, which spreads the grid
+ * apart, and the line is a band inside its bottom. The checkboxes pop
+ * in and the lines fade up (mode.js plays that); a toggle bounces and
+ * the mark draws itself. */
+:root {
+  --sel-line-h: 18px;
+  --sel-shift: 30px;
+  --sel-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+/* These heights are custom-index.css's .row height and .row-main
+ * padding (and, under 640px, their phone forms), each plus the line. */
+html.selecting .files-body .row {
+  height: calc(var(--row-pad-y) * 2 + 25px + var(--sel-line-h));
+}
+
+html.selecting .files-body .row-main {
+  padding-bottom: calc(var(--row-pad-y) + var(--sel-line-h));
+}
+
+.files-body .row-icon {
+  transition: margin-left 0.3s var(--sel-spring);
+}
+
+html.selecting .files-body .row-icon {
+  margin-left: var(--sel-shift);
+}
+
+.files-body .row.selected {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+.sel-check {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--raised);
+  color: #fff;
+  pointer-events: none;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.row > .sel-check {
+  left: 16px;
+  top: 50%;
+  margin-top: -11px;
+}
+
+.selected > .sel-check {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.sel-check svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The mark draws itself in (pathLength 1). */
+.sel-check path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 0.22s ease-out 0.04s;
+}
+
+.selected > .sel-check path {
+  stroke-dashoffset: 0;
+}
+
+.sel-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 500 0.75rem/var(--sel-line-h) var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.row > .sel-line {
+  position: absolute;
+  left: calc(72px + var(--sel-shift));
+  right: 20px;
+  top: calc(var(--row-pad-y) + 24px);
+  color: var(--ink-3);
+}
+
+.media .tile {
+  transition: transform 0.32s var(--sel-spring);
+}
+
+html.selecting .media .tile {
+  transform: scale(0.94);
+  cursor: pointer;
+}
+
+.tile > .sel-check {
+  left: 8px;
+  top: 8px;
+  border-color: rgba(255, 255, 255, 0.9);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+.tile.selected > .sel-check {
+  border-color: #fff;
+  background: var(--accent);
+}
+
+.tile.selected::after {
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+
+.tile > .sel-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  padding: 16px 8px 5px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.66), transparent);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.6875rem;
+}
+
+/* The band says it all: the name, the length and the sidecars step back. */
+html.selecting .tile .cap,
+html.selecting .tile .badge,
+html.selecting .tile .side-badges {
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+/* The toolbar's Select, Done in the mode. */
+.sel-btn {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 0 10px;
+  font: 600 0.8125rem/1 var(--font-ui);
+}
+
+.sel-btn.on {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+
+@media (max-width: 640px) {
+  /* custom-index.css's phone .row and .row-main, plus the line. */
+  html.selecting .files-body .row {
+    height: calc((var(--row-pad-y) - 5px) * 2 + 44px + var(--sel-line-h));
+  }
+
+  html.selecting .files-body .row-main {
+    padding-bottom: calc(var(--row-pad-y) - 5px + var(--sel-line-h));
+  }
+
+  .row > .sel-line {
+    left: calc(60px + var(--sel-shift));
+    right: 16px;
+    top: calc(var(--row-pad-y) - 5px + 44px);
+  }
+
+  .row > .sel-check {
+    left: 12px;
+  }
+}
+
+/* A phone's toolbar has room for Select's box only; the bar's Done
+ * (.on) says itself. */
+@media (max-width: 480px) {
+  .sel-btn:not(.on) .sel-btn-label {
+    display: none;
+  }
+
+  .sel-btn:not(.on) {
+    padding: 0;
+    width: 38px;
+    justify-content: center;
+  }
+}
+
+/* ===== The action bar (mode.js) =====
+ * html.sel-actions (in the mode): the page title gives way to the bar,
+ * and the toolbar's title to its copy, which shows (as the title would)
+ * once the title has traveled into the toolbar (title-docked,
+ * page-theme.js). html.sel-bar-out: the bar fading out after leaving. */
+.sel-bar {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+html.sel-actions .sel-bar,
+html.sel-bar-out .sel-bar {
+  display: flex;
+}
+
+.sel-count {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.sel-act {
+  flex: none;
+}
+
+.sel-act[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sel-act.sel-trash:not([aria-disabled="true"]) {
+  color: light-dark(#d93036, #ff5d63);
+}
+
+.sel-act.on {
+  margin-left: 4px;
+}
+
+/* The title gives way: it fades where it is (it still travels, unseen),
+ * and the bar takes its last line, at its size (.title's font-size and
+ * line-height, page-theme.css), adding no height to the header. The
+ * bar fades as the title would travel away, under the toolbar. */
+.hero .title {
+  transition: opacity 0.2s;
+}
+
+html.sel-actions .hero .title {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hero > .sel-bar {
+  font-size: clamp(1.75rem, 1.15rem + 2.6vw, 2.875rem);
+  /* The title's line (--sel-l), and the bar, never less tall than its
+   * buttons (--sel-h), centered on that line; the margins take back
+   * all the room it takes. */
+  --sel-l: 1.08em;
+  --sel-h: max(1.08em, 38px);
+  height: var(--sel-h);
+  margin: calc((var(--sel-l) + var(--sel-h)) / -2) 0 calc((var(--sel-l) - var(--sel-h)) / 2);
+  opacity: calc(1 - var(--title-p, 0));
+}
+
+.hero > .sel-bar .sel-count {
+  font-size: 0.78em;
+}
+
+.hero.title-docked > .sel-bar {
+  visibility: hidden;
+}
+
+/* In the toolbar: in the title's place, shown as the title would be.
+ * The toolbar's title stays laid out, only no wider than nothing:
+ * page-theme.js measures where it is (its left edge, its height and
+ * font size) for the title's travel, on every resize. */
+html.sel-actions .tb-title,
+html.sel-bar-out .tb-title {
+  max-width: 0;
+  visibility: hidden;
+}
+
+.toolbar > .sel-bar {
+  flex: 0 1 auto;
+  gap: 6px;
+  visibility: hidden;
+  opacity: 0;
+}
+
+.toolbar.title-docked > .sel-bar {
+  visibility: visible;
+  opacity: 1;
+}
+
+.toolbar > .sel-bar .sel-count {
+  font-size: 1.0625rem;
+}
+
+/* Select is Done in the mode, and the bar has Done. */
+html.sel-actions #select {
+  display: none;
+}
+
+/* The toolbar has room for the actions' icons only, and Done. */
+@media (max-width: 1100px) {
+  .toolbar > .sel-bar .sel-act:not(.on) .sel-btn-label {
+    display: none;
+  }
+
+  .toolbar > .sel-bar .sel-act:not(.on) {
+    width: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+/* A phone's header has room for the actions' icons only, and Done. */
+@media (max-width: 640px) {
+  .hero > .sel-bar .sel-act:not(.on) .sel-btn-label {
+    display: none;
+  }
+
+  .hero > .sel-bar .sel-act:not(.on) {
+    width: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+/* Up to a small laptop's width the toolbar has no room for the bar
+ * beside its filter, sorting and density (a phone's has no title): the
+ * bar covers the toolbar, with what the mode needs. */
+@media (max-width: 960px) {
+  .toolbar > .sel-bar {
+    position: absolute;
+    /* Above the toolbar's bottom line. */
+    inset: 0 0 1px;
+    z-index: 1;
+    padding: 0 max(var(--gutter), env(safe-area-inset-right)) 0 max(var(--gutter), env(safe-area-inset-left));
+    background: var(--bg);
+  }
+
+  .toolbar > .sel-bar .sel-count {
+    margin-right: auto;
+  }
+}
+
+/* Reduced motion: the mode changes at once (mode.js plays nothing). */
+@media (prefers-reduced-motion: reduce) {
+  .files-body .row-icon,
+  .media .tile,
+  .sel-check,
+  .sel-check path,
+  .hero .title {
+    transition: none;
+  }
+}

@@ -89,6 +89,11 @@ func TestPopulatedConfig(t *testing.T) {
 			CachePath: "/var/cache/gowebserver/thumbnails.db",
 		},
 		Debug: Debug{Endpoint: "/debugging", Shutdown: true, Diagnostics: "/var/log/gowebserver-diagnostics.log"},
+		Write: Write{
+			Enabled:        true,
+			AllowedOrigins: []string{"https://files.example.com"},
+			Delete:         WriteDelete{Enabled: true},
+		},
 	}
 
 	if diff := cmp.Diff(populatedConfigYaml, conf.String(), gowsTesting.IgnoreCarriageReturns()); diff != "" {
@@ -215,6 +220,11 @@ func TestPopulatedYamlConfig(t *testing.T) {
 			CachePath: "/var/cache/gowebserver/thumbnails.db",
 		},
 		Debug: Debug{Endpoint: "/debugging", Shutdown: true, Diagnostics: "/var/log/gowebserver-diagnostics.log"},
+		Write: Write{
+			Enabled:        true,
+			AllowedOrigins: []string{"https://files.example.com"},
+			Delete:         WriteDelete{Enabled: true},
+		},
 	}
 
 	if diff := cmp.Diff(want, got, gowsTesting.IgnoreCarriageReturns()); diff != "" {
@@ -272,6 +282,7 @@ func TestDefaultConfiguration(t *testing.T) {
 		Thumbnails: Thumbnails{
 			Enabled: true,
 		},
+		Write: Write{Delete: WriteDelete{Undo: 15 * time.Second}},
 	}
 
 	if diff := cmp.Diff(want, got, gowsTesting.IgnoreCarriageReturns()); diff != "" {
@@ -322,4 +333,139 @@ func TestMovedSettings(t *testing.T) {
 			t.Errorf("loading %q: %v", ok, err)
 		}
 	}
+}
+
+func TestWriteConfigDefaultsOff(t *testing.T) {
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(Write{Delete: WriteDelete{Undo: 15 * time.Second}}, got.Write); diff != "" {
+		t.Errorf("default Write mismatch (-want +got):\n%s", diff)
+	}
+	if got.Write.DeleteOn() {
+		t.Error("DeleteOn() = true by default")
+	}
+}
+
+func writeConfigFromYAML(t *testing.T, contents string) *Config {
+	t.Helper()
+	filename := filepath.Join(t.TempDir(), "config.yaml")
+	gowsTesting.MustFile(t, filename, []byte(contents))
+	got := &Config{}
+	if err := loadWithConfigFile(filename, got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestWriteConfigYAML(t *testing.T) {
+	got := writeConfigFromYAML(t, `
+write:
+  enabled: true
+  allowedOrigins: [https://a.example]
+  delete:
+    enabled: true
+`)
+	want := Write{
+		Enabled:        true,
+		AllowedOrigins: []string{"https://a.example"},
+		Delete:         WriteDelete{Enabled: true},
+	}
+	if diff := cmp.Diff(want, got.Write); diff != "" {
+		t.Errorf("Write mismatch (-want +got):\n%s", diff)
+	}
+	if !got.Write.DeleteOn() {
+		t.Error("DeleteOn() = false, want true")
+	}
+}
+
+func TestWriteDeleteNeedsMaster(t *testing.T) {
+	got := writeConfigFromYAML(t, `
+write:
+  enabled: false
+  delete:
+    enabled: true
+`)
+	if got.Write.DeleteOn() {
+		t.Error("DeleteOn() = true with write.enabled false")
+	}
+}
+
+func TestWriteConfigString(t *testing.T) {
+	s := (&Config{}).String()
+	for _, want := range []string{"write:", "delete:", "allowedOrigins:"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("String() lacks %q:\n%s", want, s)
+		}
+	}
+}
+
+func TestWriteAllowedOriginsFlag(t *testing.T) {
+	old := *writeAllowedOriginsFlag
+	t.Cleanup(func() { *writeAllowedOriginsFlag = old })
+	*writeAllowedOriginsFlag = "https://a.example,, https://b.example ,"
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"https://a.example", "https://b.example"}
+	if diff := cmp.Diff(want, got.Write.AllowedOrigins); diff != "" {
+		t.Errorf("AllowedOrigins mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestWriteDeleteUndoDefault(t *testing.T) {
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := 15 * time.Second; got.Write.Delete.Undo != want {
+		t.Errorf("default Undo = %v, want %v", got.Write.Delete.Undo, want)
+	}
+}
+
+func TestWriteDeleteUndoYAML(t *testing.T) {
+	for yamlValue, want := range map[string]time.Duration{"3s": 3 * time.Second, "0s": 0} {
+		got := writeConfigFromYAML(t, "write:\n  delete:\n    undo: "+yamlValue+"\n")
+		if got.Write.Delete.Undo != want {
+			t.Errorf("undo: %s gave %v, want %v", yamlValue, got.Write.Delete.Undo, want)
+		}
+	}
+}
+
+func TestWriteDeleteUndoFlag(t *testing.T) {
+	old := *writeDeleteUndoFlag
+	t.Cleanup(func() { *writeDeleteUndoFlag = old })
+	*writeDeleteUndoFlag = 2 * time.Second
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := 2 * time.Second; got.Write.Delete.Undo != want {
+		t.Errorf("Undo = %v, want %v", got.Write.Delete.Undo, want)
+	}
+}
+
+func TestWriteDeleteUndoNegative(t *testing.T) {
+	t.Run("flag", func(t *testing.T) {
+		old := *writeDeleteUndoFlag
+		t.Cleanup(func() { *writeDeleteUndoFlag = old })
+		*writeDeleteUndoFlag = -time.Second
+		_, err := loadFromFlags()
+		if err == nil || !strings.Contains(err.Error(), "write.delete.undo") {
+			t.Errorf("negative flag: err = %v, want one naming write.delete.undo", err)
+		}
+	})
+	t.Run("yaml", func(t *testing.T) {
+		oldFile := *configFileFlag
+		t.Cleanup(func() { *configFileFlag = oldFile })
+		filename := filepath.Join(t.TempDir(), "config.yaml")
+		gowsTesting.MustFile(t, filename, []byte("write:\n  delete:\n    undo: -1s\n"))
+		*configFileFlag = filename
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "write.delete.undo") {
+			t.Errorf("negative YAML: err = %v, want one naming write.delete.undo", err)
+		}
+	})
 }

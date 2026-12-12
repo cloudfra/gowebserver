@@ -109,6 +109,13 @@ class Node {
     const i = before ? this.childNodes.indexOf(before) : -1;
     if (i < 0) this.childNodes.push(child); else this.childNodes.splice(i, 0, child);
     child.parentNode = this;
+    // Tells the observers of this node (childList), and of its
+    // ancestors that watch their subtree, what was added.
+    for (let n = this; n; n = n.parentNode) {
+      (n.observers || []).forEach((o) => {
+        if (o.opts.childList && (n === this || o.opts.subtree)) o.mo.queue({ type: 'childList', target: this, addedNodes: [child], removedNodes: [] });
+      });
+    }
     return child;
   }
   appendChild(child) { return this.insertBefore(child, null); }
@@ -117,6 +124,22 @@ class Node {
     const s = this.parentNode.childNodes;
     s.splice(s.indexOf(this), 1);
     this.parentNode = null;
+  }
+  // A copy of this node, and of what's in it when deep; a copy has no
+  // listeners, as in a browser.
+  cloneNode(deep) {
+    const c = this instanceof Text ? new Text(this.text) : this instanceof Element ? new Element(this.tagName.toLowerCase(), this.ownerDocument) : new this.constructor();
+    if (this instanceof Element) {
+      c.attrs = Object.assign({}, this.attrs);
+      c.className = this.className;
+      Object.assign(c.style, this.style);
+      Object.assign(c.dataset, this.dataset);
+      c.hidden = this.hidden;
+      c.rect = Object.assign({}, this.rect);
+      c._html = this._html;
+    }
+    if (deep) this.childNodes.forEach((n) => c.appendChild(n.cloneNode(true)));
+    return c;
   }
   get textContent() { return this.childNodes.map((n) => n.textContent).join(''); }
   set textContent(v) {
@@ -230,11 +253,35 @@ class Element extends Node {
   showModal() { this.open = true; }
   close() { this.open = false; this.fire('close'); }
 
+  // Web Animations: each animation is kept in el.animations, with the
+  // keyframes and options it was made with, and finishes when the clock
+  // (page.tick) passes its duration, or when a test calls finish().
+  animate(keyframes, options) {
+    const win = this.ownerDocument && this.ownerDocument.defaultView;
+    const a = {
+      keyframes, options, playState: 'running', onfinish: null, oncancel: null,
+      finish() {
+        if (this.playState !== 'running') return;
+        this.playState = 'finished';
+        if (this.onfinish) this.onfinish();
+      },
+      cancel() {
+        if (this.playState !== 'running') return;
+        this.playState = 'idle';
+        if (this.oncancel) this.oncancel();
+      },
+    };
+    (this.animations = this.animations || []).push(a);
+    if (win) win.setTimeout(() => a.finish(), (options && options.duration) || 0);
+    return a;
+  }
+
   // Media elements.
   load() { }
   pause() { this.paused = true; }
   play() { this.paused = false; return Promise.resolve(); }
-  setPointerCapture() { }
+  setPointerCapture(id) { this.captured = id; }
+  releasePointerCapture() { this.captured = undefined; }
 }
 
 // Whether el matches the last of the compound selectors in chain and has
@@ -242,6 +289,10 @@ class Element extends Node {
 function matchChain(el, chain) {
   if (!matchCompound(el, chain[chain.length - 1])) return false;
   if (chain.length === 1) return true;
+  // A child combinator: the parent must match the rest.
+  if (chain[chain.length - 2] === '>') {
+    return el.parentNode instanceof Element && matchChain(el.parentNode, chain.slice(0, -2));
+  }
   const rest = chain.slice(0, -1);
   for (let n = el.parentNode; n instanceof Element; n = n.parentNode) {
     if (matchChain(n, rest)) return true;
@@ -314,6 +365,31 @@ class Document extends Node {
   getElementById(id) { return this.descendants().find((el) => el.id === id) || null; }
 }
 
+// A MutationObserver that sees nodes added (childList, and subtree),
+// telling its callback in a microtask, as a browser does: await
+// page.settle() for it.
+class MutationObserver {
+  constructor(cb) { this.cb = cb; this.records = []; this.targets = []; }
+  observe(target, opts) {
+    (target.observers = target.observers || []).push({ mo: this, opts: opts || {} });
+    this.targets.push(target);
+  }
+  disconnect() {
+    this.targets.forEach((t) => { t.observers = t.observers.filter((o) => o.mo !== this); });
+    this.targets = [];
+    this.records = [];
+  }
+  takeRecords() { const r = this.records; this.records = []; return r; }
+  queue(record) {
+    this.records.push(record);
+    if (this.records.length > 1) return;
+    queueMicrotask(() => {
+      const r = this.takeRecords();
+      if (r.length) this.cb(r, this);
+    });
+  }
+}
+
 // page(html) is a browser window showing html (the content of <body>),
 // as the object the scripts see as their global scope. Besides the
 // browser's own names it has the controls a test drives it with:
@@ -323,8 +399,11 @@ class Document extends Node {
 //   page.settle()    lets promise callbacks run (await it)
 //   page.requests    every {el, url} given to an element's src
 //   page.stored      what's in localStorage
+//   page.media(q, on) makes media query q match (on) or not, telling
+//                    whoever listens for its changes
 function page(html, opts) {
   opts = opts || {};
+  const media = Object.assign({}, opts.media), mediaLists = {};
   const document = new Document();
   if (html) parseInto(document.body, html);
 
@@ -350,8 +429,20 @@ function page(html, opts) {
       setItem: (k, v) => { stored[k] = String(v); },
       removeItem: (k) => { delete stored[k]; },
     },
-    // media maps a query to whether it matches; the rest don't.
-    matchMedia: (q) => ({ matches: !!(opts.media && opts.media[q]), addEventListener() { } }),
+    // opts.media maps a query to whether it matches; the rest don't.
+    matchMedia: (q) => {
+      if (!mediaLists[q]) {
+        const fns = [];
+        mediaLists[q] = {
+          media: q,
+          get matches() { return !!media[q]; },
+          addEventListener(type, fn) { if (type === 'change') fns.push(fn); },
+          removeEventListener(type, fn) { const i = fns.indexOf(fn); if (i >= 0) fns.splice(i, 1); },
+          fns,
+        };
+      }
+      return mediaLists[q];
+    },
     getComputedStyle: (el) => Object.assign({ getPropertyValue: (n) => el.style.getPropertyValue(n) }, el.computed),
     performance: {
       now: () => now,
@@ -368,6 +459,7 @@ function page(html, opts) {
       back() { this.state = null; win.fire('popstate'); },
     },
     ResizeObserver: class { observe() { } disconnect() { } },
+    MutationObserver,
 
     tick(ms) {
       const until = now + ms;
@@ -387,6 +479,11 @@ function page(html, opts) {
       return run.length;
     },
     settle: () => new Promise((resolve) => setImmediate(resolve)),
+    media(q, on) {
+      media[q] = !!on;
+      const list = mediaLists[q];
+      if (list) list.fns.slice().forEach((fn) => fn({ matches: !!on, media: q }));
+    },
     // Scrolls the window as a person would: a scroll event, then a frame.
     scroll(y) {
       win.scrollY = y;

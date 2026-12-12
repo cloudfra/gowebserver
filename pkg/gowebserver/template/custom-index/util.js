@@ -9,6 +9,25 @@ var reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 // either one wrong or not know "any-" at all. The CSS hover rules ask
 // the same way.
 var finePointer = matchMedia('(hover: hover) and (pointer: fine), (any-hover: hover) and (any-pointer: fine)');
+// A touch screen's browser moves a tap that lands just off a button
+// onto it (touch adjustment, ui.mouse.radius), so a click on a button
+// may come from a finger that never touched it. Chrome moves the
+// pointerdown's target as well, but not its point, which is where the
+// finger really came down. tapMissed says whether click e on el is such
+// a moved tap, for the buttons that leave (close, full screen), which
+// take only a tap that's really on them. A mouse's or a key's click is
+// always its button's.
+var lastPress = null;
+doc.addEventListener('pointerdown', function (e) {
+  lastPress = { x: e.clientX, y: e.clientY, type: e.pointerType, t: performance.now() };
+}, true);
+function tapMissed(el, e) {
+  if (!e || !e.detail || !lastPress || lastPress.type === 'mouse') return false;
+  if (performance.now() - lastPress.t > 2000) return false;
+  var r = el.getBoundingClientRect();
+  if (!r.width || !r.height) return false;
+  return lastPress.x < r.left || lastPress.x > r.right || lastPress.y < r.top || lastPress.y > r.bottom;
+}
 var numFmt = new Intl.NumberFormat();
 var dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 var monthFmt = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
@@ -38,6 +57,26 @@ function fmtBytes(n) {
 
 function plural(n, one, many) {
   return numFmt.format(n) + ' ' + (n === 1 ? one : many);
+}
+
+// How dense the listing is (the toolbar's density control, density.js):
+// the height of a list row, as the stylesheet pins it for
+// html[data-density] (a border included; list.js places rows by it until
+// it can measure one), the size of a folder strip's thumbnails (.row-strip
+// img, --strip-thumb) and how much larger or smaller the grid's tiles are
+// than usual. comfortable is the page without a data-density.
+var DENSITIES = {
+  compact: { row: 41, thumb: 28, tile: 0.75 },
+  comfortable: { row: 57, thumb: 40, tile: 1 },
+  spacious: { row: 73, thumb: 52, tile: 1.3 }
+};
+var DENSITY_ORDER = ['compact', 'comfortable', 'spacious'];
+function densityName() {
+  var d = root.dataset.density;
+  return DENSITIES.hasOwnProperty(d) ? d : 'comfortable';
+}
+function density() {
+  return DENSITIES[densityName()];
 }
 
 function svgUse(id, cls) {

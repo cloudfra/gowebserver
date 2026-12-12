@@ -16,6 +16,12 @@ html.ss-lock {
   background: #060607;
 }
 
+/* While the slideshow's backdrop fades in or out over the page, the
+   page keeps its own color under it. */
+html.ss-lock.ss-fading {
+  background: var(--bg);
+}
+
 /* The gutter keeps the page from shifting while the slideshow locks
    its scrolling, but in full screen it is a stripe down the screen's
    edge: the full-screen frame is sized to the viewport within it. */
@@ -104,9 +110,15 @@ button {
   opacity: 1;
 }
 
+/* A column at least as tall as the window, so the footer (page-theme's
+   .site-footer) sits at its bottom when the folder holds little. */
 .page {
   position: relative;
   z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .summary {
@@ -192,7 +204,8 @@ button {
   border: 1px solid var(--line);
 }
 
-.seg a {
+.seg a,
+.seg button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -207,11 +220,19 @@ button {
   transition: background-color 0.15s, color 0.15s, box-shadow 0.15s;
 }
 
-.seg a:hover {
+.seg button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.seg a:hover,
+.seg button:hover {
   color: var(--ink);
 }
 
-.seg a[aria-current] {
+.seg a[aria-current],
+.seg button[aria-checked="true"] {
   background: var(--raised);
   color: var(--ink);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
@@ -227,6 +248,19 @@ button {
   stroke-linejoin: round;
 }
 
+/* The density control (density.js): a radio group of icons, styled as
+   the sort control, its chosen one raised. */
+.seg.density button {
+  padding: 0 7px;
+}
+
+.seg.density svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
 @media (max-width: 640px) {
   .tb-title {
     display: none;
@@ -240,7 +274,32 @@ button {
     padding: 0 8px;
   }
 
+  .seg.density button {
+    padding: 0 5px;
+  }
+
   .search kbd {
+    display: none;
+  }
+}
+
+/* A phone has no room for all three: the density control shows the
+   chosen one, and a click on it chooses the next (density.js). */
+@media (max-width: 480px) {
+  .toolbar {
+    gap: 6px;
+  }
+
+  /* The filter gives up room down to its icon and a little. */
+  .search {
+    min-width: 0;
+  }
+
+  .search input {
+    padding-right: 6px;
+  }
+
+  .seg.density button[aria-checked="false"] {
     display: none;
   }
 }
@@ -281,17 +340,39 @@ main {
   text-align: right;
 }
 
+/* The listing's density (density.js, html[data-density]; DENSITIES in
+   util.js has the same numbers): the space above and below a row's
+   line, its icon's box, and its strip's thumbnails. */
+:root {
+  --row-pad-y: 16px;
+  --chip: 38px;
+  --strip-thumb: 40px;
+}
+
+:root[data-density="compact"] {
+  --row-pad-y: 8px;
+  --chip: 30px;
+  --strip-thumb: 28px;
+}
+
+:root[data-density="spacious"] {
+  --row-pad-y: 24px;
+  --chip: 44px;
+  --strip-thumb: 52px;
+}
+
 /* Only the rows near the screen are built (list.js), and every row is
    as tall as the next, a border included, so that one's place times the
-   height of a row is where it goes. The height is pinned, so a name in
-   a fallback font (an emoji, CJK) can't make its row taller. Each row's
-   top border is the line above it; the first one's is the line under
-   the heading. */
+   height of a row is where it goes. The height is pinned (its line and
+   the density's space above and below it: 41, 57 or 73 px), so a name
+   in a fallback font (an emoji, CJK) can't make its row taller. Each
+   row's top border is the line above it; the first one's is the line
+   under the heading. */
 .row {
   position: relative;
   display: flex;
   align-items: center;
-  height: 57px;
+  height: calc(var(--row-pad-y) * 2 + 25px);
   border-top: 1px solid var(--line);
   transition: background-color 0.12s;
 }
@@ -324,11 +405,11 @@ main {
 
 .chip {
   position: relative;
-  width: 38px;
-  height: 38px;
+  width: var(--chip);
+  height: var(--chip);
   display: grid;
   place-items: center;
-  border-radius: 11px;
+  border-radius: calc(var(--chip) * 0.29);
   color: var(--c, var(--ink-2));
   background: color-mix(in srgb, var(--c, var(--ink-2)) 13%, transparent);
   transition: transform 0.3s var(--ease), background-color 0.2s;
@@ -361,7 +442,7 @@ main {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 16px 20px 16px 0;
+  padding: var(--row-pad-y) 20px var(--row-pad-y) 0;
   text-decoration: none;
   color: var(--ink);
 }
@@ -387,14 +468,12 @@ main {
 }
 
 /* A folder whose strip has a vivid color (folders.js) takes it for its
-   icon, and as a faint wash from the left of its row. Lightness stays
-   the theme's (--accent-l), so any hue reads in both themes. */
-.row.row-accent .chip {
-  --c: oklch(var(--accent-l) var(--row-c) var(--row-h));
-}
-
-.row.row-accent:not(:hover) {
-  background-image: linear-gradient(to right, oklch(var(--accent-l) var(--row-c) var(--row-h) / 0.09), transparent 45%);
+   icon only (.chip.tinted, --tint-h and --tint-c on the chip): the row
+   keeps the list's look, so the color never reads as a selected line.
+   Lightness stays the theme's (--accent-l), so any hue reads in both
+   themes. */
+.chip.tinted {
+  --c: oklch(var(--accent-l) var(--tint-c) var(--tint-h));
 }
 
 /* A folder's strip of its photos and videos (folders.js), between its
@@ -406,9 +485,9 @@ main {
   /* All the room the name leaves, up to the size. */
   flex: 1 1 0;
   min-width: 0;
-  height: 40px;
-  /* Taller than the line, without making the row taller. */
-  margin: -8px 0;
+  height: var(--strip-thumb);
+  /* As tall as the line to the row, however tall its thumbnails. */
+  margin: calc((24px - var(--strip-thumb)) / 2) 0;
   display: flex;
   flex-direction: row-reverse;
   align-items: center;
@@ -418,15 +497,15 @@ main {
 }
 
 .row-strip.fade {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 44px);
-  mask-image: linear-gradient(to right, transparent, #000 44px);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 calc(var(--strip-thumb) + 4px));
+  mask-image: linear-gradient(to right, transparent, #000 calc(var(--strip-thumb) + 4px));
 }
 
 .row-strip img {
   flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 7px;
+  width: var(--strip-thumb);
+  height: var(--strip-thumb);
+  border-radius: calc(var(--strip-thumb) * 0.175);
   object-fit: cover;
   background: var(--hover);
   opacity: 0;
@@ -480,9 +559,9 @@ main {
 
 .strip-track img {
   flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 7px;
+  width: var(--strip-thumb);
+  height: var(--strip-thumb);
+  border-radius: calc(var(--strip-thumb) * 0.175);
   object-fit: cover;
   background: var(--hover);
   opacity: 0;
@@ -491,6 +570,276 @@ main {
 
 .strip-track img.ready {
   opacity: 1;
+}
+
+/* A strip's pictures take the pointer, for their bubble (below), though
+   the strip doesn't: a click on one still lands on the row's link. While
+   the slideshow plays over the strip, only its pictures do. */
+.row-strip > img,
+.strip-track > img {
+  pointer-events: auto;
+}
+
+.row-strip:has(> .strip-show) > img {
+  pointer-events: none;
+}
+
+/* A strip's picture bubbling out (folders.js): a larger copy floating
+   over the list by it, placed by the script, growing out of the
+   thumbnail (--bubble-from, its size to the bubble's, from the
+   thumbnail's middle) with a little overshoot, and shrinking back into
+   it. The strip's thumbnail shows until the sharper picture (and a
+   video, playing) comes in over it. Open, it takes the pointer, which
+   can go onto it from the picture: there it lights up, lifts and
+   wobbles a little (.grab), a thing to pick up and pull off as a
+   picture in picture (.strip-pip, .pip below). Closing, it takes none. Under
+   the global reduced-motion rule it just appears, and doesn't wobble.
+   Over the pictures in picture (31 to 44), so a new one is never hidden
+   behind one. */
+.hover-panel.strip-bubble {
+  position: fixed;
+  z-index: 45;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  pointer-events: none;
+  transform: scale(var(--bubble-from, 0.2));
+  transition: opacity 0.18s, transform 0.22s var(--ease), visibility 0s 0.22s, box-shadow 0.18s, translate 0.18s var(--ease-out);
+}
+
+.hover-panel.strip-bubble.hp-open {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  transform: none;
+  transition: opacity 0.12s, transform 0.42s cubic-bezier(0.34, 1.56, 0.64, 1), visibility 0s, box-shadow 0.18s, translate 0.18s var(--ease-out);
+}
+
+.hover-panel.strip-bubble.hp-open.grab {
+  translate: 0 -3px;
+  box-shadow: 0 0 0 2px var(--accent), var(--shadow-pop);
+  animation: bubble-jiggle 0.6s var(--ease-out);
+}
+
+/* rotate, not transform, so it plays over the growing. */
+@keyframes bubble-jiggle {
+  0% { rotate: 0deg; }
+  18% { rotate: -2.5deg; }
+  36% { rotate: 2deg; }
+  54% { rotate: -1.2deg; }
+  72% { rotate: 0.6deg; }
+  100% { rotate: 0deg; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hover-panel.strip-bubble.hp-open.grab {
+    translate: none;
+    animation: none;
+  }
+}
+
+.strip-bubble img,
+.strip-bubble video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.strip-bubble img:not(.low),
+.strip-bubble video {
+  opacity: 0;
+  transition: opacity 0.25s var(--ease-out);
+}
+
+.strip-bubble img.ready,
+.strip-bubble video.ready {
+  opacity: 1;
+}
+
+.strip-bubble-name {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 18px 10px 7px;
+  overflow: hidden;
+  font-size: 0.75rem;
+  color: #fff;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+}
+
+/* A picture in picture (pip.js): a strip's bubble pulled off the list
+   (.strip-pip, which keeps .strip-bubble's look) or a copy of a grid
+   tile (.item-pip), floating over the page where it was dropped, sized
+   and stacked by the script. Its controls (play/pause for a video,
+   close) and its corner's grip show while the pointer or focus is on
+   it, and always where nothing hovers. It's raised: a soft shadow of
+   two layers and a lift of 2px ease in as it comes free (.raised), the
+   shadow a little deeper while it's dragged. */
+:root {
+  --pip-shadow: 0 2px 6px rgba(16, 19, 26, 0.18), 0 10px 28px rgba(16, 19, 26, 0.22);
+  --pip-shadow-held: 0 4px 10px rgba(16, 19, 26, 0.2), 0 16px 40px rgba(16, 19, 26, 0.28);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --pip-shadow: 0 2px 6px rgba(0, 0, 0, 0.45), 0 10px 28px rgba(0, 0, 0, 0.55);
+    --pip-shadow-held: 0 4px 10px rgba(0, 0, 0, 0.5), 0 16px 40px rgba(0, 0, 0, 0.65);
+  }
+}
+
+:root[data-theme="dark"] {
+  --pip-shadow: 0 2px 6px rgba(0, 0, 0, 0.45), 0 10px 28px rgba(0, 0, 0, 0.55);
+  --pip-shadow-held: 0 4px 10px rgba(0, 0, 0, 0.5), 0 16px 40px rgba(0, 0, 0, 0.65);
+}
+
+.pip {
+  position: fixed;
+  z-index: 31;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: none;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: box-shadow 0.16s var(--ease-out), translate 0.16s var(--ease-out);
+}
+
+.pip.raised {
+  translate: 0 -2px;
+  box-shadow: var(--pip-shadow);
+}
+
+.pip.raised.dragging {
+  box-shadow: var(--pip-shadow-held);
+}
+
+.pip.dragging {
+  cursor: grabbing;
+}
+
+.pip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A tile's picture being pulled off the grid (pip.js's pull): a copy
+   over the tile, stretched toward the pointer by the script, over
+   everything, the pointer passing through it. */
+.pip.pip-pull {
+  z-index: 46;
+  border-radius: 6px;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+}
+
+.item-pip img,
+.item-pip video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  -webkit-user-drag: none;
+}
+
+.item-pip img:not(.low),
+.item-pip video {
+  opacity: 0;
+  transition: opacity 0.25s var(--ease-out);
+}
+
+.item-pip img.ready,
+.item-pip video.ready {
+  opacity: 1;
+}
+
+.pip-bar {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  display: flex;
+  gap: 4px;
+}
+
+.pip-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  cursor: pointer;
+}
+
+.pip-btn:hover {
+  background: rgba(0, 0, 0, 0.75);
+}
+
+.pip-btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+
+.pip-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pip-play polygon {
+  fill: currentColor;
+}
+
+.pip-play .i-play,
+.pip.paused .pip-play .i-pause {
+  display: none;
+}
+
+.pip.paused .pip-play .i-play {
+  display: inline;
+}
+
+/* In from the corner, which the rounding cuts off. */
+.pip-resize {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  z-index: 1;
+  width: 20px;
+  height: 20px;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, rgba(255, 255, 255, 0.8) 50% 57%, transparent 57% 68%, rgba(255, 255, 255, 0.8) 68% 75%, transparent 75%);
+}
+
+@media (hover: hover) {
+  .pip-bar,
+  .pip-resize {
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+
+  .pip:hover .pip-bar,
+  .pip:hover .pip-resize,
+  .pip:focus-within .pip-bar,
+  .pip.dragging .pip-resize {
+    opacity: 1;
+  }
 }
 
 /* On a phone a row stacks its name over its date, so the strip goes on
@@ -511,7 +860,8 @@ main {
   .row.has-strip .row-strip {
     grid-column: 2;
     grid-row: 1 / span 2;
-    margin: 0;
+    /* No taller than the name and date beside it. */
+    margin: min(0px, calc((43px - var(--strip-thumb)) / 2)) 0;
   }
 }
 
@@ -548,9 +898,10 @@ main {
   }
 
   /* With no heading, the first row is at the top of the box, whose own
-     border is the line above it. */
+     border is the line above it. A row is its name over its date (43
+     px) and the density's space, less a little: 50, 66 or 82 px. */
   .row {
-    height: 66px;
+    height: calc((var(--row-pad-y) - 5px) * 2 + 44px);
   }
 
   .row.first {
@@ -565,7 +916,7 @@ main {
     flex-direction: column;
     align-items: stretch;
     gap: 1px;
-    padding: 11px 16px 11px 0;
+    padding: calc(var(--row-pad-y) - 5px) 16px calc(var(--row-pad-y) - 5px) 0;
   }
 
   .row .meta {
@@ -626,8 +977,8 @@ main {
 .icon-terminal::after {
   content: '';
   position: absolute;
-  left: 18.83px;
-  top: 19.88px;
+  left: calc((var(--chip) - 20px) / 2 + 9.83px);
+  top: calc((var(--chip) - 20px) / 2 + 10.88px);
   width: 3.33px;
   height: 1.25px;
   background: currentColor;
@@ -2023,6 +2374,44 @@ main {
   visibility: hidden;
 }
 
+/* One finger scrolls the grid up and down; two reach the page's
+   handler (a pinch out lifts a tile, grid.js) instead of the browser's
+   zoom. */
+.tile {
+  touch-action: pan-y;
+}
+
+/* A mouse on a tile's top band (grid.js's TEAR_BAND): a frame along its
+   top edge, a grip bar with a soft shadow sliding down, to pull the
+   tile off by as a picture in picture. */
+.tile.tear {
+  cursor: grab;
+}
+
+.tile.tear:not(.err)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  height: 28px;
+  pointer-events: none;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.95)) 50% 9px / 36px 4px no-repeat,
+    linear-gradient(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.18)) 50% 10px / 38px 6px no-repeat,
+    linear-gradient(rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  animation: tear-frame 0.12s var(--ease-out);
+}
+
+@keyframes tear-frame {
+  from {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+}
+
 .cap {
   position: absolute;
   left: 0;
@@ -2112,13 +2501,6 @@ main {
   font-size: 1.25rem;
   font-weight: 600;
   color: var(--ink);
-}
-
-.footer {
-  padding: 20px var(--gutter) calc(28px + env(safe-area-inset-bottom));
-  text-align: center;
-  font-size: 0.75rem;
-  color: var(--ink-3);
 }
 
 /* ===== Fast-scroll scrubber ===== */
@@ -2355,6 +2737,16 @@ main {
   pointer-events: none;
   transform-origin: 50% 50%;
   will-change: transform, clip-path;
+}
+
+/* The tile's picture is still growing into the slide (flyIn): the
+   slide's own shows once it lands, and a video's dock fades in then. */
+.slide.landing > :is(img, video) {
+  visibility: hidden;
+}
+
+.slide.landing > .vdock {
+  opacity: 0;
 }
 
 .ss-top,
@@ -2704,111 +3096,14 @@ main {
  * ic-cave) are in the shared page template, which the file viewer's
  * buttons use too. */
 
-/* Close: an old TV switching off. The X's strokes fold flat into one
- * line while the button squeezes, the line carries straight on into a
- * dot, the dot fades to nothing, then the X comes back and settles.
- * Once per hover, so it ends at rest. The strokes don't scale with
- * their transform, so the shrunk line stays a round dot, not a
- * squashed sliver. */
-.ss-btn :is(.i-x1, .i-x2) {
-  transform-origin: 12px 12px;
-  vector-effect: non-scaling-stroke;
-}
-
-.ss-btn:is(:hover, :focus-visible) .i-x1 {
-  animation: ss-tv-off-1 1.5s linear;
-}
-
-.ss-btn:is(:hover, :focus-visible) .i-x2 {
-  animation: ss-tv-off-2 1.5s linear;
-}
-
-/* The strokes are diagonals: -45deg and 45deg lay them flat. Transforms
-   apply right to left, so each is rotated flat first and then scaled
-   along its length; the other way round squashes it sideways. Each
-   segment sets its own easing, and nothing overshoots or holds still. */
-@keyframes ss-tv-off-1 {
-  0% {
-    transform: none;
-    animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
-  }
-
-  /* Flat, and still moving: the shrink carries straight on. */
-  16% {
-    transform: scaleX(0.9) rotate(-45deg);
-    animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
-  }
-
-  /* The dot keeps its size and fades out. */
-  36% {
-    transform: scaleX(0.02) rotate(-45deg);
-    opacity: 1;
-    animation-timing-function: cubic-bezier(0.4, 0, 0.7, 1);
-  }
-
-  58% {
-    transform: scaleX(0.02) rotate(-45deg);
-    opacity: 0;
-  }
-
-  66% {
-    transform: scale(0.7);
-    opacity: 0;
-    animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
-  }
-
-  100% {
-    transform: none;
-    opacity: 1;
-  }
-}
-
-@keyframes ss-tv-off-2 {
-  0% {
-    transform: none;
-    animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
-  }
-
-  /* Flat, and still moving: the shrink carries straight on. */
-  16% {
-    transform: scaleX(0.9) rotate(45deg);
-    animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
-  }
-
-  /* The dot keeps its size and fades out. */
-  36% {
-    transform: scaleX(0.02) rotate(45deg);
-    opacity: 1;
-    animation-timing-function: cubic-bezier(0.4, 0, 0.7, 1);
-  }
-
-  58% {
-    transform: scaleX(0.02) rotate(45deg);
-    opacity: 0;
-  }
-
-  66% {
-    transform: scale(0.7);
-    opacity: 0;
-    animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
-  }
-
-  100% {
-    transform: none;
-    opacity: 1;
-  }
-}
+/* Close: the TV switching off is every X's, the shared .close-x in the
+ * page template (page-theme.css). */
 
 /* ===== Button hover (this page's own) =====
  * The ring and squash every button gets are in the shared page
  * template (page-theme.html); these are the icons with their own
  * move. */
 @media (hover: hover), (any-hover: hover) {
-
-  /* Close: the icon squeezes as its strokes fold into a line. */
-  #ss-close:hover > svg {
-    animation: btn-shut 1.5s linear;
-  }
 
   /* Slideshow pill: the play triangle hops forward. */
   .pill:hover svg {
@@ -2838,31 +3133,14 @@ main {
 }
 
 /* Shadows the shared hover ring keeps while it ripples. */
-.seg a[aria-current] {
+.seg a[aria-current],
+.seg button[aria-checked="true"] {
   --btn-inset: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 
 .search input:focus {
   --btn-inset: 0 0 0 3px var(--accent-soft);
 }
-
-@keyframes btn-shut {
-  0% {
-    scale: 1;
-    animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6);
-  }
-
-  16% {
-    scale: 1.04 0.86;
-    animation-timing-function: cubic-bezier(0.3, 0.45, 0.55, 1);
-  }
-
-  36%,
-  100% {
-    scale: 1;
-  }
-}
-
 
 @keyframes ic-bob-up {
   50% {
@@ -3239,7 +3517,7 @@ main {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  transition: transform 0.36s var(--ease);
+  transition: transform 0.36s var(--ease), opacity 0.25s var(--ease-out);
   color: var(--vd-ink);
   font: 500 0.8125rem/1.2 var(--font-ui);
   pointer-events: none;
@@ -4347,6 +4625,49 @@ main {
   }
 }
 
+/* A double tap's skip, where the tap was: "« 10 s" back, "10 s »" on,
+   the total while the taps keep coming. It pops in and fades once they
+   stop; with reduced motion it only shows and goes. */
+.vd-skip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--vd-glass);
+  box-shadow: 0 0 0 1px var(--vd-line);
+  color: var(--vd-ink);
+  font-size: 0.875rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition: opacity 0.3s var(--ease-out);
+  pointer-events: none;
+}
+
+.vd-skip.on {
+  opacity: 1;
+  transition: none;
+  animation: vd-skip 0.24s var(--ease-out);
+}
+
+@keyframes vd-skip {
+  from {
+    transform: translate(-50%, -50%) scale(0.86);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vd-skip,
+  .vd-skip.on {
+    transition: none;
+    animation: none;
+  }
+}
+
 /* ---- A narrow video, or a touch screen ----
  * The row keeps play, the time, subtitles and full screen, and puts the
  * rest in More. Touch targets stay 44px. */
@@ -4526,10 +4847,6 @@ main {
 .ssi-x:hover {
   background: rgba(255, 255, 255, 0.1);
   color: var(--ssi-ink);
-}
-
-.ssi-x:active {
-  transform: scale(0.9);
 }
 
 .ssi-x svg {
@@ -5067,16 +5384,15 @@ summary:hover .ssi-chev {
 }
 
 /* ---- Its buttons, and the metadata viewer's, move as the dock's do ----
-   An icon button: a soft disc grows in behind it on hover, its icon
-   lifts a little (the close button's X turns a quarter), and pressed,
-   the icon gives; the button's own box never changes size. A line that
+   An X: a soft disc grows in behind it on hover, and its icon switches
+   off like an old TV, the shared .close-x (page-theme.css). A line that
    opens something (All metadata, a folded section) nudges its chevron
    on; tabs and small buttons ease their color and ground. */
 .ssi-x,
 .mv-close {
   position: relative;
   isolation: isolate;
-  transition: color 0.16s;
+  transition: color 0.16s, transform 0.2s var(--ease);
 }
 
 .ssi-x::before,
@@ -5097,26 +5413,11 @@ summary:hover .ssi-chev {
   background: transparent;
 }
 
-.ssi-x:active {
-  transform: none;
-}
-
-.ssi-x svg,
-.mv-close svg {
-  transition: scale 0.2s var(--ease), rotate 0.32s var(--ease);
-}
-
 @media (hover: hover), (any-hover: hover) {
   .ssi-x:hover::before,
   .mv-close:hover::before {
     opacity: 1;
     transform: none;
-  }
-
-  .ssi-x:hover svg,
-  .mv-close:hover svg {
-    scale: 1.1;
-    rotate: 90deg;
   }
 
   .ssi-all:hover .ssi-chev {
@@ -5135,12 +5436,6 @@ summary:hover .ssi-chev {
   .ssi-zbtn:hover:not(:disabled) {
     color: #fff;
   }
-}
-
-.ssi-x:active svg,
-.mv-close:active svg {
-  scale: 0.9;
-  transition-duration: 0.08s;
 }
 
 .ssi-x:active::before,
@@ -5182,8 +5477,6 @@ summary:hover .ssi-chev {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ssi-x svg,
-  .mv-close svg,
   .ssi-chev,
   .ssi-osm svg {
     scale: none !important;
