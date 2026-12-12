@@ -101,6 +101,16 @@ func TestServe(t *testing.T) {
 }
 
 func TestWebServer_Serve_Multi(t *testing.T) {
+	// Three archives, each decoded by its own reader and served under its own
+	// endpoint, times GO_TEST_COUNT: it is the same three mounts
+	// TestWebServer_Serve and Serve_SpecialCharFiles have already left the
+	// deflake pass for, and a runner still needs a quarter of a minute per
+	// count with those two gone. Several endpoints are served in the short
+	// pass by TestWebServerFull and TestServeWriteNoRoot.
+	if testing.Short() {
+		t.Skip("over the deflake pass's ten minute budget")
+	}
+
 	zipPath := gowsTesting.MustZipFilePath(t)
 	rarPath := gowsTesting.MustRarFilePath(t)
 	tarXzPath := gowsTesting.MustTarXzFilePath(t)
