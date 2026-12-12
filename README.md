@@ -48,6 +48,7 @@ sc.exe start gowebserver
 * Density: the enhanced file browser's toolbar chooses how dense the listing is (compact, comfortable or spacious: the rows' height, their strips' thumbnails and the photo grid's tiles); the browser remembers the choice.
 * Metrics export to Prometheus.
 * Basic Auth and API key access control (see [Authentication](#authentication)).
+* QR code of the server's LAN address on startup, so a phone can scan its way in (see [QR code](#qr-code)).
 * Prebuild binaries for all major OSes.
 
 ## ffmpeg
@@ -121,6 +122,22 @@ auth:
 A request that carries neither credential is answered with 401, and with Basic Auth on the answer also carries the challenge that makes a browser ask for the username and password. The key is checked first, so a client that has one doesn't need Basic Auth too. Every endpoint is behind the door but the metrics path, so Prometheus keeps scraping without a credential.
 
 A credential that is only half set would read as Basic Auth being on while it does nothing, so it stops the server at startup instead. Both are plain text wherever they're set — `ps` shows the flags of a running server, and anything that can read the configuration file has what's in it — and `-verbose` logs the configuration with the password and the key replaced by `[redacted]`. There's one username and password, no path is exempt but the metrics path, and there's no session or expiry: for more than that, put the server behind a proxy.
+
+## QR code
+
+`-qrcode` prints a QR code to the terminal when the server starts, so a phone on the same network can scan its way in instead of typing an address and a port:
+
+```yaml
+qrcode: false   # print a QR code of the server's address on startup (-qrcode)
+```
+
+| Flag      | YAML     | Meaning                                                                                    |
+| --------- | -------- | ------------------------------------------------------------------------------------------ |
+| `-qrcode` | `qrcode` | Print a QR code of the server's address on startup, with the URL under it. Off by default. |
+
+The code holds the plain HTTP URL, `http://<address>:<http port>/`. HTTPS is served too, but with a self-signed certificate a phone's browser warns about, so scanning lands on the HTTP port instead. The address is the first host of `-https.certificate.hosts` when that is set, because that is the name the server is meant to be reached at; otherwise it's the machine's own address, preferring a private IPv4 (`10.x`, `172.16-31.x`, `192.168.x`) over other IPv4 addresses and those over IPv6, and falling back to `localhost` when the machine has no address of its own. It goes to stderr, alongside the server's log lines, so the server's own output stays clean; a QR code needs a terminal, which a Windows service doesn't have.
+
+With [Authentication](#authentication) on — `-auth.username`/`-auth.password` or `-auth.apikey` — the scanned link still asks for the credential: the QR code carries the address, never the password.
 
 ## Writing
 
@@ -248,6 +265,7 @@ The core server implementation lives in `pkg/gowebserver/`:
 
 * `config.go` — CLI flags and YAML config loading.
 * `httpserver.go` — `WebServer` interface, HTTP/HTTPS listener setup, handler registration.
+* `qrcode.go` — the QR code of the server's address printed on startup with `-qrcode`.
 * `auth.go` — the Basic Auth and API key door in front of every endpoint but the metrics path.
 * `filesystem.go` and `filesystem_*.go` — `FileSystem` interface and its implementations for local directories, archives, git repositories, and nested archives.
 * `index.go` / `customindex.go` — the file browser's directory listing.

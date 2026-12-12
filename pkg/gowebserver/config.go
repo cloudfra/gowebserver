@@ -35,6 +35,7 @@ var (
 	servePathFlag  = flag.String("servepath", "/", "The HTTP/HTTPS serving root path for the hosted path.")
 	configFileFlag = flag.String("configfile", "", "YAML formatted configuration file. (overrides flag values)")
 	verboseFlag    = flag.Bool("verbose", false, "Print out extra information.")
+	qrCodeFlag     = flag.Bool("qrcode", false, "Print a QR code of the LAN address on startup, for a phone to scan.")
 
 	// Upload Flags
 	uploadPathFlag     = flag.String("upload.path", "uploaded-files", "Local filesystem path where uploaded files are placed.")
@@ -142,6 +143,7 @@ type Metrics struct {
 // Config is the root of the server configuration.
 type Config struct {
 	Verbose           bool    `yaml:"verbose"`
+	QRCode            bool    `yaml:"qrcode"`
 	Serve             []Serve `yaml:"serve"`
 	ConfigurationFile string  `yaml:"-"`
 
@@ -408,6 +410,7 @@ func loadFromFlags() (*Config, error) {
 	}
 	conf := &Config{
 		Verbose:           *verboseFlag,
+		QRCode:            *qrCodeFlag,
 		Serve:             sl,
 		ConfigurationFile: *configFileFlag,
 		HTTP: HTTP{

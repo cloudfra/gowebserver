@@ -1,4 +1,5 @@
 verbose: false
+qrcode: false
 serve: []
 http:
   port: 0
