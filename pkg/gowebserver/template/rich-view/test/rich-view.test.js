@@ -86,6 +86,24 @@ test('copy stays hidden where the browser can\'t copy', () => {
   assert.equal(setup({ insecure: true }).$('copy').hidden, true);
 });
 
+test('the Markdown toggle trades the prose for the source and back', () => {
+  const html = '<button id="md-src" aria-pressed="false"></button>' +
+    '<div id="prose"><h1>Heading</h1></div>' +
+    '<div id="code" hidden><span class="line"><span class="cl"># Heading\n</span></span></div>';
+  const t = setup({ html: '<button id="copy" hidden></button>' + html });
+  const toggle = t.$('md-src'), prose = t.$('prose'), code = t.$('code');
+  assert.equal(prose.hidden, false);
+  assert.equal(code.hidden, true);
+  toggle.click();
+  assert.equal(prose.hidden, true);
+  assert.equal(code.hidden, false);
+  assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+  toggle.click();
+  assert.equal(prose.hidden, false);
+  assert.equal(code.hidden, true);
+  assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+});
+
 test('a file too big to show has no code, colors or copy, and the page still works', () => {
   const t = setup({ html: '<button id="wrap"></button><button id="copy" hidden></button>' });
   assert.equal(t.$('copy').hidden, true);

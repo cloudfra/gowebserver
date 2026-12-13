@@ -19,10 +19,13 @@ const assert = require('node:assert/strict');
 const { serve, open } = require('../../browser.js');
 
 const SOURCE = 'package main\n\nfunc main() {\n\tprintln("' + 'a long line '.repeat(60) + '")\n}\n';
+const MD = '# Doc\n\nWords with **bold**, a [note](src/main.go), and a table:\n\n' +
+  '| Name | Value |\n| ---- | ----- |\n| a    | 1     |\n\n' +
+  '```go\npackage main\n```\n';
 let srv, b;
 
 test.before(async () => {
-  srv = await serve({ files: { 'src/main.go': SOURCE } });
+  srv = await serve({ files: { 'src/main.go': SOURCE, 'doc.md': MD } });
   b = await open();
   await b.page.goto(srv.url + 'src/main.go?view=rich');
 });
@@ -54,6 +57,24 @@ test('wrap folds long lines and is remembered', async () => {
   await b.page.reload();
   assert.equal(await b.page.locator('#wrap').getAttribute('aria-pressed'), 'true');
   assert.equal(await wide(), false);
+});
+
+test('a Markdown file reads as prose, and its toggle trades it for the source', async () => {
+  await b.page.goto(srv.url + 'doc.md?view=rich');
+  assert.equal(await b.page.locator('#title').textContent(), 'doc.md');
+  assert.equal(await b.page.locator('#prose h1').textContent(), 'Doc');
+  assert.equal(await b.page.locator('#prose table').count(), 1);
+  const link = await b.page.locator('#prose a').getAttribute('href');
+  assert.equal(new URL(link, srv.url + 'doc.md').pathname, '/src/main.go');
+  assert.ok(await b.page.locator('#prose pre.chroma span[class]').count() > 2, 'the fenced block is colored');
+  assert.equal(await b.page.locator('#code').isHidden(), true);
+  await b.page.click('#md-src');
+  assert.equal(await b.page.locator('#md-src').getAttribute('aria-pressed'), 'true');
+  assert.equal(await b.page.locator('#prose').isHidden(), true);
+  assert.equal((await b.page.locator('#code .cl').allTextContents()).join(''), MD);
+  await b.page.click('#md-src');
+  assert.equal(await b.page.locator('#prose').isHidden(), false);
+  assert.equal(await b.page.locator('#code').isHidden(), true);
 });
 
 test('nothing went wrong along the way', () => {

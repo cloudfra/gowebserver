@@ -205,6 +205,122 @@ html.wrap .code .chroma .cl {
   overflow-wrap: anywhere;
 }
 
+/* ===== Markdown ===== */
+.prose {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 8px 0 32px;
+  line-height: 1.65;
+  overflow-wrap: break-word;
+}
+
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose h1,
+.prose h2,
+.prose h3,
+.prose h4,
+.prose h5,
+.prose h6 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  line-height: 1.25;
+  margin: 1.6em 0 0.6em;
+}
+
+.prose h1 {
+  font-size: 2rem;
+}
+
+.prose h2 {
+  font-size: 1.5rem;
+}
+
+.prose h3 {
+  font-size: 1.25rem;
+}
+
+.prose a {
+  color: var(--accent);
+}
+
+.prose ul,
+.prose ol {
+  margin: 0.8em 0;
+  padding-left: 1.7em;
+}
+
+.prose li {
+  margin: 0.25em 0;
+}
+
+.prose li input[type="checkbox"] {
+  margin: 0 0.4em 0 -1.2em;
+  accent-color: var(--accent);
+}
+
+.prose blockquote {
+  margin: 1em 0;
+  padding: 0.2em 1.1em;
+  border-left: 3px solid var(--line-strong);
+  color: var(--ink-2);
+}
+
+.prose code {
+  padding: 0.15em 0.4em;
+  border-radius: 6px;
+  background: var(--hover);
+  font: 0.85em/1.5 var(--font-mono);
+}
+
+.prose pre {
+  margin: 1em 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-x: auto;
+  font: 0.8125rem/1.65 var(--font-mono);
+  tab-size: 4;
+}
+
+.prose pre code {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font: inherit;
+}
+
+.prose table {
+  margin: 1em 0;
+  border-collapse: collapse;
+}
+
+.prose th,
+.prose td {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+}
+
+.prose th {
+  background: var(--hover);
+  font-weight: 600;
+}
+
+.prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+
+.prose hr {
+  height: 0;
+  margin: 2em 0;
+  border: 0;
+  border-top: 1px solid var(--line-strong);
+}
+
 .notice {
   display: flex;
   flex-direction: column;
@@ -286,6 +402,14 @@ svg * {
   animation: ic-wrap 1s var(--ease);
 }
 
+.i-src {
+  transform-origin: 12px 12px;
+}
+
+.icon-btn:is(:hover, :focus-visible) .i-src {
+  animation: ic-src 0.8s var(--ease);
+}
+
 .icon-btn:is(:hover, :focus-visible) .i-sheet {
   animation: ic-copy 0.8s var(--ease-out);
 }
@@ -332,6 +456,13 @@ svg * {
 
   70% {
     transform: translateX(1px);
+  }
+}
+
+/* The chevrons spread apart like a pair of angle brackets opening. */
+@keyframes ic-src {
+  45% {
+    transform: scaleX(1.22);
   }
 }
 
