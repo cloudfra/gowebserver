@@ -2615,6 +2615,13 @@ main {
   opacity: 0.7;
 }
 
+/* A video needs no glow behind it, in the window or in full screen:
+   its own picture is the light in the room. Its colors still reach
+   the dock's accent, drawn by the same canvas. */
+.ss.on-video .ss-ambient {
+  opacity: 0;
+}
+
 .ss-ambient canvas {
   position: absolute;
   inset: 0;
