@@ -72,6 +72,7 @@ var writeMessages = map[string]string{
 	"invalid":     "That isn't a name in this folder.",
 	"io":          "It couldn't be moved.",
 	"too-big":     "That file is bigger than this server takes.",
+	"unsupported": "This folder can't take files.",
 	"stopping":    "The server is stopping; try again in a moment.",
 	"no-metadata": "There's no rule for it, or nothing in it to name it from.",
 	"pending":     "It's on its way to the trash; take it back first.",
@@ -311,7 +312,7 @@ func (h *writeHandler) status(id string) pendingStatus {
 	}
 	st := h.ws.uploads.status(id, h.ws)
 	if st.State == pendingStateCommitted {
-		st.Entry = h.ws.uploads.entry(h, id)
+		st.Entry, st.Media = h.ws.uploads.entry(h, id)
 	}
 	return st
 }

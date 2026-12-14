@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -475,10 +476,38 @@ func (s *uploadStore) statusLocked(it *uploadItem) pendingStatus {
 	return st
 }
 
-// entry is a committed upload's file as the page's lists take an item;
-// nil when it isn't committed or can't be looked at. The handler makes
-// it with its own filesystem, the store only knows local paths.
-func (s *uploadStore) entry(h *writeHandler, id string) json.RawMessage {
+// Pending is the uploads of ws's folder at dir that are still waiting, by
+// the time each joins; never nil. A page drawn over such a folder shows
+// their cards again, so that a refresh doesn't take away the way to call
+// one off.
+func (s *uploadStore) Pending(ws *writeSetup, dir string) []pendingStatus {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var items []*uploadItem
+	for _, it := range s.items {
+		if it.dir == dir && it.state == pendingStatePending && it.inScope(ws) {
+			items = append(items, it)
+		}
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if !items[i].due.Equal(items[j].due) {
+			return items[i].due.Before(items[j].due)
+		}
+		return items[i].name < items[j].name
+	})
+	out := make([]pendingStatus, 0, len(items))
+	for _, it := range items {
+		out = append(out, s.statusLocked(it))
+	}
+	return out
+}
+
+// entry is a committed upload's file as the page's lists take an item:
+// the file list's form, or, for a photo or a video, the media array's.
+// Both are nil when it isn't committed or can't be looked at; the
+// handler makes them with its own filesystem, the store only knows local
+// paths.
+func (s *uploadStore) entry(h *writeHandler, id string) (list, media json.RawMessage) {
 	s.mu.Lock()
 	it := s.items[id]
 	committed := it != nil && it.state == pendingStateCommitted
@@ -488,7 +517,14 @@ func (s *uploadStore) entry(h *writeHandler, id string) json.RawMessage {
 	}
 	s.mu.Unlock()
 	if !committed {
-		return nil
+		return nil, nil
 	}
-	return h.entryJSON(dir, final)
+	d := h.pageEntry(dir, final)
+	if d == nil {
+		return nil, nil
+	}
+	if m := d.MediaJS(); m != "" {
+		return nil, json.RawMessage(m)
+	}
+	return json.RawMessage(d.ListJS(false)), nil
 }

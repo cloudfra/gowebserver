@@ -81,6 +81,11 @@ type pendingStatus struct {
 	// item (DirEntry.ListJS), so it patches them instead of loading
 	// the folder again. Uploads only.
 	Entry json.RawMessage `json:"entry,omitempty"`
+	// Media is a committed upload's file as the page's media array
+	// takes it (DirEntry.MediaJS) instead: a photo or a video joins
+	// the grid, not the list, and one committed upload sends the page
+	// one of the two.
+	Media json.RawMessage `json:"media,omitempty"`
 }
 
 // pendingKey is what makes two queued items the same one.

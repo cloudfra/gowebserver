@@ -148,7 +148,9 @@ func TestUploadImmediate(t *testing.T) {
 	require.Len(t, st, 1)
 	assert.Equal(t, pendingStateCommitted, st[0].State)
 	assert.Equal(t, "photo.jpg", st[0].Name)
-	assert.NotEmpty(t, st[0].Entry)
+	// A photo is grid material, so it comes in the media array's form.
+	assert.NotEmpty(t, st[0].Media)
+	assert.Empty(t, st[0].Entry)
 }
 
 func TestUploadCollision(t *testing.T) {
@@ -180,6 +182,12 @@ func TestUploadToSubfolder(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(dir, "pics", "a.txt")) // #nosec G304 -- a path the test itself chose
 	require.NoError(t, err)
 	assert.Equal(t, "one", string(b))
+
+	st := getWriteIDs(t, ts, "/pics/", uploadAnswer(t, a).Uploads[0].ID)
+	require.Len(t, st, 1)
+	assert.Equal(t, "a.txt", st[0].Name)
+	assert.Contains(t, string(st[0].Entry), `"a.txt"`)
+	assert.Empty(t, st[0].Media)
 }
 
 func TestUploadDelayCommit(t *testing.T) {
@@ -210,6 +218,32 @@ func TestUploadDelayCommit(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(dir, "a.txt")) // #nosec G304 -- a path the test itself chose
 	require.NoError(t, err)
 	assert.Equal(t, "one", string(b))
+}
+
+func TestUploadPageShowsStaged(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o0750))
+	cfg := Write{Enabled: true, Upload: WriteUpload{Enabled: true, Delay: 30 * time.Second}}
+	ws, _ := uploadTestSetup(t, dir, cfg)
+	ts := uploadTestServer(t, dir, ws)
+
+	a := postUpload(t, ts.URL+"/", map[string]string{"a.txt": "one", "b.txt": "two"})
+	require.Equal(t, http.StatusOK, a.status)
+	require.Len(t, uploadAnswer(t, a).Uploads, 2)
+
+	pw := pageWriteJSON(t, writeListing(t, dir, "/", ws))
+	assert.Equal(t, int64(30000), pw.UploadDelay)
+	require.Len(t, pw.Staged, 2)
+	for _, p := range pw.Staged {
+		assert.Equal(t, pendingStatePending, p.State)
+		assert.NotEmpty(t, p.ID)
+		assert.Positive(t, p.Remaining)
+	}
+	assert.Empty(t, pw.Pending, "a staged upload is not a queued delete")
+
+	// A staged file belongs to the folder it was dropped on, not to one
+	// below it.
+	assert.Empty(t, pageWriteJSON(t, writeListing(t, dir, "/sub/", ws)).Staged)
 }
 
 func TestUploadUndoCancelsStaged(t *testing.T) {
