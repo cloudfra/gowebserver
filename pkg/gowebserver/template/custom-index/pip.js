@@ -10,8 +10,9 @@
 // pointer capture), always kept in the window; resized from its corner
 // at its own ratio, from MIN on its long side up to a quarter of the
 // window (half its width and half its height); the one touched comes to
-// the front. A video plays on, muted, with play/pause; every one has
-// close and full screen, and Escape in it closes it. Full screen hands
+// the front. A video plays on, muted, with play/pause, a sound button
+// (with the option on, the front video alone is audible), close and
+// full screen, and Escape in it closes it. Full screen hands
 // the item to the slideshow (its bar button, a double click on the PIP,
 // or F in it); the PIP is gone and the rest fall away, and closing the
 // slideshow shrinks back into the item's tile, not into the PIP. Its
@@ -35,6 +36,12 @@ var PIP_TEAR_PX = 24, PIP_SNAP_MS = 140;
 var PIP_SPRING = 'cubic-bezier(.34,1.56,.64,1)';
 // How long the others take to fall away when one goes full screen.
 var PIP_FALL_MS = 180;
+// Whether a PIP's videos play with sound (the toolbar's PIP sound
+// button, a video PIP's sound button); off until said otherwise. With
+// it on only the front video is audible, so several never talk over
+// each other.
+var PIP_SOUND_KEY = 'gows-pip-sound';
+var pipSound = store(PIP_SOUND_KEY) === '1';
 var PIP_SIZES = [256, 512, 1024], PIP_DPR = Math.min(window.devicePixelRatio || 1, 2);
 
 // The file at url's picture, at least w by h CSS pixels, at its own
@@ -102,6 +109,30 @@ function pips() {
     list.splice(i, 1);
     list.push(p);
     list.forEach(function (q, k) { q.el.style.zIndex = String(Math.min(ZMAX, Z + k)); });
+    applySound();
+  }
+
+  // The front video is the audible one: with the option on it plays
+  // with sound and the others are muted, with it off all are. The
+  // toolbar's button and every video's sound button say what the
+  // option is (the page's data-pip-sound is what the CSS reads).
+  function applySound() {
+    var heard = false;
+    for (var i = list.length - 1; i >= 0; i--) {
+      var q = list[i];
+      if (!q.video) continue;
+      q.video.muted = !pipSound || heard;
+      heard = heard || !q.video.muted;
+      if (q.snd) q.snd.setAttribute('aria-pressed', pipSound ? 'true' : 'false');
+    }
+    if (tbSound) tbSound.setAttribute('aria-pressed', pipSound ? 'true' : 'false');
+    doc.documentElement.dataset.pipSound = pipSound ? '1' : '';
+  }
+
+  function toggleSound() {
+    pipSound = !pipSound;
+    store(PIP_SOUND_KEY, pipSound ? '1' : null);
+    applySound();
   }
 
   // Lets go of what a copy loads or plays.
@@ -120,6 +151,7 @@ function pips() {
     list.splice(i, 1);
     release(p);
     p.el.remove();
+    applySound();
   }
 
   // Takes the one that goes full screen into the slideshow, and the rest
@@ -301,6 +333,10 @@ function pips() {
       p.video.addEventListener('play', function () { playing(p); });
       p.video.addEventListener('pause', function () { playing(p); });
       bar.appendChild(p.play);
+      p.snd = button('pip-snd', 'PIP sound',
+        '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" /><path class="i-wave" d="M15.5 9.5a4.5 4.5 0 010 5" /><path class="i-mute" d="M17 9.5l5 5M22 9.5l-5 5" />');
+      p.snd.addEventListener('click', toggleSound);
+      bar.appendChild(p.snd);
     }
     var grow = button('pip-full', 'Full screen', '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" />');
     grow.addEventListener('click', function () { full(p); });
@@ -432,6 +468,12 @@ function pips() {
   }
 
   addEventListener('resize', function () { list.forEach(fit); }, { passive: true });
+
+  // The toolbar's sound button, beside density and theme; the option
+  // is pip's own when a page has no toolbar to show it.
+  var tbSound = doc.getElementById('pip-sound');
+  if (tbSound) tbSound.addEventListener('click', toggleSound);
+  applySound();
 
   return {
     add: add,

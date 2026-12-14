@@ -821,6 +821,23 @@ main {
   display: inline;
 }
 
+/* The PIP sound option (pip.js, and the toolbar's #pip-sound): the
+   speaker wears a slash while it's off, a wave while it's on. */
+.pip-snd .i-wave,
+#pip-sound .i-wave {
+  display: none;
+}
+
+:root[data-pip-sound="1"] .pip-snd .i-wave,
+:root[data-pip-sound="1"] #pip-sound .i-wave {
+  display: inline;
+}
+
+:root[data-pip-sound="1"] .pip-snd .i-mute,
+:root[data-pip-sound="1"] #pip-sound .i-mute {
+  display: none;
+}
+
 /* In from the corner, which the rounding cuts off. */
 .pip-resize {
   position: absolute;

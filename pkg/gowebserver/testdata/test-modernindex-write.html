@@ -13,6 +13,8 @@
       
       var d = localStorage.getItem('gows-density');
       if (d === 'compact' || d === 'spacious') document.documentElement.dataset.density = d;
+      
+      if (localStorage.getItem('gows-pip-sound') === '1') document.documentElement.dataset.pipSound = '1';
     } catch (e) { }
   </script>
   <style>
@@ -1555,6 +1557,22 @@
 
     .pip.paused .pip-play .i-play {
       display: inline;
+    }
+
+     
+    .pip-snd .i-wave,
+    #pip-sound .i-wave {
+      display: none;
+    }
+
+    :root[data-pip-sound="1"] .pip-snd .i-wave,
+    :root[data-pip-sound="1"] #pip-sound .i-wave {
+      display: inline;
+    }
+
+    :root[data-pip-sound="1"] .pip-snd .i-mute,
+    :root[data-pip-sound="1"] #pip-sound .i-mute {
+      display: none;
     }
 
      
@@ -8236,6 +8254,9 @@
       <button class="icon-btn" id="theme" type="button" aria-label="Switch theme">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 010 16z" fill="currentColor" /></svg>
       </button>
+      <button class="icon-btn" id="pip-sound" type="button" aria-pressed="false" aria-label="PIP sound" title="PIP sound">
+        <svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" /><path class="i-wave" d="M15.5 9.5a4.5 4.5 0 010 5" /><path class="i-mute" d="M17 9.5l5 5M22 9.5l-5 5" /></svg>
+      </button>
     </div>
 
     <main>
@@ -9665,6 +9686,7 @@
       
       
       
+      
 
       
       
@@ -9672,6 +9694,12 @@
       var PIP_SPRING = 'cubic-bezier(.34,1.56,.64,1)';
       
       var PIP_FALL_MS = 180;
+      
+      
+      
+      
+      var PIP_SOUND_KEY = 'gows-pip-sound';
+      var pipSound = store(PIP_SOUND_KEY) === '1';
       var PIP_SIZES = [256, 512, 1024], PIP_DPR = Math.min(window.devicePixelRatio || 1, 2);
 
       
@@ -9739,6 +9767,30 @@
           list.splice(i, 1);
           list.push(p);
           list.forEach(function (q, k) { q.el.style.zIndex = String(Math.min(ZMAX, Z + k)); });
+          applySound();
+        }
+
+        
+        
+        
+        
+        function applySound() {
+          var heard = false;
+          for (var i = list.length - 1; i >= 0; i--) {
+            var q = list[i];
+            if (!q.video) continue;
+            q.video.muted = !pipSound || heard;
+            heard = heard || !q.video.muted;
+            if (q.snd) q.snd.setAttribute('aria-pressed', pipSound ? 'true' : 'false');
+          }
+          if (tbSound) tbSound.setAttribute('aria-pressed', pipSound ? 'true' : 'false');
+          doc.documentElement.dataset.pipSound = pipSound ? '1' : '';
+        }
+
+        function toggleSound() {
+          pipSound = !pipSound;
+          store(PIP_SOUND_KEY, pipSound ? '1' : null);
+          applySound();
         }
 
         
@@ -9757,6 +9809,7 @@
           list.splice(i, 1);
           release(p);
           p.el.remove();
+          applySound();
         }
 
         
@@ -9938,6 +9991,10 @@
             p.video.addEventListener('play', function () { playing(p); });
             p.video.addEventListener('pause', function () { playing(p); });
             bar.appendChild(p.play);
+            p.snd = button('pip-snd', 'PIP sound',
+              '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" /><path class="i-wave" d="M15.5 9.5a4.5 4.5 0 010 5" /><path class="i-mute" d="M17 9.5l5 5M22 9.5l-5 5" />');
+            p.snd.addEventListener('click', toggleSound);
+            bar.appendChild(p.snd);
           }
           var grow = button('pip-full', 'Full screen', '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" />');
           grow.addEventListener('click', function () { full(p); });
@@ -10069,6 +10126,12 @@
         }
 
         addEventListener('resize', function () { list.forEach(fit); }, { passive: true });
+
+        
+        
+        var tbSound = doc.getElementById('pip-sound');
+        if (tbSound) tbSound.addEventListener('click', toggleSound);
+        applySound();
 
         return {
           add: add,

@@ -47,8 +47,9 @@ function setup(opts) {
   const slide = { tagName: 'VIDEO', paused: false, pause() { this.paused = true; } };
   const pg = page('<header class="hero" id="hero"><nav id="crumbs"></nav><h1 class="title" id="title">Trip</h1><p id="summary"></p></header>' +
     '<p id="no-match" hidden></p><div class="toolbar" id="toolbar"><span class="tb-title" id="tb-title">Trip</span><input id="filter">' +
-    '<button id="theme"></button></div><div id="files-body"></div><div id="media"></div>', {
+    '<button id="theme"></button><button id="pip-sound" type="button" aria-pressed="false"></button></div><div id="files-body"></div><div id="media"></div>', {
     media: Object.assign({ [FINE]: opts.mouse !== false, [REDUCE]: !!opts.reduce }),
+    stored: opts.stored,
     globals: {
       GOWS: Object.assign({ sort: 'name', thumbs: true, videoThumbs: true, files: [], media: folder() }, opts.write ? { write: { ops: { delete: true }, readOnly: false } } : {}),
       IntersectionObserver: class { observe() { } unobserve() { } },
@@ -626,4 +627,52 @@ test('a stopped video PIP hands over its time, and the slide stays stopped', asy
   q.querySelector('.pip-full').click();
   assert.equal(g2.hands[0].at, undefined, 'where the slideshow likes');
   assert.ok(!g2.slide.paused, 'left playing');
+});
+
+// ===== Sound =====
+
+test('videos play muted; the sound option is the toolbar button\'s and every video\'s', async () => {
+  const g = setup();
+  await g.arrive();
+  g.tile('v0.mp4').fire('keydown', { key: 'p' });
+  const p = g.pips()[0];
+  const v = p.querySelector('video');
+  assert.equal(v.muted, true, 'muted, so it plays on its own');
+  const tb = g.doc.getElementById('pip-sound');
+  assert.equal(tb.getAttribute('aria-pressed'), 'false', 'off by default');
+  assert.equal(g.pg.stored['gows-pip-sound'], undefined, 'nothing written while it stays off');
+  const snd = p.querySelector('.pip-snd');
+  assert.ok(snd, 'a sound button on a video');
+  assert.equal(snd.getAttribute('aria-pressed'), 'false');
+  snd.click();
+  assert.equal(v.muted, false, 'the front video, at once');
+  assert.equal(g.pg.stored['gows-pip-sound'], '1');
+  assert.equal(tb.getAttribute('aria-pressed'), 'true');
+  assert.equal(g.doc.documentElement.dataset.pipSound, '1');
+  g.tile('p3.jpg').fire('keydown', { key: 'p' });
+  assert.equal(g.pips()[1].querySelector('.pip-snd'), null, 'a photo has no sound button');
+  snd.click();
+  assert.equal(v.muted, true, 'and off again');
+  assert.ok(!('gows-pip-sound' in g.pg.stored), 'the key goes away');
+  assert.equal(tb.getAttribute('aria-pressed'), 'false');
+});
+
+test('with the option on, the front video is the audible one; the others wait', async () => {
+  const g = setup({ stored: { 'gows-pip-sound': '1' } });
+  await g.arrive();
+  g.tile('v0.mp4').fire('keydown', { key: 'p' });
+  g.tile('v1.mp4').fire('keydown', { key: 'p' });
+  const [a, b] = g.pips(); // v0 came first; v1, last out, is at the front
+  assert.equal(b.querySelector('video').muted, false, 'the front one speaks');
+  assert.equal(a.querySelector('video').muted, true, 'the one under it doesn\'t');
+  // The one touched comes to the front, and the sound with it.
+  a.fire('pointerdown', mouse(150, 210));
+  a.fire('pointerup', mouse(150, 210));
+  assert.equal(a.querySelector('video').muted, false);
+  assert.equal(b.querySelector('video').muted, true);
+  // Close it: the next takes the floor.
+  a.querySelector('.pip-close').click();
+  assert.equal(b.querySelector('video').muted, false);
+  assert.equal(g.pg.stored['gows-pip-sound'], '1', 'read, not written');
+  assert.equal(g.doc.documentElement.dataset.pipSound, '1');
 });
