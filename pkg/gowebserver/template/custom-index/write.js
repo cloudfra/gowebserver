@@ -92,6 +92,7 @@ function dropEntries(names) {
     }
     list.length = n;
   });
+  if (entriesByName) names.forEach(function (n) { entriesByName.delete(n); });
   var input = $('filter');
   lastQuery = null;
   applyFilter(input ? input.value : '');
@@ -1177,6 +1178,163 @@ function onMotion(e) {
   lastJolt = -Infinity;
   shakeQuiet = now + SHAKE_QUIET_MS;
   undoLatest();
+}
+
+// ===== Renaming =====
+// Rename gives each file the name its own metadata makes (rename.go):
+// there's nothing to type and nothing to choose. ops.rename says what
+// the rules cover, so the menu and the bar offer it only where it would
+// do something: an extension (".xlsx"), or a kind as the list's icon
+// names it, with the plural a rule uses (images for image, videos for
+// video, audio for audio).
+function renameCovers(e) {
+  var ops = (CFG.write && CFG.write.ops) || {};
+  var toks = ops.rename || [];
+  if (e.dir || !toks.length) return false;
+  var kind = e.icon || (typeof e.video === 'boolean' ? (e.video ? 'video' : 'image') : '');
+  var dot = e.name.lastIndexOf('.'), ext = dot < 0 ? '' : e.name.slice(dot).toLowerCase();
+  return toks.some(function (t) {
+    return t.charAt(0) === '.' ? t === ext : t === kind || t === kind + 's';
+  });
+}
+
+// The page's entries by name, for the rename's lookup: the list's and
+// the grid's, made once, kept as names change.
+var entriesByName = null;
+function entryNamed(name) {
+  if (!entriesByName) {
+    entriesByName = new Map();
+    listEntries.concat(all).forEach(function (e) { entriesByName.set(e.name, e); });
+  }
+  return entriesByName.get(name) || null;
+}
+
+// Of names, those the rules cover, which is all renameItems asks about.
+function renameable(names) {
+  return names.filter(function (n) {
+    var e = entryNamed(n);
+    return !!e && renameCovers(e);
+  });
+}
+
+// Renames the items named to what their own metadata says, in one
+// request (one for each WRITE_MAX_NAMES), and only those the rules
+// cover: the rest would only come back refused. The page patches each
+// one where its row and tile already are, so nothing moves; the folder
+// is in its listed order again when it's loaded next. What the server
+// refused shakes.
+function renameItems(names) {
+  names = renameable(names);
+  if (!names.length) return Promise.resolve();
+  return Promise.all(chunked(names).map(function (chunk) {
+    return writeRequest('rename', chunk).then(function (body) {
+      return { results: Array.isArray(body.results) ? body.results : [] };
+    }, function (err) {
+      return { names: chunk, err: err || {} };
+    });
+  })).then(function (answers) {
+    quietly(function () { renamed(names, answers); });
+  });
+}
+
+// What the server said to a Rename (names, those sent, and answers, one
+// for each request: {results} or {names, err}).
+function renamed(names, answers) {
+  var moved = [], same = [], failed = [], refused = [];
+  answers.forEach(function (a) {
+    if (a.err) { refused.push(a); return; }
+    a.results.forEach(function (r) {
+      if (!r.ok) failed.push(r);
+      else if (!r.to || r.to === r.path) same.push(r);
+      else moved.push(r);
+    });
+  });
+  moved.forEach(function (r) { patchEntry(r.path, r.to, r.entry); });
+  failed.forEach(function (r) { elementsFor(r.path).forEach(shake); });
+  refused.forEach(function (a) { a.names.forEach(function (n) { elementsFor(n).forEach(shake); }); });
+  var words = [];
+  if (moved.length === 1) words.push('Renamed to ' + moved[0].to);
+  else if (moved.length) words.push('Renamed ' + numFmt.format(moved.length) + ' items');
+  if (same.length === 1 && !moved.length) words.push(same[0].path + ' already has the name its metadata gives it');
+  else if (same.length) words.push(numFmt.format(same.length) + ' already had that name');
+  var nFailed = failed.length + refused.reduce(function (n, a) { return n + a.names.length; }, 0);
+  var first = failed.length ? itemWords(failed[0]) : refused.length ? refusalWords(refused[0].err) : '';
+  if (nFailed && names.length === 1 && failed.length) words.push("Couldn't rename " + failed[0].path + ': ' + (failed[0].message || failed[0].error));
+  else if (nFailed && (names.length === 1 || (nFailed === names.length && !failed.length))) words.push(first);
+  else if (nFailed) words.push(numFmt.format(nFailed) + " couldn't be renamed: " + first);
+  if (words.length) toast(words.join(' · '), nFailed && !moved.length ? 'error' : 'ok');
+  if (!moved.length) return;
+  // The selection and the slideshow know the items by name too.
+  if (typeof modeRenamed === 'function') moved.forEach(function (r) { modeRenamed(r.path, r.to); });
+  // The filter matches names, so what shows is worked out again; the
+  // rows and tiles that stay are the patched ones.
+  lastQuery = null;
+  applyFilter($('filter') ? $('filter').value : '');
+}
+
+// The entry named from answers to to now, and its links and the words
+// the filter matches change with it. entry is the server's own
+// [kind, url, name, icon, size, date] for the file, which is where the
+// new link comes from; the size and the date of a renamed file are what
+// they were.
+function patchEntry(from, to, entry) {
+  var url = Array.isArray(entry) && typeof entry[1] === 'string' ? entry[1] : to;
+  // The elements first: they're found by name, and the name changes.
+  var els = elementsFor(from), patched = [];
+  [listEntries, all].forEach(function (list) {
+    list.forEach(function (e) {
+      if (e.name !== from) return;
+      e.name = to;
+      e.url = url;
+      e.lower = to.toLowerCase();
+      patched.push(e);
+    });
+  });
+  els.forEach(function (el) { paintEntry(el, el._file || el._item); });
+  if (entriesByName) {
+    entriesByName.delete(from);
+    patched.forEach(function (e) { entriesByName.set(e.name, e); });
+  }
+}
+
+// The row or tile el shows its entry's name where the old one was: the
+// links and the title change at once, the name's own text swaps over.
+function paintEntry(el, e) {
+  var main = el.querySelector('.row-main');
+  if (!main) {
+    el.href = e.url;
+    el.setAttribute('aria-label', e.name);
+    return;
+  }
+  // Where the row's two links go, as list.js built them.
+  var open = e.url + (e.kind === 2 ? '/' : '');
+  var icon = el.querySelector('.row-icon'), name = el.querySelector('.name');
+  icon.setAttribute('href', open);
+  icon.setAttribute('aria-label', 'Open ' + e.name + ' directly');
+  main.setAttribute('href', e.kind === 1 ? e.url + '?view=rich' : e.kind === 3 ? e.url + '.d/' : open);
+  main.setAttribute('title', e.name);
+  if (name) swapName(name, e.name);
+}
+
+// The name span's text becomes name: the old text lifts away and the
+// new comes down into its place (it simply changes with reduced motion).
+var NAME_SWAP_MS = 260;
+function swapName(span, name) {
+  if (reducedMotion.matches || !span.animate) {
+    span.textContent = name;
+    return;
+  }
+  var away = span.animate([
+    { opacity: 1, transform: 'none' },
+    { opacity: 0, transform: 'translateY(-0.4em)' }
+  ], { duration: NAME_SWAP_MS, easing: 'cubic-bezier(.4,0,1,1)' });
+  away.onfinish = away.oncancel = function () {
+    span.textContent = name;
+    span.animate([
+      { opacity: 0, transform: 'translateY(0.4em)' },
+      { opacity: 1, transform: 'none' }
+    ], { duration: NAME_SWAP_MS, easing: LAND_EASE });
+  };
 }
 
 // ===== Keys and clicks =====

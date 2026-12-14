@@ -94,6 +94,9 @@ function refuseWrite(el) {
 function itemActions(name) {
   var ops = (CFG.write && CFG.write.ops) || {}, out = [];
   if (ops.delete) out.push({ icon: 'ui-trash', label: 'Move to trash', short: 'Trash', run: function () { trashItems([name]); } });
+  // Rename only where a rule covers the file (write.js), so the menu
+  // never offers a rename the server would refuse.
+  if (renameable([name]).length) out.push({ icon: 'ui-rename', label: 'Rename', short: 'Rename', run: function () { renameItems([name]); } });
   return out;
 }
 

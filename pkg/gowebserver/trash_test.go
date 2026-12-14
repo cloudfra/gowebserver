@@ -153,7 +153,7 @@ func TestDeleteVideoSidecarFails(t *testing.T) {
 		"v.mp4":    {Data: []byte("v")},
 		"v.en.vtt": {Data: []byte("s")},
 	}, fail: map[string]error{"v.en.vtt": fs.ErrPermission}}
-	h := newWriteHandler(http.NotFoundHandler(), fsys, &writeSetup{cfg: deleteOn, mounts: map[string]string{"": ""}}, nil)
+	h := newWriteHandler(http.NotFoundHandler(), fsys, &writeSetup{cfg: deleteOn, mounts: map[string]string{"": ""}}, nil, nil)
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
 	assert.Equal(t, ok("v.mp4"), postDelete(t, ts, "/", "v.mp4"))
@@ -198,7 +198,7 @@ func TestDeleteNoTrash(t *testing.T) {
 		MapFS: fstest.MapFS{"a.txt": {Data: []byte("a")}},
 		fail:  map[string]error{"a.txt": &fs.PathError{Op: "remove", Path: abs, Err: fmt.Errorf("no trash can: %w", errors.ErrUnsupported)}},
 	}
-	h := newWriteHandler(http.NotFoundHandler(), fsys, &writeSetup{cfg: deleteOn, mounts: map[string]string{"": ""}}, nil)
+	h := newWriteHandler(http.NotFoundHandler(), fsys, &writeSetup{cfg: deleteOn, mounts: map[string]string{"": ""}}, nil, nil)
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
 	a := postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", deleteBody(t, "a.txt"), nil)
@@ -212,7 +212,7 @@ func TestDeleteNoTrash(t *testing.T) {
 // to.
 func TestDeleteNotRemovable(t *testing.T) {
 	fsys := fstest.MapFS{"a.txt": {Data: []byte("a")}}
-	h := newWriteHandler(http.NotFoundHandler(), fsys, &writeSetup{cfg: deleteOn, mounts: map[string]string{"": ""}}, nil)
+	h := newWriteHandler(http.NotFoundHandler(), fsys, &writeSetup{cfg: deleteOn, mounts: map[string]string{"": ""}}, nil, nil)
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
 	assert.Equal(t, []writeResult{failed("a.txt", "no-trash")}, postDelete(t, ts, "/", "a.txt"))
@@ -419,7 +419,7 @@ func TestWriteMetricsFail(t *testing.T) {
 	require.NotNil(t, wm)
 
 	fsys := &removeFS{MapFS: fstest.MapFS{"a.txt": {Data: []byte("a")}}}
-	h := newWriteHandler(http.NotFoundHandler(), fsys, &writeSetup{cfg: deleteOn, mounts: map[string]string{"": ""}}, &monitoringContext{promProvider: failingMeterProvider{}})
+	h := newWriteHandler(http.NotFoundHandler(), fsys, &writeSetup{cfg: deleteOn, mounts: map[string]string{"": ""}}, nil, &monitoringContext{promProvider: failingMeterProvider{}})
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
 	assert.Equal(t, ok("a.txt"), postDelete(t, ts, "/", "a.txt"))

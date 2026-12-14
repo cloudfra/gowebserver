@@ -43,6 +43,17 @@ write:
   delete:
     enabled: true
     undo: 0s
+  rename:
+    enabled: true
+    zone: Europe/Paris
+    rules:
+      - file:
+          - images
+        pattern: YYYY-MM-DD $original
+      - file:
+          - .xlsx
+          - .docx
+        pattern: $original
 auth:
   username: ""
   password: ""

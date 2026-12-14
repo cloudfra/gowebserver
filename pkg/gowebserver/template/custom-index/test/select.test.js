@@ -37,7 +37,7 @@ function setup(opts) {
   const pg = page('<p id="summary"></p><p id="no-match" hidden></p><input id="filter"><div id="files-body"></div><div id="media"></div><div id="elsewhere"></div>', {
     media: opts.media,
     globals: {
-      GOWS: { sort: 'name', thumbs: false, videoThumbs: false, files: FILES, media: MEDIA, write: opts.write || { ops: { delete: true }, readOnly: false } },
+      GOWS: { sort: 'name', thumbs: false, videoThumbs: false, files: opts.files || FILES, media: MEDIA, write: opts.write || { ops: { delete: true }, readOnly: false } },
       IntersectionObserver: class { observe() { } unobserve() { } },
       fetch: (url, init) => {
         if (/\?info$/.test(url)) {
@@ -500,4 +500,25 @@ test('a swipe back on the open panel closes it, and doesn\'t press its button', 
   assert.deepEqual(t.paths(), [], 'the click a swipe ends in doesn\'t trash');
   tap(t.panel(row).querySelector('button'));
   assert.deepEqual(t.paths(), [['a b.txt']], 'a tap does');
+});
+
+test('the menu offers Rename only where a rule covers the file', async () => {
+  const files = FILES.concat([[0, 'IMG_0001.jpg', 'IMG_0001.jpg', 'image', 9, '2024-01-03']]);
+  const t = setup({ write: { ops: { delete: true, rename: ['images'] }, readOnly: false }, files });
+  const labels = (name) => {
+    rightClick(t.rowOf(name).querySelector('.name'));
+    const out = t.menu().querySelectorAll('[role=menuitem]').map((i) => i.textContent);
+    t.d.closeItemMenu();
+    return out;
+  };
+  assert.deepEqual(labels('IMG_0001.jpg'), ['Move to trash', 'Rename', 'Select']);
+  assert.deepEqual(labels('a b.txt'), ['Move to trash', 'Select'], 'no rule names a text file');
+  assert.deepEqual(labels('Trip #1'), ['Move to trash', 'Select'], 'nor a folder');
+  rightClick(t.rowOf('IMG_0001.jpg').querySelector('.name'));
+  const item = t.menu().querySelectorAll('[role=menuitem]')[1];
+  assert.equal(item.querySelector('use').getAttribute('href'), '#ui-rename', 'the pencil');
+  item.click();
+  assert.ok(t.menu() === null, 'the menu closes');
+  await t.pg.settle();
+  assert.deepEqual(t.paths(), [['IMG_0001.jpg']]);
 });

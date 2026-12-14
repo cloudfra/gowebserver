@@ -837,3 +837,33 @@ test('what goes at once (no undo window) leaves the selection too', async () => 
   await t.pg.settle();
   assert.equal(t.writes.length, 1, 'not sent again');
 });
+
+test('the bar offers Rename for what the rules cover, and the selection follows the new name', async () => {
+  const to = '2024-05-01_18-45-10.jpg';
+  const t = setup({
+    write: { ops: { delete: true, rename: ['images'] }, readOnly: false },
+    server: () => ({
+      status: 200,
+      body: { results: [{ path: 'p.jpg', ok: true, to, entry: [0, to, to, 'image', 3984588, '2024-05-01'] }] },
+    }),
+  });
+  t.d.enterMode();
+  for (const bar of bars(t)) {
+    assert.deepEqual(acts(bar), ['all', 'clear', 'trash', 'rename', 'done']);
+    assert.deepEqual(bar.querySelectorAll('[data-act] .sel-btn-label').map((l) => l.textContent), ['Select all', 'Clear', 'Trash', 'Rename', 'Done']);
+  }
+  const tile = t.tileFor('p.jpg');
+  t.d.toggle('a b.txt');
+  assert.equal(act(bars(t)[0], 'rename').getAttribute('aria-disabled'), 'true', 'a text file has no rule');
+  assert.match(act(bars(t)[0], 'rename').title, /Nothing selected/);
+  t.d.toggle('p.jpg');
+  assert.equal(act(bars(t)[0], 'rename').getAttribute('aria-disabled'), 'false');
+  assert.equal(act(bars(t)[0], 'rename').title, 'Rename 1 item to what their own details say');
+  click(act(bars(t)[0], 'rename'));
+  await t.pg.settle();
+  assert.deepEqual(t.sel(), ['2024-05-01_18-45-10.jpg', 'a b.txt'], 'the item keeps its place in the selection');
+  assert.equal(countOf(bars(t)[0]), '2 selected', 'and the count is still right');
+  assert.ok(tile.classList.contains('selected'), 'the tile shows it under the new name');
+  assert.equal(t.writes.length, 1);
+  assert.deepEqual(t.writes[0], { op: 'rename', paths: ['p.jpg'] });
+});

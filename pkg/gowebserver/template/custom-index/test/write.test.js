@@ -72,7 +72,8 @@ function setup(answer, opts) {
   if (opts.startAt) pg.tick(opts.startAt);
   const d = load(pg, ['custom-index/util.js', 'custom-index/data.js', 'custom-index/pip.js', 'custom-index/folders.js', 'custom-index/list.js', 'custom-index/write.js'],
     ['all', 'listEntries', 'vis', 'applyFilter', 'fileList', 'writeRequest', 'dropEntries', 'toast', 'shake', 'trashItems',
-      'tombstone', 'tombstones', 'undoDelete', 'undoLatest', 'undoAll', 'writeStats', 'UNDO_MARGIN_MS', 'SHAKE_G', 'SHAKE_WINDOW_MS']);
+      'tombstone', 'tombstones', 'undoDelete', 'undoLatest', 'undoAll', 'writeStats', 'UNDO_MARGIN_MS', 'SHAKE_G', 'SHAKE_WINDOW_MS',
+      'renameCovers', 'renameable', 'renameItems']);
   d.applyFilter(filter.value);
   const rowOf = (name) => d.fileList.rows().find((r) => r._file.name === name) || null;
   const doc = pg.document;
@@ -1257,4 +1258,116 @@ test('an item\'s row and tile both rise with its stagger', async () => {
   assert.ok(delays[0] > 140, 'the row: ' + delays[0]);
   assert.equal(delays[1], delays[0], 'the tile, the same');
   assert.equal(t.d.tombstones.get(name).lag, 0, 'none for one built later');
+});
+
+// ===== Renaming =====
+// FILES with a photo the rules cover, a spreadsheet, and a sound.
+const RFILES = FILES.concat([
+  [0, 'IMG_0001.jpg', 'IMG_0001.jpg', 'image', 9, '2024-01-03'],
+  [0, 'notes.pdf', 'notes.pdf', 'text', 7, '2024-01-04'],
+  [0, 'c.mp3', 'c.mp3', 'audio', 5, '2024-01-05'],
+]);
+
+// A rename answer: rows is [from, ok, to-or-message, icon]. A name that
+// comes back ok carries the entry the server makes for the new name,
+// [kind, url, name, icon, size, date], which is where the page's new
+// link comes from.
+function renameAnswer(rows) {
+  return {
+    status: 200,
+    body: {
+      results: rows.map(([from, ok, what, icon]) => ok ?
+        { path: from, ok: true, to: what, entry: [0, encodeURIComponent(what), what, icon || 'image', 9, '2024-05-01'] } :
+        { path: from, ok: false, error: 'io', message: what }),
+    },
+  };
+}
+
+const RENAME_OPS = { ops: { delete: true, rename: ['images', 'videos', 'audio', '.pdf'] } };
+
+test('the rules say what Rename covers: kinds, extensions, and nothing else', () => {
+  const t = setup(OK([]), { files: RFILES, write: RENAME_OPS });
+  const covers = (name) => t.d.renameable([name]).length === 1;
+  assert.ok(covers('IMG_0001.jpg'), 'a photo, named by images');
+  assert.ok(covers('v.mp4'), 'a video, named by videos');
+  assert.ok(covers('c.mp3'), 'a sound, named by audio');
+  assert.ok(covers('notes.pdf'), 'a spreadsheet, named by its extension');
+  assert.ok(!covers('a b.txt'), 'no rule names a text file');
+  assert.ok(!covers('Trip #1'), 'nor a folder');
+  // Without the rules there's nothing to rename, and the page says so
+  // rather than offering it.
+  const off = setup(OK([]), { files: RFILES });
+  assert.equal(off.d.renameable(['IMG_0001.jpg', 'v.mp4']).length, 0);
+});
+
+test('Rename asks only for what it covers, and changes the row and tile where they are', async () => {
+  const t = setup(renameAnswer([['IMG_0001.jpg', true, '2024-05-01.jpg'], ['p.jpg', true, '2024-05-01_18-45-10.jpg']]),
+    { files: RFILES, write: RENAME_OPS });
+  const tile = t.pg.tileFor(t.d.all.find((m) => m.name === 'p.jpg'));
+  tile.rect = { top: 300, left: 20, width: 200, height: 150 };
+  const row = t.rowOf('IMG_0001.jpg');
+  await t.d.renameItems(['IMG_0001.jpg', 'p.jpg', 'a b.txt', 'Trip #1']);
+  assert.deepEqual(t.posts(), [{ op: 'rename', paths: ['IMG_0001.jpg', 'p.jpg'] }], 'the rest would only be refused');
+  assert.equal(t.rowOf('IMG_0001.jpg'), null, 'the old name is gone');
+  const moved = t.rowOf('2024-05-01.jpg');
+  assert.ok(moved === row, 'the same row, patched, not a rebuilt one');
+  assert.equal(tile._item.name, '2024-05-01_18-45-10.jpg', 'the tile too');
+  assert.equal(tile.href, '2024-05-01_18-45-10.jpg');
+  assert.deepEqual(t.names(), ['Trip #1', 'a b.txt', '2024-05-01.jpg', 'notes.pdf', 'c.mp3'], 'and nothing moved in the list');
+  const entry = t.d.listEntries.find((f) => f.name === '2024-05-01.jpg');
+  assert.equal(entry.url, '2024-05-01.jpg', 'the server\'s link, not the page\'s own');
+  assert.equal(entry.lower, '2024-05-01.jpg', 'what the filter matches');
+  assert.equal(row.querySelector('.name').textContent, 'IMG_0001.jpg', 'its words swap over, not at once');
+  assert.equal(row.querySelector('.row-main').getAttribute('href'), '2024-05-01.jpg');
+  assert.equal(row.querySelector('.row-icon').getAttribute('href'), '2024-05-01.jpg');
+  t.pg.tick(600);
+  assert.equal(row.querySelector('.name').textContent, '2024-05-01.jpg');
+  assert.match(t.toastText(), /Renamed 2 items/);
+});
+
+test('a renamed name with spaces and a percent keeps the link the server sent', async () => {
+  const name = '2024-05-01 (100%).jpg';
+  const t = setup(renameAnswer([['IMG_0001.jpg', true, name]]), { files: RFILES, write: RENAME_OPS });
+  await t.d.renameItems(['IMG_0001.jpg']);
+  assert.equal(t.rowOf(name).querySelector('.row-main').getAttribute('href'), encodeURIComponent(name));
+  t.filter.value = '100';
+  t.d.applyFilter('100');
+  assert.ok(t.rowOf(name), 'the filter matches the new name');
+});
+
+test('a name the rules already gave is said, not shaken', async () => {
+  const t = setup(renameAnswer([['IMG_0001.jpg', true, 'IMG_0001.jpg']]), { files: RFILES, write: RENAME_OPS });
+  const row = t.rowOf('IMG_0001.jpg');
+  await t.d.renameItems(['IMG_0001.jpg']);
+  assert.ok(!row.classList.contains('shake'), 'nothing was refused');
+  assert.equal(t.rowOf('IMG_0001.jpg'), row, 'the row stays');
+  assert.match(t.toastText(), /already has the name its metadata gives it/);
+});
+
+test('a refused rename stays where it is and shakes, with the reason', async () => {
+  const t = setup(renameAnswer([['IMG_0001.jpg', false, 'another program has it']]), { files: RFILES, write: RENAME_OPS });
+  const row = t.rowOf('IMG_0001.jpg');
+  await t.d.renameItems(['IMG_0001.jpg']);
+  assert.ok(row.classList.contains('shake'));
+  assert.equal(row.querySelector('.name').textContent, 'IMG_0001.jpg');
+  assert.equal(t.toastText(), "Couldn't rename IMG_0001.jpg: another program has it");
+});
+
+test('a rename the whole request refuses shakes each name it sent', async () => {
+  const t = setup({ status: 403, body: { error: 'read-only', reason: 'archive' } }, { files: RFILES, write: RENAME_OPS });
+  const rows = ['IMG_0001.jpg', 'c.mp3'].map((n) => t.rowOf(n));
+  await t.d.renameItems(['IMG_0001.jpg', 'c.mp3', 'a b.txt']);
+  rows.forEach((r) => assert.ok(r.classList.contains('shake')));
+  assert.equal(t.toastText(), 'Read-only: this folder is inside an archive');
+  assert.deepEqual(t.names(), ['Trip #1', 'a b.txt', 'IMG_0001.jpg', 'notes.pdf', 'c.mp3']);
+});
+
+test('several renames patch every row where it stands, in its order', async () => {
+  const files = Array.from({ length: 5 }, (_, i) => [0, 'IMG_000' + i + '.jpg', 'IMG_000' + i + '.jpg', 'image', i, '2024-01-03']);
+  const t = setup(renameAnswer(files.map((f, i) => [f[2], true, '2024-05-0' + i + '.jpg'])), { files, write: RENAME_OPS });
+  const rows = files.map((f) => t.rowOf(f[2]));
+  await t.d.renameItems(files.map((f) => f[2]));
+  assert.deepEqual(t.names(), files.map((f, i) => '2024-05-0' + i + '.jpg'), 'the same places, the new names');
+  assert.ok(rows.every((r, i) => t.rowOf('2024-05-0' + i + '.jpg') === r), 'the same rows');
+  assert.equal(t.toastText(), 'Renamed 5 items');
 });
