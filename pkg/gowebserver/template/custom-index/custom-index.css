@@ -850,6 +850,80 @@ main {
   background: linear-gradient(135deg, transparent 50%, rgba(255, 255, 255, 0.8) 50% 57%, transparent 57% 68%, rgba(255, 255, 255, 0.8) 68% 75%, transparent 75%);
 }
 
+/* The whole edge, for a pointer that hovers: eight invisible handles
+   (pip.js), the corners squares, the edges strips, meeting the
+   grip's corner without covering it. */
+.pip-h {
+  position: absolute;
+  z-index: 1;
+}
+
+.pip-h[data-edge="n"] {
+  top: -3px;
+  left: 14px;
+  right: 14px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.pip-h[data-edge="s"] {
+  bottom: -3px;
+  left: 14px;
+  right: 14px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.pip-h[data-edge="w"] {
+  left: -3px;
+  top: 14px;
+  bottom: 14px;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.pip-h[data-edge="e"] {
+  right: -3px;
+  top: 14px;
+  bottom: 14px;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.pip-h[data-edge="nw"] {
+  left: -3px;
+  top: -3px;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+}
+
+.pip-h[data-edge="ne"] {
+  right: -3px;
+  top: -3px;
+  width: 14px;
+  height: 14px;
+  cursor: nesw-resize;
+}
+
+.pip-h[data-edge="sw"] {
+  left: -3px;
+  bottom: -3px;
+  width: 14px;
+  height: 14px;
+  cursor: nesw-resize;
+}
+
+.pip-h[data-edge="se"] {
+  right: -3px;
+  bottom: -3px;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+}
+
+/* A touch has no hover to find an edge with: the grip is the look
+   that says a PIP resizes, and the one thing its finger grabs. */
 @media (hover: hover) {
   .pip-bar,
   .pip-resize {
@@ -862,6 +936,12 @@ main {
   .pip:focus-within .pip-bar,
   .pip.dragging .pip-resize {
     opacity: 1;
+  }
+}
+
+@media (hover: none) {
+  .pip-h {
+    pointer-events: none;
   }
 }
 

@@ -1587,6 +1587,77 @@
       background: linear-gradient(135deg, transparent 50%, rgba(255, 255, 255, 0.8) 50% 57%, transparent 57% 68%, rgba(255, 255, 255, 0.8) 68% 75%, transparent 75%);
     }
 
+     
+    .pip-h {
+      position: absolute;
+      z-index: 1;
+    }
+
+    .pip-h[data-edge="n"] {
+      top: -3px;
+      left: 14px;
+      right: 14px;
+      height: 6px;
+      cursor: ns-resize;
+    }
+
+    .pip-h[data-edge="s"] {
+      bottom: -3px;
+      left: 14px;
+      right: 14px;
+      height: 6px;
+      cursor: ns-resize;
+    }
+
+    .pip-h[data-edge="w"] {
+      left: -3px;
+      top: 14px;
+      bottom: 14px;
+      width: 6px;
+      cursor: ew-resize;
+    }
+
+    .pip-h[data-edge="e"] {
+      right: -3px;
+      top: 14px;
+      bottom: 14px;
+      width: 6px;
+      cursor: ew-resize;
+    }
+
+    .pip-h[data-edge="nw"] {
+      left: -3px;
+      top: -3px;
+      width: 14px;
+      height: 14px;
+      cursor: nwse-resize;
+    }
+
+    .pip-h[data-edge="ne"] {
+      right: -3px;
+      top: -3px;
+      width: 14px;
+      height: 14px;
+      cursor: nesw-resize;
+    }
+
+    .pip-h[data-edge="sw"] {
+      left: -3px;
+      bottom: -3px;
+      width: 14px;
+      height: 14px;
+      cursor: nesw-resize;
+    }
+
+    .pip-h[data-edge="se"] {
+      right: -3px;
+      bottom: -3px;
+      width: 14px;
+      height: 14px;
+      cursor: nwse-resize;
+    }
+
+     
     @media (hover: hover) {
       .pip-bar,
       .pip-resize {
@@ -1599,6 +1670,12 @@
       .pip:focus-within .pip-bar,
       .pip.dragging .pip-resize {
         opacity: 1;
+      }
+    }
+
+    @media (hover: none) {
+      .pip-h {
+        pointer-events: none;
       }
     }
 
@@ -9687,6 +9764,8 @@
       
       
       
+      
+      
 
       
       
@@ -9694,6 +9773,9 @@
       var PIP_SPRING = 'cubic-bezier(.34,1.56,.64,1)';
       
       var PIP_FALL_MS = 180;
+      
+      
+      var PIP_EDGES = ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw'];
       
       
       
@@ -9877,6 +9959,19 @@
 
         
         
+        
+        function handles(el) {
+          PIP_EDGES.forEach(function (edge) {
+            var h = doc.createElement('span');
+            h.className = 'pip-h';
+            h.dataset.edge = edge;
+            h.setAttribute('aria-hidden', 'true');
+            el.appendChild(h);
+          });
+        }
+
+        
+        
         function start(p, ev, mode) {
           p.drag = { id: ev.pointerId, mode: mode, x: ev.clientX, y: ev.clientY, px: p.x, py: p.y, pw: p.w, ph: p.h };
           p.el.classList.add('dragging');
@@ -10007,13 +10102,15 @@
           grip.className = 'pip-resize';
           grip.setAttribute('aria-hidden', 'true');
           el.appendChild(grip);
+          handles(el);
           if (p.video) playing(p);
 
           el.addEventListener('pointerdown', function (ev) {
             front(p);
             var t = ev.target;
             if (ev.button || (t.closest && t.closest('.pip-btn'))) return;
-            start(p, ev, t.closest && t.closest('.pip-resize') ? 'size' : 'move');
+            var h = t.closest && t.closest('.pip-h');
+            start(p, ev, h ? 'size:' + h.dataset.edge : t.closest && t.closest('.pip-resize') ? 'size:se' : 'move');
             ev.preventDefault();
           });
           el.addEventListener('pointermove', function (ev) {
@@ -10023,9 +10120,17 @@
             if (d.mode === 'move') {
               p.x = d.px + dx;
               p.y = d.py + dy;
-            } else {
+            } else if (d.mode.slice(0, 5) === 'size:') {
               
-              p.w = Math.max(d.pw + dx, (d.ph + dy) * p.ratio);
+              
+              
+              var e = d.mode.slice(5), dxs = Math.abs(dx), dys = Math.abs(dy);
+              var dw = (dxs >= dys ? dx * (e.indexOf('w') >= 0 ? -1 : 1) :
+                dy * (e.indexOf('n') >= 0 ? -1 : 1) * p.ratio);
+              var w = Math.max(d.pw + dw, MIN * (p.ratio >= 1 ? 1 : p.ratio));
+              if (e.indexOf('n') >= 0) p.y = d.py + (d.ph - w / p.ratio);
+              if (e.indexOf('w') >= 0) p.x = d.px + (d.pw - w);
+              p.w = w;
             }
             fit(p);
           });
@@ -10038,7 +10143,7 @@
           el.addEventListener('pointerup', end);
           el.addEventListener('pointercancel', end);
           el.addEventListener('dblclick', function (ev) {
-            if (ev.target && ev.target.closest && (ev.target.closest('.pip-btn') || ev.target.closest('.pip-resize'))) return;
+            if (ev.target && ev.target.closest && (ev.target.closest('.pip-btn') || ev.target.closest('.pip-resize') || ev.target.closest('.pip-h'))) return;
             full(p);
           });
           el.addEventListener('keydown', function (ev) {

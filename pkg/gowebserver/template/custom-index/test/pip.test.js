@@ -25,6 +25,7 @@ const path = require('node:path');
 const { page, load } = require('../../harness.js');
 
 const FINE = '(hover: hover) and (pointer: fine), (any-hover: hover) and (any-pointer: fine)';
+const HOVER = '(hover: hover)';
 const REDUCE = '(prefers-reduced-motion: reduce)';
 
 // Twelve photos and two videos, sorted by name.
@@ -48,7 +49,7 @@ function setup(opts) {
   const pg = page('<header class="hero" id="hero"><nav id="crumbs"></nav><h1 class="title" id="title">Trip</h1><p id="summary"></p></header>' +
     '<p id="no-match" hidden></p><div class="toolbar" id="toolbar"><span class="tb-title" id="tb-title">Trip</span><input id="filter">' +
     '<button id="theme"></button><button id="pip-sound" type="button" aria-pressed="false"></button></div><div id="files-body"></div><div id="media"></div>', {
-    media: Object.assign({ [FINE]: opts.mouse !== false, [REDUCE]: !!opts.reduce }),
+    media: Object.assign({ [FINE]: opts.mouse !== false, [HOVER]: opts.mouse !== false, [REDUCE]: !!opts.reduce }),
     stored: opts.stored,
     globals: {
       GOWS: Object.assign({ sort: 'name', thumbs: true, videoThumbs: true, files: [], media: folder() }, opts.write ? { write: { ops: { delete: true }, readOnly: false } } : {}),
@@ -675,4 +676,74 @@ test('with the option on, the front video is the audible one; the others wait', 
   assert.equal(b.querySelector('video').muted, false);
   assert.equal(g.pg.stored['gows-pip-sound'], '1', 'read, not written');
   assert.equal(g.doc.documentElement.dataset.pipSound, '1');
+});
+
+// ===== Resize =====
+
+// Starts a drag on h and moves it by (dx, dy).
+function dragBy(h, dx, dy, id) {
+  h.fire('pointerdown', { pointerType: 'mouse', pointerId: id, button: 0, clientX: 500, clientY: 300 });
+  h.fire('pointermove', { pointerType: 'mouse', pointerId: id, buttons: 1, clientX: 500 + dx, clientY: 300 + dy });
+}
+const style = (b) => ['left', 'top', 'width', 'height'].reduce((o, k) => (o[k] = parseFloat(b.style[k]), o), {});
+
+test('every edge and corner resizes at the ratio, the opposite edge kept put', async () => {
+  const g = setup();
+  await g.arrive();
+  g.tile('p3.jpg').fire('keydown', { key: 'p' });
+  const b = g.pips()[0];
+  const at = (edge) => b.querySelectorAll('.pip-h').find((h) => h.dataset.edge === edge);
+  assert.equal(b.querySelectorAll('.pip-h').length, 8, 'n, e, s, w and the four corners');
+  let box = style(b);
+  const w0 = box.width, x0 = box.left, y0 = box.top;
+  assert.ok(w0 > 160 && w0 < 340, 'its starting size: ' + w0);
+
+  dragBy(at('e'), 40, 12, 2);
+  box = style(b);
+  assert.ok(Math.abs(box.width - (w0 + 40)) < 1.5, 'the width follows the pointer: ' + box.width);
+  assert.ok(Math.abs(box.width / box.height - 1) < 0.02, 'at its ratio');
+  assert.ok(Math.abs(box.left - x0) < 1.5 && Math.abs(box.top - y0) < 1.5, 'left and top stay put');
+  let right = box.left + box.width, bottom = box.top + box.height;
+
+  dragBy(at('w'), 40, 0, 3); // back the way it came
+  box = style(b);
+  assert.ok(Math.abs(box.width - w0) < 1.5, 'back: ' + box.width);
+  assert.ok(Math.abs(box.left + box.width - right) < 1.5, 'the right edge stays put');
+
+  dragBy(at('n'), 0, -40, 4);
+  bottom = box.top + box.height;
+  box = style(b);
+  assert.ok(Math.abs(box.width - (w0 + 40)) < 1.5 && Math.abs(box.height - (w0 + 40)) < 1.5);
+  assert.ok(Math.abs(box.top + box.height - bottom) < 1.5, 'the bottom edge stays put');
+
+  right = box.left + box.width;
+  dragBy(at('sw'), -50, 0, 5);
+  box = style(b);
+  assert.ok(Math.abs(box.width - (w0 + 90)) < 1.5, 'west under the south, pulled left grows it: ' + box.width);
+  assert.ok(Math.abs(box.left + box.width - right) < 1.5, 'the right edge stays put');
+  assert.ok(Math.abs(box.top - (bottom - (w0 + 40))) < 1.5, 'and the top with it');
+
+  dragBy(at('nw'), 0, -300, 6);
+  box = style(b);
+  assert.ok(box.height <= 400 && box.width <= 640, 'at most half the window each way');
+  assert.ok(box.top >= 8, 'kept in the window');
+  dragBy(at('se'), 0, -300, 7);
+  box = style(b);
+  assert.ok(Math.abs(box.width - 160) < 1.5, 'and no smaller than its least: ' + box.width);
+});
+
+test('on a touch-only page the grip is still what grabs; a handle is not a double click', async () => {
+  const g = setup({ mouse: false });
+  await g.arrive();
+  g.tile('p3.jpg').fire('keydown', { key: 'p' });
+  const b = g.pips()[0];
+  const w0 = style(b).width;
+  b.querySelector('.pip-resize').fire('pointerdown', { pointerType: 'touch', pointerId: 1, button: 0, clientX: 500, clientY: 300 });
+  b.fire('pointermove', { pointerType: 'touch', pointerId: 1, clientX: 550, clientY: 350 });
+  const box = style(b);
+  assert.ok(Math.abs(box.width - (w0 + 50)) < 1.5, 'the grip, its south east corner: ' + box.width);
+  b.querySelector('.pip-h[data-edge="e"]').fire('dblclick', {});
+  assert.equal(g.hands.length, 0, 'the handle is for grabbing, not for full screen');
+  b.fire('dblclick', {});
+  assert.equal(g.hands.length, 1, 'the picture itself still is');
 });

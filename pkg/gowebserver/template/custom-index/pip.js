@@ -7,8 +7,10 @@
 // One instance (pip, below) holds them all, so they stack together.
 //
 // A picture in picture is dragged anywhere (a mouse, a pen or a finger:
-// pointer capture), always kept in the window; resized from its corner
-// at its own ratio, from MIN on its long side up to a quarter of the
+// pointer capture), always kept in the window; resized from any edge or
+// corner at its own ratio — eight invisible handles for a pointer that
+// hovers, the visible corner grip where it doesn't — from MIN on its
+// long side up to a quarter of the
 // window (half its width and half its height); the one touched comes to
 // the front. A video plays on, muted, with play/pause, a sound button
 // (with the option on, the front video alone is audible), close and
@@ -36,6 +38,9 @@ var PIP_TEAR_PX = 24, PIP_SNAP_MS = 140;
 var PIP_SPRING = 'cubic-bezier(.34,1.56,.64,1)';
 // How long the others take to fall away when one goes full screen.
 var PIP_FALL_MS = 180;
+// The edges and corners a picture in picture resizes from: the grip in
+// that corner, or the invisible handle along it.
+var PIP_EDGES = ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw'];
 // Whether a PIP's videos play with sound (the toolbar's PIP sound
 // button, a video PIP's sound button); off until said otherwise. With
 // it on only the front video is audible, so several never talk over
@@ -217,8 +222,21 @@ function pips() {
     return btn;
   }
 
-  // Starts dragging p (mode 'move') or resizing it ('size') with the
-  // pointer of ev.
+  // The eight handles a mouse resizes a PIP from: invisible strips
+  // along its edges, squares at its corners (custom-index.css). Where
+  // nothing hovers, the .pip-resize grip is what's grabbed instead.
+  function handles(el) {
+    PIP_EDGES.forEach(function (edge) {
+      var h = doc.createElement('span');
+      h.className = 'pip-h';
+      h.dataset.edge = edge;
+      h.setAttribute('aria-hidden', 'true');
+      el.appendChild(h);
+    });
+  }
+
+  // Starts dragging p (mode 'move') or resizing it ('size:'+edge, one
+  // of PIP_EDGES) with the pointer of ev.
   function start(p, ev, mode) {
     p.drag = { id: ev.pointerId, mode: mode, x: ev.clientX, y: ev.clientY, px: p.x, py: p.y, pw: p.w, ph: p.h };
     p.el.classList.add('dragging');
@@ -349,13 +367,15 @@ function pips() {
     grip.className = 'pip-resize';
     grip.setAttribute('aria-hidden', 'true');
     el.appendChild(grip);
+    handles(el);
     if (p.video) playing(p);
 
     el.addEventListener('pointerdown', function (ev) {
       front(p);
       var t = ev.target;
       if (ev.button || (t.closest && t.closest('.pip-btn'))) return;
-      start(p, ev, t.closest && t.closest('.pip-resize') ? 'size' : 'move');
+      var h = t.closest && t.closest('.pip-h');
+      start(p, ev, h ? 'size:' + h.dataset.edge : t.closest && t.closest('.pip-resize') ? 'size:se' : 'move');
       ev.preventDefault();
     });
     el.addEventListener('pointermove', function (ev) {
@@ -365,9 +385,17 @@ function pips() {
       if (d.mode === 'move') {
         p.x = d.px + dx;
         p.y = d.py + dy;
-      } else {
-        // The corner follows the pointer as far as the ratio lets it.
-        p.w = Math.max(d.pw + dx, (d.ph + dy) * p.ratio);
+      } else if (d.mode.slice(0, 5) === 'size:') {
+        // The dominant axis of the drag sets the width, at the ratio;
+        // a top or left edge moves x/y with it, so the opposite edge
+        // stays put. fit() keeps MIN, the quarter and the window.
+        var e = d.mode.slice(5), dxs = Math.abs(dx), dys = Math.abs(dy);
+        var dw = (dxs >= dys ? dx * (e.indexOf('w') >= 0 ? -1 : 1) :
+          dy * (e.indexOf('n') >= 0 ? -1 : 1) * p.ratio);
+        var w = Math.max(d.pw + dw, MIN * (p.ratio >= 1 ? 1 : p.ratio));
+        if (e.indexOf('n') >= 0) p.y = d.py + (d.ph - w / p.ratio);
+        if (e.indexOf('w') >= 0) p.x = d.px + (d.pw - w);
+        p.w = w;
       }
       fit(p);
     });
@@ -380,7 +408,7 @@ function pips() {
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
     el.addEventListener('dblclick', function (ev) {
-      if (ev.target && ev.target.closest && (ev.target.closest('.pip-btn') || ev.target.closest('.pip-resize'))) return;
+      if (ev.target && ev.target.closest && (ev.target.closest('.pip-btn') || ev.target.closest('.pip-resize') || ev.target.closest('.pip-h'))) return;
       full(p);
     });
     el.addEventListener('keydown', function (ev) {

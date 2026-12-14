@@ -942,6 +942,11 @@ test('a picture in picture stays in the window, and resizes at its ratio up to a
   b.fire('pointerup', { pointerId: 1 });
   const grip = b.querySelector('.pip-resize');
   assert.ok(grip);
+  assert.equal(b.querySelectorAll('.pip-h').length, 8, 'a strip PIP gets the handles too');
+  const css = fs.readFileSync(path.join(__dirname, '../custom-index.css'), 'utf8');
+  for (const [edge, cursor] of [['n', 'ns'], ['e', 'ew'], ['s', 'ns'], ['w', 'ew'], ['nw', 'nwse'], ['se', 'nwse']])
+    assert.match(css, new RegExp(`\\.pip-h\\[data-edge="${edge}"\\] \\{[^}]*cursor: ${cursor}-resize;`), 'the ' + edge + ' handle\'s cursor');
+  assert.match(css, /hover: none\) \{\s*\.pip-h \{\s*pointer-events: none;/, 'the grip is what a finger grabs');
   grip.fire('pointerdown', { clientX: 950, clientY: 585, pointerId: 2 });
   moveOn(grip, 2950, 2585, 2);
   const w = parseFloat(b.style.width), h = parseFloat(b.style.height);
