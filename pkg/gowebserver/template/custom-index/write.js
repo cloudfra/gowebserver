@@ -1187,7 +1187,8 @@ function onMotion(e) {
 // do something: an extension (".xlsx"), or a kind as the list's icon
 // names it, with the plural a rule uses (images for image, videos for
 // video, audio for audio). The info panel's Name is editable (info.js):
-// there renameTo takes the typed name instead, for any file.
+// there renameTo takes the typed name instead, for any file. A folder,
+// which no rule names, is named in its row (renameInline).
 function renameCovers(e) {
   var ops = (CFG.write && CFG.write.ops) || {};
   var toks = ops.rename || [];
@@ -1216,6 +1217,16 @@ function renameable(names) {
     var e = entryNamed(n);
     return !!e && renameCovers(e);
   });
+}
+
+// Whether the item named takes a name typed in its own row: a folder,
+// which no rule names, where renaming is offered at all (the page's
+// renameOn, write.go). Its name is what it is typed (write_rename.go's
+// renameManualPlan), so the row asks for it.
+function nameable(name) {
+  var ops = (CFG.write && CFG.write.ops) || {};
+  var e = entryNamed(name);
+  return !!ops.renameOn && !CFG.write.readOnly && !!e && !!e.dir;
 }
 
 // Renames the items named to what their own metadata says, in one
@@ -1352,6 +1363,185 @@ function swapName(span, name) {
       { opacity: 1, transform: 'none' }
     ], { duration: NAME_SWAP_MS, easing: LAND_EASE });
   };
+}
+
+// ===== New folder =====
+
+var SWOOP_MS = 620, STRIP_POP_MS = 260;
+
+// mkdir puts the items named into a new folder (mode.js's New folder).
+// Nothing is asked first: the server names the folder for the selection
+// (write_mkdir.go), its row springs into the list where its order puts
+// it, and its name is edited there (renameInline), like any other
+// item's. The chosen items swoop out of their rows into the new row's
+// filmstrip, which the answer's previews fill as they land.
+function mkdirItems(names) {
+  if (!names.length) return Promise.resolve();
+  return writePost({ op: 'mkdir', paths: names }).then(function (body) {
+    quietly(function () { mkdired(names, body); });
+  }, function (err) {
+    names.forEach(function (n) { elementsFor(n).forEach(shake); });
+    toast(refusalWords(err || {}), 'error');
+  });
+}
+
+// The row of the item named gets its name in a text field where it
+// shows, the way the info panel's Name does (info.js): Enter asks for
+// the typed name (renameTo), Esc or walking away leaves it. Only
+// a folder's row takes the field (nameable): a file's name is the rules'
+// business, and the menu and the info panel already offer that. A new
+// folder starts here, its row opening with the name the server chose.
+function renameInline(name) {
+  if (!nameable(name)) return Promise.resolve(null);
+  var row = elementsFor(name)[0];
+  if (!row) return Promise.resolve(null);
+  return new Promise(function (resolve) {
+    var nameEl = row.querySelector('.name');
+    if (!nameEl || nameEl.querySelector('input')) { resolve(null); return; }
+    var input = doc.createElement('input');
+    input.type = 'text';
+    input.className = 'name-edit';
+    input.value = name;
+    input.setAttribute('aria-label', 'New name');
+    // The field stands where the name showed, and the name's own span
+    // stays empty, so what paints the row later finds it there.
+    nameEl.textContent = '';
+    nameEl.appendChild(input);
+    row.classList.add('renaming');
+    var settled = false;
+    function finish(to) {
+      if (settled) return;
+      settled = true;
+      row.classList.remove('renaming');
+      input.remove();
+      nameEl.textContent = name;
+      // The field is shut before the ask, so the row's own look is what
+      // the answer paints over.
+      resolve(to && to !== name ? renameTo(name, to) : null);
+    }
+    input.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); finish(String(input.value).trim()); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); finish(''); }
+    });
+    // Walking away asks for nothing, as the info panel's Name does.
+    input.addEventListener('blur', function () { finish(''); });
+    // The name sits inside the row's link: keep presses in the field
+    // from following it.
+    input.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); });
+    ['pointerdown', 'mousedown'].forEach(function (type) {
+      input.addEventListener(type, function (ev) { ev.stopPropagation(); });
+    });
+    if (input.focus) input.focus();
+    // A folder's whole name is the name: nothing after a dot to leave out.
+    if (input.setSelectionRange) input.setSelectionRange(0, String(name).length);
+  });
+}
+
+// What the server said to the mkdir (body: {results, folder}). The ok
+// items leave the lists and the folder joins them; the ones on screen
+// swoop into the new row's filmstrip, which starts filling as they
+// land. What failed shakes, with the reason.
+function mkdired(names, body) {
+  var results = Array.isArray(body.results) ? body.results : [];
+  var folder = body.folder || null;
+  var where = folder ? folder.name : 'the new folder';
+  var moved = [], failed = [];
+  results.forEach(function (r) { (r.ok ? moved : failed).push(r); });
+  failed.forEach(function (r) { elementsFor(r.path).forEach(shake); });
+  var words = [];
+  if (moved.length === 1) words.push('Moved ' + moved[0].path + ' into ' + where);
+  else if (moved.length) words.push('Moved ' + numFmt.format(moved.length) + ' items into ' + where);
+  if (failed.length && names.length === 1) words.push("Couldn't move " + failed[0].path + ': ' + (failed[0].message || failed[0].error));
+  else if (failed.length) words.push(numFmt.format(failed.length) + " couldn't be moved: " + itemWords(failed[0]));
+  if (words.length) toast(words.join(' · '), failed.length && !moved.length ? 'error' : 'ok');
+  if (!moved.length || !folder) return;
+  // The copies first: they keep the places the rows and tiles had,
+  // which the lists are about to close up.
+  var lag = stagger();
+  var ghosts = [];
+  moved.forEach(function (r) {
+    elementsFor(r.path).forEach(function (el) {
+      var wait = lag(r.path);
+      if (wait < 0) return;
+      var g = ghostOf(el, 'swoop-ghost');
+      ghosts.push({ el: g.el, rect: g.rect, lag: wait, at: ghosts.length });
+    });
+  });
+  moved.forEach(function (r) {
+    if (typeof modeForget === 'function') modeForget(r.path);
+  });
+  var e = folderEntry(folder);
+  // The answer brings the folder's first pictures (its previews, in a
+  // ?preview answer's shape): the strip they fill is where the items
+  // land, and the entry keeps them until the page asks the folder.
+  if (folder.previews && Array.isArray(folder.previews.items) && folder.previews.items.length) e.preview = folder.previews;
+  mkdirInsert(e);
+  dropEntries(moved.map(function (r) { return r.path; }));
+  // The folder row springs in where they land, its strip made at once.
+  var row = elementsFor(folder.name)[0];
+  if (row && folderPreviews) folderPreviews.previewNow(row, e);
+  var strip = row && row.querySelector('.row-strip');
+  var chip = row && row.querySelector('.chip');
+  ghosts.forEach(function (g) {
+    if (reducedMotion.matches || !row) {
+      playThenRemove(g.el, [{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, fill: 'forwards' });
+      return;
+    }
+    // The items come together in the filmstrip: each flies to one of
+    // its cells, or to the folder's chip while there's no strip yet.
+    var cell = strip && strip.children.length ? strip.children[g.at % strip.children.length] : chip || row;
+    var to = cell.getBoundingClientRect();
+    var x0 = g.rect.left + g.rect.width / 2, y0 = g.rect.top + g.rect.height / 2;
+    var tx = to.left + to.width / 2, ty = to.top + to.height / 2;
+    playThenRemove(g.el, [
+      { transform: 'translate(0px, 0px) scale(1)', opacity: 1, easing: 'cubic-bezier(.3,.4,.4,1)' },
+      { transform: 'translate(' + Math.round((tx - x0) * 0.6) + 'px, ' + Math.round(Math.min(y0, ty) - 26 - y0) + 'px) scale(0.55)', opacity: 0.85, offset: 0.5, easing: 'cubic-bezier(.5,0,.7,.6)' },
+      { transform: 'translate(' + Math.round(tx - x0) + 'px, ' + Math.round(ty - y0) + 'px) scale(0.2)', opacity: 0.4 }
+    ], { duration: SWOOP_MS, delay: g.lag, fill: 'forwards' });
+  });
+  // The row is there to be named while they fly to it, so it springs in
+  // at once and keeps its place.
+  if (row && row.animate) {
+    row.animate(reducedMotion.matches ? [{ opacity: 0 }, { opacity: 1 }] : [
+      { transform: 'scale(0.9)', opacity: 0 },
+      { transform: 'scale(1.05)', opacity: 1, offset: 0.6 },
+      { transform: 'scale(1)', opacity: 1 }
+    ], { duration: reducedMotion.matches ? FADE_MS : 380, easing: LAND_EASE });
+  }
+  // The strip's cells pop into place as the items land in them.
+  if (strip && !reducedMotion.matches) {
+    setTimeout(function () {
+      Array.prototype.forEach.call(strip.children, function (img, i) {
+        if (!img.animate) return;
+        img.animate([
+          { transform: 'scale(0.6)', opacity: 0.3 },
+          { transform: 'none', opacity: 1 }
+        ], { duration: STRIP_POP_MS, delay: i * 45, easing: LAND_EASE });
+      });
+    }, Math.round(SWOOP_MS * 0.75));
+  }
+  // The name is edited where the row stands.
+  renameInline(folder.name);
+}
+
+// The server's folder.entry ([kind, url, name, icon, size, date]) as a
+// list entry, so the row can be built and the filter finds it.
+function folderEntry(folder) {
+  var f = Array.isArray(folder.entry) ? folder.entry : [2, folder.name, folder.name, 'folder', 0, ''];
+  return { kind: f[0], dir: true, url: f[1], name: f[2], icon: f[3], size: f[4], date: f[5], lower: f[2].toLowerCase(), pos: -1 };
+}
+
+// The new folder joins the list where its own order puts it: the list's
+// folders come first, sorted by name when that's what the folder sorts
+// by, and a new folder is the newest else.
+function mkdirInsert(e) {
+  var i = 0;
+  if (CFG.sort === 'name') {
+    while (i < listEntries.length && listEntries[i].dir &&
+      listEntries[i].name.localeCompare(e.name, undefined, { numeric: true, sensitivity: 'base' }) <= 0) i++;
+  }
+  listEntries.splice(i, 0, e);
+  if (entriesByName) entriesByName.set(e.name, e);
 }
 
 // ===== Keys and clicks =====

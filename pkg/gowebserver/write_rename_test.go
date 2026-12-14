@@ -322,7 +322,7 @@ func TestRenameManualVideo(t *testing.T) {
 }
 
 // TestRenameManualSaysNo checks a typed name takes exactly one item,
-// and says nothing a folder of files couldn't be called.
+// and says nothing a name couldn't be.
 func TestRenameManualSaysNo(t *testing.T) {
 	dir, _ := writeTestDir(t)
 	writeFile(t, filepath.Join(dir, "a.txt"), "a")
@@ -339,8 +339,7 @@ func TestRenameManualSaysNo(t *testing.T) {
 		assert.Equal(t, "invalid", r.Error, r.Path)
 	}
 	for name, body := range map[string]string{
-		"folder": renameToBody(t, "sub", "elsewhere"),
-		"empty":  renameToBody(t, "a.txt", " .. "),
+		"empty": renameToBody(t, "a.txt", " .. "),
 	} {
 		a := postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", body, nil)
 		res := deleteResults(t, a)
@@ -353,6 +352,33 @@ func TestRenameManualSaysNo(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, a.status)
 	assert.Equal(t, "invalid", writeError(t, a)["error"])
 	assert.Equal(t, []string{"a.txt"}, folderNames(t, dir))
+}
+
+// TestRenameManualFolder renames a folder by a typed name: the name is
+// taken as it comes, a name the folder has is refused, and what's in
+// the folder comes along.
+func TestRenameManualFolder(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "keep.txt"), "keep")
+	sub := filepath.Join(dir, "sub")
+	require.NoError(t, os.Mkdir(sub, 0o0750))
+	writeFile(t, filepath.Join(sub, "deep.jpg"), "x")
+	ts := writeTestServer(t, dir, renameOn, nil)
+	a := postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", renameToBody(t, "sub", "my trip"), nil)
+	assert.Equal(t, []string{"my trip"}, renamedTo(t, a))
+	_, err := os.Stat(filepath.Join(dir, "my trip", "deep.jpg"))
+	assert.NoError(t, err, "what's in the folder comes along")
+	a = postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", renameToBody(t, "my trip", "keep.txt"), nil)
+	res := deleteResults(t, a)
+	require.Len(t, res, 1)
+	assert.Equal(t, "exists", res[0].Error, a.body)
+	a = postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", renameToBody(t, "my trip", "trip.2024"), nil)
+	res = deleteResults(t, a)
+	require.Len(t, res, 1)
+	require.NotNil(t, res[0].Entry)
+	assert.Contains(t, string(res[0].Entry), `"trip.2024"`)
+	_, err = os.Stat(filepath.Join(dir, "trip.2024", "deep.jpg"))
+	assert.NoError(t, err)
 }
 
 func TestRenameRefusesBadNames(t *testing.T) {
@@ -396,12 +422,13 @@ func TestRenameTokens(t *testing.T) {
 }
 
 // TestListingRenameOn checks what the page is told about the rules: the
-// words that say where a Rename would do something. With rename off the
-// page gets no words, so it offers no Rename.
+// words that say where a Rename would do something, and renameOn that a
+// name may be typed at all. With rename off the page gets neither, so it
+// offers no Rename.
 func TestListingRenameOn(t *testing.T) {
 	ws := &writeSetup{cfg: renameOn, mounts: map[string]string{"": ""}}
 	body := writeListing(t, t.TempDir(), "/", ws)
-	assert.Contains(t, body, `write: {"ops":{"delete":false,"rename":["images","videos","audio"]},"undo":0,"pending":[],"readOnly":false}`)
+	assert.Contains(t, body, `write: {"ops":{"delete":false,"rename":["images","videos","audio"],"renameOn":true},"undo":0,"pending":[],"readOnly":false}`)
 
 	ws = &writeSetup{cfg: deleteOn, mounts: map[string]string{"": ""}}
 	body = writeListing(t, t.TempDir(), "/", ws)

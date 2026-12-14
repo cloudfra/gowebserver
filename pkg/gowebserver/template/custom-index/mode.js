@@ -65,12 +65,16 @@ var modeBarAct = null, modeFollowFrame = 0;
 // selection as its tombstone comes; what it refuses stays, and shakes.
 // The mode stays. Rename gives the selection the names its items'
 // metadata makes (write.js's renameItems): what it renames stays
-// selected, under its new name.
+// selected, under its new name. New folder puts the selection in a
+// folder the server names (write.js's mkdirItems): its row springs in
+// with the name field open, and what moved leaves the selection with
+// its old rows.
 var modeActions = {
   all: function () { selectAll(); },
   clear: function () { clearSelection(); },
   trash: function () { if (selected.size) trashItems(Array.from(selected)); },
   rename: function () { if (selected.size) renameItems(Array.from(selected)); },
+  mkdir: function () { if (selected.size) mkdirItems(Array.from(selected)); },
   done: function () { leaveMode(); }
 };
 // While above 0, a change to the selection is told once, at the end
@@ -454,6 +458,7 @@ var MODE_BAR_ACTS = [
   { act: 'clear', label: 'Clear', svg: '<circle cx="12" cy="12" r="8.5" /><path d="M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6" />' },
   { act: 'trash', label: 'Trash', svg: '<use href="#ui-trash" />', op: 'delete' },
   { act: 'rename', label: 'Rename', svg: '<use href="#ui-rename" />', op: 'rename' },
+  { act: 'mkdir', label: 'New folder', svg: '<use href="#ui-mkdir" />', op: 'mkdir' },
   { act: 'done', label: 'Done', svg: '<path d="M5.5 12.5l4.2 4.2 8.8-9.4" />' }
 ];
 
@@ -517,6 +522,8 @@ function modeBarSync(n) {
     modeAble(bar.acts.rename, renames > 0, renames ?
       'Rename ' + plural(renames, 'item', 'items') + ' to what their own details say' :
       'Nothing selected has a name its details give it');
+    modeAble(bar.acts.mkdir, n > 0, n ?
+      'Move ' + plural(n, 'item', 'items') + ' into a new folder' : 'Select items to put in a new folder');
     modeAble(bar.acts.done, true, 'Done selecting (Esc)');
   });
   modeShown = n;
@@ -632,6 +639,7 @@ function modeFollowSoon() {
   // the grid's own listeners. A tombstone's clicks are its own.
   function onClick(e) {
     if (!modeOn) return;
+    if (e.target.tagName === 'INPUT') return; // an inline name field (write.js)
     var el = itemElement(e.target);
     if (el && tombstones.has(itemName(el))) return;
     if (!el && !(e.target.closest && e.target.closest('[data-play]'))) return;
@@ -645,6 +653,7 @@ function modeFollowSoon() {
 
   function onKey(e) {
     if (!modeOn || (e.key !== ' ' && e.key !== 'Spacebar')) return;
+    if (e.target.tagName === 'INPUT') return; // typing a name (write.js)
     var el = itemElement(e.target);
     if (!el || tombstones.has(itemName(el))) return;
     e.preventDefault();

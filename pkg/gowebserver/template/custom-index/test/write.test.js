@@ -39,7 +39,8 @@ function setup(answer, opts) {
   const pg = page('<p id="summary"></p><p id="no-match" hidden></p><input id="filter"><div id="files-body"></div><div id="media"></div>', {
     media: opts.media,
     globals: Object.assign({
-      GOWS: { sort: 'name', thumbs: false, videoThumbs: false, files: opts.files || FILES, media: MEDIA, write },
+      GOWS: { sort: 'name', thumbs: !!opts.thumbs, videoThumbs: false, files: opts.files || FILES, media: MEDIA, write },
+      IntersectionObserver: opts.thumbs ? class { observe() { } unobserve() { } } : undefined,
       fetch: (url, init) => {
         sent.push({ url, init });
         const a = typeof answer === 'function' ? answer(url, init) : answer;
@@ -65,15 +66,27 @@ function setup(answer, opts) {
   // (a falling copy goes once it's down).
   const made = [];
   const create = pg.document.createElement.bind(pg.document);
-  pg.document.createElement = (tag) => { const el = create(tag); made.push(el); return el; };
+  pg.document.createElement = (tag) => {
+    const el = create(tag);
+    made.push(el);
+    // The stand-in browser has no layout: a filmstrip's room is what the
+    // test says it is, and none when its row isn't in the page.
+    if (opts.room !== undefined && tag === 'span')
+      Object.defineProperty(el, 'clientWidth', { get: () => (el.isConnected ? opts.room : 0) });
+    return el;
+  };
   const filter = pg.document.getElementById('filter');
   filter.value = opts.filter || '';
   // The page's scripts run this long after its load began.
   if (opts.startAt) pg.tick(opts.startAt);
-  const d = load(pg, ['custom-index/util.js', 'custom-index/data.js', 'custom-index/pip.js', 'custom-index/folders.js', 'custom-index/list.js', 'custom-index/write.js'],
+  // A page whose folders have their filmstrips (opts.thumbs): thumbs.js
+  // for the queue they load through, hover-panel.js for their slideshow.
+  const scripts = ['custom-index/util.js', 'custom-index/data.js', 'custom-index/pip.js'];
+  if (opts.thumbs) scripts.push('page-theme/hover-panel.js', 'custom-index/diag.js', 'custom-index/thumbs.js');
+  const d = load(pg, scripts.concat(['custom-index/folders.js', 'custom-index/list.js', 'custom-index/write.js']),
     ['all', 'listEntries', 'vis', 'applyFilter', 'fileList', 'writeRequest', 'dropEntries', 'toast', 'shake', 'trashItems',
       'tombstone', 'tombstones', 'undoDelete', 'undoLatest', 'undoAll', 'writeStats', 'UNDO_MARGIN_MS', 'SHAKE_G', 'SHAKE_WINDOW_MS',
-      'renameCovers', 'renameable', 'renameItems', 'renameTo']);
+      'renameCovers', 'renameable', 'nameable', 'renameItems', 'renameTo', 'renameInline', 'mkdirItems']);
   d.applyFilter(filter.value);
   const rowOf = (name) => d.fileList.rows().find((r) => r._file.name === name) || null;
   const doc = pg.document;
@@ -1372,6 +1385,7 @@ test('several renames patch every row where it stands, in its order', async () =
   assert.equal(t.toastText(), 'Renamed 5 items');
 });
 
+
 // A name typed in the info panel's Name row (info.js): it needs no rule,
 // and it's one file's, so the answer is one row.
 test('a typed name renames the one file it was typed for, rule or none', async () => {
@@ -1400,4 +1414,231 @@ test('nothing typed, or the name it already has, asks for nothing', async () => 
   await t.d.renameTo('a b.txt', 'a b.txt');
   assert.deepEqual(t.posts(), []);
   assert.equal(t.toastText(), '', 'and says nothing either');
+});
+
+// ===== New folder =====
+// Nothing is asked first: the folder is made, its row joins the list, and
+// its name waits in a field in that row (renameInline), the same field an
+// older folder's Rename opens.
+
+const MK_FILES = [
+  [2, 'Trip%20%231', 'Trip #1', 'folder', 4096, '2024-01-01'],
+  [0, 'IMG_0001.jpg', 'IMG_0001.jpg', 'image', 9, '2024-01-03'],
+  [0, 'IMG_0002.jpg', 'IMG_0002.jpg', 'image', 9, '2024-01-03'],
+  [0, 'a%20b.txt', 'a b.txt', 'text', 12, '2024-01-02'],
+];
+// Rename on, with the rules' tokens: a folder takes the name it's typed
+// whatever the tokens, which is what renameOn tells the page.
+const MK_OPS = { ops: { delete: true, mkdir: true, renameOn: true, rename: ['images', 'videos', 'audio'] } };
+const MK_NAME = 'IMG 2024-01-03';
+
+// A mkdir server: it names the folder for the selection and moves rows
+// ([name, ok, message-or-none]) into it, with its first pictures beside
+// the entry the list takes. A rename answers what it's told to.
+function mkServer(rows, name) {
+  const folder = name || MK_NAME;
+  const entry = (n) => [2, encodeURIComponent(n), n, 'folder', 0, '2024-06-01'];
+  return (url, init) => {
+    const b = JSON.parse(init.body);
+    if (b.op === 'rename') {
+      return { status: 200, body: { results: [{ path: b.paths[0], ok: true, to: b.to, entry: entry(b.to) }] } };
+    }
+    return {
+      status: 200,
+      body: {
+        results: rows.map((r) => (r[1]
+          ? { path: r[0], ok: true, to: folder + '/' + r[0] }
+          : { path: r[0], ok: false, error: 'exists', message: r[2] })),
+        folder: {
+          name: folder,
+          entry: entry(folder),
+          previews: { items: rows.filter((r) => r[1] && /\.jpg$/.test(r[0])).map((r) => ({ file: r[0] })) },
+        },
+      },
+    };
+  };
+}
+
+test('New folder makes it at once, and the row joins the list under the server\'s name', async () => {
+  const t = setup(mkServer([['IMG_0001.jpg', true], ['IMG_0002.jpg', true]]), { files: MK_FILES, write: MK_OPS });
+  await t.d.mkdirItems(['IMG_0001.jpg', 'IMG_0002.jpg']);
+  assert.deepEqual(t.posts(), [{ op: 'mkdir', paths: ['IMG_0001.jpg', 'IMG_0002.jpg'] }], 'one request, nothing asked first');
+  assert.deepEqual(t.names(), [MK_NAME, 'Trip #1', 'a b.txt'], 'the folder takes their place, among the folders');
+  assert.match(t.toastText(), new RegExp('Moved 2 items into ' + MK_NAME));
+});
+
+test('the new folder\'s name waits in a field in its own row, ready to type', async () => {
+  const t = setup(mkServer([['IMG_0001.jpg', true]]), { files: MK_FILES, write: MK_OPS });
+  await t.d.mkdirItems(['IMG_0001.jpg']);
+  const row = t.rowOf(MK_NAME);
+  assert.ok(row, 'its row is in the list');
+  assert.ok(row.classList.contains('renaming'), 'the row says its name is being typed');
+  const field = row.querySelector('.name-edit');
+  assert.ok(field, 'the name is a field in the row, not a sheet over the page');
+  assert.equal(field.value, MK_NAME, 'the server\'s name, ready to change');
+  assert.ok(t.doc.activeElement === field, 'the caret is in it');
+  assert.ok(field.parentNode === row.querySelector('.name'), 'and it stands where the name shows');
+  assert.ok(row.querySelector('.meta'), 'the row keeps its look; only the size words step aside');
+});
+
+test('a folder\'s name typed in its row is asked as a rename of the folder', async () => {
+  const t = setup(mkServer([['IMG_0001.jpg', true]]), { files: MK_FILES, write: MK_OPS });
+  await t.d.mkdirItems(['IMG_0001.jpg']);
+  const field = t.rowOf(MK_NAME).querySelector('.name-edit');
+  field.value = 'Summer Party';
+  field.fire('keydown', { key: 'Enter', cancelable: true });
+  await t.pg.settle();
+  assert.deepEqual(t.posts()[1], { op: 'rename', paths: [MK_NAME], to: 'Summer Party' });
+  t.pg.tick(600); // the old name sways out and the new one sways in (swapName)
+  assert.deepEqual(t.names(), ['Summer Party', 'Trip #1', 'IMG_0002.jpg', 'a b.txt'], 'the same row, named where it stands');
+  const row = t.rowOf('Summer Party');
+  assert.ok(!row.querySelector('.name-edit'), 'the field is done');
+  assert.ok(!row.classList.contains('renaming'));
+  assert.equal(row.querySelector('.name').textContent, 'Summer Party', 'the name, swapped where it stands');
+  assert.match(t.toastText(), /Renamed to Summer Party/);
+});
+
+test('walking away from the field leaves the folder named as it was', async () => {
+  const t = setup(mkServer([['IMG_0001.jpg', true]]), { files: MK_FILES, write: MK_OPS });
+  await t.d.mkdirItems(['IMG_0001.jpg']);
+  const row = t.rowOf(MK_NAME);
+  const field = row.querySelector('.name-edit');
+  field.value = 'not this';
+  field.fire('blur');
+  await t.pg.settle();
+  assert.equal(t.posts().length, 1, 'the mkdir only, no rename');
+  assert.equal(row.querySelector('.name').textContent, MK_NAME, 'the name is back where it was');
+  assert.ok(!row.querySelector('.name-edit'));
+  assert.ok(!row.classList.contains('renaming'));
+});
+
+test('Esc in the row\'s field leaves the folder named as it was', async () => {
+  const t = setup(mkServer([['IMG_0001.jpg', true]]), { files: MK_FILES, write: MK_OPS });
+  await t.d.mkdirItems(['IMG_0001.jpg']);
+  const row = t.rowOf(MK_NAME);
+  const field = row.querySelector('.name-edit');
+  field.value = 'not this';
+  field.fire('keydown', { key: 'Escape', cancelable: true });
+  await t.pg.settle();
+  assert.equal(t.posts().length, 1, 'the mkdir only, no rename');
+  assert.equal(row.querySelector('.name').textContent, MK_NAME);
+  assert.ok(!row.querySelector('.name-edit'));
+  assert.ok(!row.classList.contains('renaming'));
+});
+
+test('an older folder takes the same field, all of its name picked out', async () => {
+  const t = setup(mkServer([]), { files: MK_FILES, write: MK_OPS });
+  t.d.renameInline('Trip #1');
+  const field = t.rowOf('Trip #1').querySelector('.name-edit');
+  assert.ok(field, 'a folder that was already here can be named too');
+  assert.equal(field.value, 'Trip #1');
+  assert.deepEqual([field.selectionStart, field.selectionEnd], [0, 'Trip #1'.length], 'no suffix of a folder to leave out');
+  field.value = 'Rome';
+  field.fire('keydown', { key: 'Enter', cancelable: true });
+  await t.pg.settle();
+  assert.deepEqual(t.posts(), [{ op: 'rename', paths: ['Trip #1'], to: 'Rome' }]);
+  assert.match(t.toastText(), /Renamed to Rome/);
+});
+
+test('nameable is a folder with rename on, and the field opens nowhere else', async () => {
+  const t = setup(mkServer([]), { files: MK_FILES, write: MK_OPS });
+  assert.equal(t.d.nameable('Trip #1'), true, 'a folder takes a typed name');
+  assert.equal(t.d.nameable('a b.txt'), false, 'a file\'s name is the rules\' business');
+  assert.equal(t.d.nameable('no such thing'), false);
+  await t.d.renameInline('a b.txt');
+  assert.ok(!t.rowOf('a b.txt').querySelector('.name-edit'), 'and its row opens no field');
+  const off = setup(mkServer([]), { files: MK_FILES, write: { ops: { delete: true, mkdir: true } } });
+  assert.equal(off.d.nameable('Trip #1'), false, 'rename off, no field');
+  await off.d.renameInline('Trip #1');
+  assert.ok(!off.rowOf('Trip #1').querySelector('.name-edit'));
+});
+
+test('the previews the answer brings ride along on the folder\'s entry', async () => {
+  const t = setup(mkServer([['IMG_0001.jpg', true], ['IMG_0002.jpg', true]]), { files: MK_FILES, write: MK_OPS });
+  await t.d.mkdirItems(['IMG_0001.jpg', 'IMG_0002.jpg']);
+  const e = t.d.listEntries.find((x) => x.name === MK_NAME);
+  assert.deepEqual(e.preview, { items: [{ file: 'IMG_0001.jpg' }, { file: 'IMG_0002.jpg' }] },
+    'the new row\'s filmstrip has the moved pictures to fill it');
+});
+
+// The same page with the folders' filmstrips on: the new row has a strip
+// to fill, which is where the items land.
+const mkStrip = (rows) => setup(mkServer(rows), { files: MK_FILES, write: MK_OPS, thumbs: true, room: 400 });
+const middle = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+
+test("the moved pictures are the new row's filmstrip, without a question for them", async () => {
+  const t = mkStrip([['IMG_0001.jpg', true], ['IMG_0002.jpg', true]]);
+  await t.d.mkdirItems(['IMG_0001.jpg', 'IMG_0002.jpg']);
+  const strip = t.rowOf(MK_NAME).querySelector('.row-strip');
+  assert.ok(strip, 'the row springs in with its strip already there');
+  assert.deepEqual(strip.all.map((it) => it.url), [
+    encodeURIComponent(MK_NAME) + '/IMG_0001.jpg', encodeURIComponent(MK_NAME) + '/IMG_0002.jpg',
+  ], 'its cells are the items that just came');
+  assert.equal(strip.querySelectorAll('img').length, 2);
+  assert.deepEqual(t.gets().filter((u) => /\?preview$/.test(u)), [], 'nothing asked for what the answer brought');
+});
+
+test('the selection swoops out of its rows into the strip, and the cells pop as they land', async () => {
+  const t = mkStrip([['IMG_0001.jpg', true], ['IMG_0002.jpg', true]]);
+  const src = ['IMG_0001.jpg', 'IMG_0002.jpg'].map((n) => {
+    const row = t.rowOf(n);
+    row.rect = { top: 100, left: 40, width: 300, height: 44 };
+    return row;
+  });
+  await t.d.mkdirItems(['IMG_0001.jpg', 'IMG_0002.jpg']);
+  const strip = t.rowOf(MK_NAME).querySelector('.row-strip');
+  const cells = strip.querySelectorAll('img');
+  const ghosts = t.doc.querySelectorAll('.swoop-ghost');
+  assert.equal(ghosts.length, 2, 'a copy of each row flies');
+  ghosts.forEach((g, i) => {
+    assert.deepEqual(g.rect, src[i].rect, 'it starts on top of the row it came from');
+    assert.equal(g.getAttribute('aria-hidden'), 'true');
+    const a = g.animations[0], from = middle(src[i].rect), to = middle(cells[i].getBoundingClientRect());
+    assert.equal(a.keyframes.length, 3, 'they come together over the top, then down into the cell');
+    assert.equal(a.keyframes[2].transform, `translate(${Math.round(to.x - from.x)}px, ${Math.round(to.y - from.y)}px) scale(0.2)`);
+    assert.ok(a.options.delay >= 0);
+  });
+  t.pg.tick(500); // the flight is most of the way in: the strip's cells arrive
+  cells.forEach((img, i) => {
+    const pop = img.animations[0];
+    assert.equal(pop.keyframes[0].transform, 'scale(0.6)', 'each cell pops into place');
+    assert.ok(pop.options.delay <= i * 90, 'a moment after the one before');
+  });
+  t.pg.tick(400);
+  assert.equal(t.doc.querySelectorAll('.swoop-ghost').length, 0, 'the copies are gone once they have flown');
+});
+
+test("with reduced motion the items don't fly, and the strip's cells stay put", async () => {
+  const t = setup(mkServer([['IMG_0001.jpg', true], ['IMG_0002.jpg', true]]),
+    { files: MK_FILES, write: MK_OPS, thumbs: true, room: 400, media: { '(prefers-reduced-motion: reduce)': true } });
+  await t.d.mkdirItems(['IMG_0001.jpg', 'IMG_0002.jpg']);
+  const strip = t.rowOf(MK_NAME).querySelector('.row-strip');
+  assert.equal(strip.querySelectorAll('img').length, 2, 'the strip is still there');
+  const ghosts = t.doc.querySelectorAll('.swoop-ghost');
+  assert.equal(ghosts.length, 2);
+  ghosts.forEach((g) => {
+    assert.equal(ANIMS(g), '[{"opacity":1},{"opacity":0}]', 'the copy only fades');
+    assert.equal(g.animations[0].options.duration, 180);
+  });
+  t.pg.tick(900);
+  assert.deepEqual(strip.querySelectorAll('img').map((img) => ANIMS(img)), ['', ''], 'and the cells do not pop');
+});
+
+test('a mkdir the server refuses shakes, with the reason', async () => {
+  const t = setup(mkServer([['a b.txt', false, 'a folder of that name is already here']]), { files: MK_FILES, write: MK_OPS });
+  const row = t.rowOf('a b.txt');
+  await t.d.mkdirItems(['a b.txt']);
+  assert.ok(row.classList.contains('shake'));
+  assert.equal(t.toastText(), "Couldn't move a b.txt: a folder of that name is already here");
+  assert.ok(t.names().includes('a b.txt'), 'it stays');
+  assert.equal(t.names().filter((n) => n === MK_NAME).length, 0, 'and no folder row, since nothing moved');
+});
+
+test("a mkdir the server won't answer shakes its rows and says why", async () => {
+  const t = setup({ status: 403, body: { error: 'read-only', reason: 'proxy' } }, { files: MK_FILES, write: MK_OPS });
+  const rows = ['IMG_0001.jpg', 'IMG_0002.jpg'].map((n) => t.rowOf(n));
+  await t.d.mkdirItems(['IMG_0001.jpg', 'IMG_0002.jpg']);
+  assert.ok(rows.every((r) => r.classList.contains('shake')));
+  assert.equal(t.toastText(), 'Read-only: this folder is a proxied site');
+  assert.equal(t.names().length, MK_FILES.length, 'the list is as it was');
 });

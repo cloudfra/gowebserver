@@ -102,6 +102,7 @@ func TestPopulatedConfig(t *testing.T) {
 					{File: RenameFiles{".xlsx", ".docx"}, Pattern: "$original"},
 				},
 			},
+			Mkdir: WriteMkdir{Enabled: true},
 		},
 		WebDAV: WebDAV{
 			Enabled:  true,
@@ -247,6 +248,7 @@ func TestPopulatedYamlConfig(t *testing.T) {
 					{File: RenameFiles{".xlsx", ".docx"}, Pattern: "$original"},
 				},
 			},
+			Mkdir: WriteMkdir{Enabled: true},
 		},
 		WebDAV: WebDAV{
 			Enabled:  true,

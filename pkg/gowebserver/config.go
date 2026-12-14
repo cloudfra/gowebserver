@@ -92,6 +92,7 @@ var (
 	writeDeleteUndoFlag     = flag.Duration("write.delete.undo", defaultDeleteUndo, "How long a delete waits, undoable, before it goes to the trash; 0: at once.")
 	writeRenameEnabledFlag  = flag.Bool("write.rename.enabled", false, "Allow renaming files to a name taken from their metadata. Requires -write.enabled.")
 	writeRenameZoneFlag     = flag.String("write.rename.zone", "", "Time zone (an IANA name, Europe/Paris) for the dates files store as UTC only; empty: the server's zone.")
+	writeMkdirEnabledFlag   = flag.Bool("write.mkdir.enabled", false, "Allow making a new folder from a selection and moving the selection into it. Requires -write.enabled.")
 )
 
 // HTTP holds the configuration for HTTP serving.
@@ -238,6 +239,13 @@ type Write struct {
 	// Rename configures renaming files to a name taken from their
 	// metadata.
 	Rename WriteRename `yaml:"rename"`
+	// Mkdir configures making a new folder from a selection.
+	Mkdir WriteMkdir `yaml:"mkdir"`
+}
+
+// WriteMkdir configures making a new folder from a selection.
+type WriteMkdir struct {
+	Enabled bool `yaml:"enabled"`
 }
 
 // WriteRename configures renaming files to a name taken from their
@@ -317,10 +325,16 @@ func (w Write) RenameOn() bool {
 	return w.Enabled && w.Rename.Enabled
 }
 
+// MkdirOn is whether a selection can get a new folder: Enabled and
+// Mkdir.Enabled.
+func (w Write) MkdirOn() bool {
+	return w.Enabled && w.Mkdir.Enabled
+}
+
 // AnyOn is whether any operation is allowed: what the select mode, and so
 // FOLDER/?details, is for.
 func (w Write) AnyOn() bool {
-	return w.DeleteOn() || w.RenameOn()
+	return w.DeleteOn() || w.RenameOn() || w.MkdirOn()
 }
 
 // FFmpeg configures the ffmpeg binary used for video features.
@@ -537,6 +551,7 @@ func loadFromFlags() (*Config, error) {
 			AllowedOrigins: splitList(*writeAllowedOriginsFlag),
 			Delete:         WriteDelete{Enabled: *writeDeleteEnabledFlag, Undo: *writeDeleteUndoFlag},
 			Rename:         WriteRename{Enabled: *writeRenameEnabledFlag, Zone: *writeRenameZoneFlag},
+			Mkdir:          WriteMkdir{Enabled: *writeMkdirEnabledFlag},
 		},
 		Auth: Auth{
 			Username: *authUsernameFlag,

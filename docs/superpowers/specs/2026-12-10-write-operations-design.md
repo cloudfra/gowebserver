@@ -196,19 +196,19 @@ write:
     enabled: false        # new folder from a selection
 ```
 
-| Flag | Go field |
-| --- | --- |
-| `-write.enabled` | `Config.Write.Enabled bool` |
-| `-write.allowedorigins` (a,b) | `Config.Write.AllowedOrigins []string` |
-| `-write.delete.enabled` | `Config.Write.Delete.Enabled bool` |
-| `-write.delete.undo` | `Config.Write.Delete.Undo time.Duration` |
-| `-write.upload.enabled` | `Config.Write.Upload.Enabled bool` |
-| `-write.upload.delay` | `Config.Write.Upload.Delay time.Duration` |
-| `-write.upload.maxbytes` | `Config.Write.Upload.MaxBytes int64` |
-| `-write.rename.enabled` | `Config.Write.Rename.Enabled bool` |
-| `-write.rename.zone` | `Config.Write.Rename.Zone string` |
-| (YAML only) | `Config.Write.Rename.Rules []RenameRule` |
-| `-write.mkdir.enabled` | `Config.Write.Mkdir.Enabled bool` |
+| Flag                          | Go field                                  |
+| ----------------------------- | ----------------------------------------- |
+| `-write.enabled`              | `Config.Write.Enabled bool`               |
+| `-write.allowedorigins` (a,b) | `Config.Write.AllowedOrigins []string`    |
+| `-write.delete.enabled`       | `Config.Write.Delete.Enabled bool`        |
+| `-write.delete.undo`          | `Config.Write.Delete.Undo time.Duration`  |
+| `-write.upload.enabled`       | `Config.Write.Upload.Enabled bool`        |
+| `-write.upload.delay`         | `Config.Write.Upload.Delay time.Duration` |
+| `-write.upload.maxbytes`      | `Config.Write.Upload.MaxBytes int64`      |
+| `-write.rename.enabled`       | `Config.Write.Rename.Enabled bool`        |
+| `-write.rename.zone`          | `Config.Write.Rename.Zone string`         |
+| (YAML only)                   | `Config.Write.Rename.Rules []RenameRule`  |
+| `-write.mkdir.enabled`        | `Config.Write.Mkdir.Enabled bool`         |
 
 **Rename rules** (review comment: rules by kind of file, as a list):
 
@@ -216,10 +216,13 @@ write:
   `isVideo` and the audio types decide), or a list of extensions
   (`[".xlsx", ".xls"]`, case-insensitive). In YAML it's either a
   string or a list.
+
 - `pattern` is the new name without its extension (see
   [Rename](#rename) for what it may hold).
+
 - Rules are tried in order; the first whose `file` matches wins. A file
   no rule matches can't be renamed (the menu doesn't offer it).
+
 - Rules are YAML only: a list doesn't fit a flag. With
   `-write.rename.enabled` and no rules, the built-in rules apply:
 
@@ -271,8 +274,10 @@ Every write request (`?write`, `?upload`, `?details` is a read and only
 needs the first):
 
 - The operation's switch is on, or **403** `{"error": "disabled"}`.
+
 - The folder is writable, or **403** `{"error": "read-only", "reason":
   "archive" | "git" | "proxy"}`.
+
 - Same origin, decided so that a proxy rewriting `Host` doesn't break
   it:
   1. `Sec-Fetch-Site` present (every current browser sends it): it must
@@ -286,8 +291,10 @@ needs the first):
      upload page allows them. They aren't the cross-site threat.
 
   Otherwise **403** `{"error": "cross-origin"}`.
+
 - `?write` requires `Content-Type: application/json`, and `?upload`
   `multipart/form-data`; otherwise **415**.
+
 - Method POST, otherwise **405**.
 
 ### `POST FOLDER/?write`
@@ -333,7 +340,7 @@ Answer, always 200 when the request itself was valid:
   absolute disk paths. `pending`: the item is waiting to be trashed, so
   it can't be renamed or moved until it's undone.
 - `dryRun: true` (rename, mkdir) computes the same answer, changing
-  nothing, for the preview sheet.
+  nothing, for a preview; the page asks neither today.
 
 ### `POST FOLDER/?details`
 
@@ -456,14 +463,14 @@ text, date tokens and `$` names (review comment's example:
 Names carry **a date, never a time**, unless a time is needed to tell
 files apart (see Collisions). There is no time token.
 
-| In a pattern | Value | Example |
-| --- | --- | --- |
-| `YYYY` `MM` `DD` | year, month, day taken (below) | `2024` `05` `01` |
-| `$original` | the name before this pattern renamed it, no ext. | `IMG_0001` |
-| `$res` | frame name: `4K`, `1080p`... (see [Details line](#the-details-line)), else `WxH` | `1080p` |
-| `$camera` | EXIF `Model` (or `Make Model`) | `iPhone 15 Pro` |
-| `$duration` | length as `1h02m03s` | `3m12s` |
-| `$artist` `$album` `$title` `$track` | audio tags, track 2 digits | `07` |
+| In a pattern                         | Value                                                                            | Example          |
+| ------------------------------------ | -------------------------------------------------------------------------------- | ---------------- |
+| `YYYY` `MM` `DD`                     | year, month, day taken (below)                                                   | `2024` `05` `01` |
+| `$original`                          | the name before this pattern renamed it, no ext.                                 | `IMG_0001`       |
+| `$res`                               | frame name: `4K`, `1080p`... (see [Details line](#the-details-line)), else `WxH` | `1080p`          |
+| `$camera`                            | EXIF `Model` (or `Make Model`)                                                   | `iPhone 15 Pro`  |
+| `$duration`                          | length as `1h02m03s`                                                             | `3m12s`          |
+| `$artist` `$album` `$title` `$track` | audio tags, track 2 digits                                                       | `07`             |
 
 - Date tokens are the uppercase runs `YYYY`, `MM`, `DD` only (so
   `Summer` is literal text); `\\` before a character makes it literal.
@@ -483,15 +490,18 @@ Rules:
   before it; a pattern that comes out empty uses `YYYY-MM-DD`, which
   always has a value. Values are sanitized (path separators, control
   characters and characters Windows refuses replaced with `-`).
+
 - **Deterministic and idempotent:** the target depends only on the
   file's metadata, its current name and the folder's other names. A
   file already at its target is a no-op (`ok`, `to` equal to `path`).
+
 - **`$original` stays idempotent:** before rendering, the current name
   is matched against the pattern itself (date tokens as digits, the
   other `$` names as any text, a time and a `_N` suffix allowed after
   the date). If it matches, `$original` is the part that matched it, so
   `2024-05-01 IMG_0001.jpg` renamed again by `"YYYY-MM-DD $original"`
   stays `2024-05-01 IMG_0001.jpg`, not `2024-05-01 2024-05-01 IMG_0001`.
+
 - **Collisions, batches included,** in three steps. A name here is the
   whole name, stem and extension, so a RAW and its JPEG never collide.
   The names in use are the folder's names minus the batch's own current
@@ -515,10 +525,13 @@ Rules:
   outcome depends on the folder: if the other files of a day are
   trashed, a re-run on the one left drops its time. That's still
   deterministic for the folder as it is.
+
 - **Renames go through ufs `Rename`,** which fails rather than replace
   a file; a race with another writer is reported as `exists`.
+
 - **Case-only renames** on a case-insensitive disk go through a
   temporary name.
+
 - **Moves with it:** a video's sidecars (`NAME.chapters.vtt` becomes
   `NEW.chapters.vtt`). Sidecars are hidden in the listing and shown as
   the video's badges, so they're part of the item the person chose.
@@ -527,8 +540,10 @@ Rules:
   (`IMG_1.CR2`, `IMG_1.JPG`) are two items in the listing; selected
   together, they get the same stem from the same metadata and keep
   their own extensions, so they stay a pair without any special case.
+
 - A file whose kind has no pattern, or a folder, gets `invalid` and
   stays.
+
 - Every rename of the batch is checked (dry run) before any is done; the
   renames are then done one by one, each reported. A failure midway
   leaves the earlier ones done (that's the partial-failure contract).
@@ -547,15 +562,21 @@ Rules:
   3. With no common prefix, the date or range alone; with no dates
      either, `New folder`.
   4. A collision gets a suffix.
-- The preview sheet shows the proposed name, which can be edited
-  before confirming. (Designer's call: an editable folder name is
-  harmless and saves a rename later. It's sanitized like an upload's
-  name.)
+- There is no sheet asking first (issue comment: "Don't use a
+  dialog"). The folder is made under the suggested name, its row joins
+  the listing, and the name is edited there, inline, as a rename of the
+  folder: the row's name turns into a field, Enter asks for what was
+  typed, Esc or walking away keeps the suggestion. A folder's name is
+  typed the same way from its own menu. (Designer's call: an editable
+  name is harmless and saves a rename later. It's sanitized like an
+  upload's name.)
 - The folder is created through ufs (after checking the name is free;
   `MkdirAll` would reuse an existing folder, so a folder that exists by
   then counts as a collision), then the items are moved into it (with
   sidecars) one by one with ufs `Rename`, each reported. Answer
-  includes `folder.entry`.
+  includes `folder.entry`, and `folder.previews`: the moved photos and
+  videos in a `?preview` answer's shape, so the page fills the new
+  row's filmstrip without asking for it.
 
 ## Multi-select and the menu (the page)
 
@@ -596,17 +617,17 @@ PR #533 review:
 > Also swipe left to reveal metadata about the file that's only
 > available for preview media.
 
-| Gesture | Input | Does |
-| --- | --- | --- |
-| Right-click | mouse | the item's menu, at the pointer |
-| Long press (500 ms, < 10 px) | mouse, touch | multi-select |
-| Swipe right (> 40 px) | touch | the item's actions, in line |
-| Swipe left (> 40 px) | touch, media | the item's details, in line |
-| Context-menu key, Shift+F10 | keyboard | the item's menu, at the item |
-| Ctrl/Cmd+Z | keyboard | undo the latest queued delete |
-| Shake | iPad, phone | undo the latest queued delete |
-| "Select" button | toolbar | multi-select (for keyboards) |
-| Escape | anywhere | close a menu or open item, else leave the mode |
+| Gesture                      | Input        | Does                                           |
+| ---------------------------- | ------------ | ---------------------------------------------- |
+| Right-click                  | mouse        | the item's menu, at the pointer                |
+| Long press (500 ms, < 10 px) | mouse, touch | multi-select                                   |
+| Swipe right (> 40 px)        | touch        | the item's actions, in line                    |
+| Swipe left (> 40 px)         | touch, media | the item's details, in line                    |
+| Context-menu key, Shift+F10  | keyboard     | the item's menu, at the item                   |
+| Ctrl/Cmd+Z                   | keyboard     | undo the latest queued delete                  |
+| Shake                        | iPad, phone  | undo the latest queued delete                  |
+| "Select" button              | toolbar      | multi-select (for keyboards)                   |
+| Escape                       | anywhere     | close a menu or open item, else leave the mode |
 
 - The long press cancels the click it would end in, and the hover
   previews and hover panels (video tile previews, the row's strip
@@ -713,10 +734,13 @@ Formats (issue comment on compactness):
 - **Rename:** the sheet shows a dry run, before → after, with the
   no-ops greyed. On confirm, names morph to their new text and the
   list re-sorts.
-- **New folder:** the sheet shows the proposed name (editable) and the
-  items going in. On confirm, the selected items swoop into a new
-  folder row that appears where it sorts (issue comment: "a group of
-  files get swooped into the new directory").
+- **New folder:** the folder is made at once, its row springs into the
+  listing where it sorts, and the selected items swoop into that row's
+  filmstrip of thumbnails, which the answer's `folder.previews` fill
+  (issue comments: "they should move to be bundled together inside the
+  bundled directory that's being created as an animation", "specifically
+  they come together into the filmstrip of the new directory"). Its
+  name stands in the row as a field to type over.
 - After any operation the page patches its file list and media array
   from the answer's entries; the listing is never reloaded.
 
@@ -763,19 +787,19 @@ same PR:
 
 ## Server pieces
 
-| File | What |
-| --- | --- |
-| `config.go` | `Write` block, flags, validation, `String()` |
-| `write.go` | writability, request checks, `?write`, per-item results |
-| `write_details.go` | `?details` |
-| `write_upload.go` | `?upload`, staging, timers, startup recovery |
-| `trash.go` | delete: ufs `Remove` on items and sidecars, error codes |
-| `rename.go` | rules, patterns, `$original`, collisions, sidecars |
-| `mkdir.go` | name heuristic, create and move |
-| `customindex.go` | `GOWS.write` in the page; hide trash folders |
-| `httpserver.go` | open local mounts in ufs trash mode when delete is on |
-| `upload.go`, `template/upload/` | removed with the upload piece |
-| `request_metrics.go` | handler labels `write`, `upload`, `details` |
+| File                            | What                                                    |
+| ------------------------------- | ------------------------------------------------------- |
+| `config.go`                     | `Write` block, flags, validation, `String()`            |
+| `write.go`                      | writability, request checks, `?write`, per-item results |
+| `write_details.go`              | `?details`                                              |
+| `write_upload.go`               | `?upload`, staging, timers, startup recovery            |
+| `trash.go`                      | delete: ufs `Remove` on items and sidecars, error codes |
+| `rename.go`                     | rules, patterns, `$original`, collisions, sidecars      |
+| `mkdir.go`                      | name heuristic, create and move                         |
+| `customindex.go`                | `GOWS.write` in the page; hide trash folders            |
+| `httpserver.go`                 | open local mounts in ufs trash mode when delete is on   |
+| `upload.go`, `template/upload/` | removed with the upload piece                           |
+| `request_metrics.go`            | handler labels `write`, `upload`, `details`             |
 
 - **Metrics:** `gowebserver_write_operations_total{op, result}` and
   `gowebserver_write_items_total{op, result}`, an upload bytes counter,
@@ -908,8 +932,9 @@ every one.
   within 800 ms; motion permission is asked on the first Trash tap.
 - Swipe left uses the item's `?info`, so it needs no new endpoint; like
   every gesture here it exists only with writes on.
-- Rename and new folder keep their preview sheets: they show what will
-  happen, unlike a delete's "are you sure".
+- Rename and new folder ask for nothing first: a rename is what the
+  rule says, and a new folder is named by the selection and then typed
+  in its own row.
 - One queue (`undo`, `GET ?write&ids=`) for queued deletes and uploads
   waiting for their commit, replacing `cancelUpload` and
   `GET ?upload&ids=`.

@@ -39,6 +39,7 @@ const (
 	writeOpDelete  = "delete"
 	writeOpUndo    = "undo"
 	writeOpRename  = "rename"
+	writeOpMkdir   = "mkdir"
 	writeOpUnknown = "unknown" // the op label of a request refused before its op was known
 )
 
@@ -66,6 +67,7 @@ var writeMessages = map[string]string{
 	"locked":      "Another program is using it.",
 	"no-trash":    "There's no trash for it here, so it was left where it is.",
 	"no-rename":   "This folder can't change names.",
+	"no-mkdir":    "This folder can't create folders.",
 	"read-only":   "It can't be changed from here.",
 	"invalid":     "That isn't a name in this folder.",
 	"io":          "It couldn't be moved.",
@@ -85,6 +87,9 @@ type writeRequest struct {
 	// Name), instead of the one the rules make. One name of the batch
 	// may have it, since a typed name is one file's.
 	To string `json:"to"`
+	// Name is a mkdir's folder name, empty when the selection is to
+	// suggest it.
+	Name string `json:"name"`
 }
 
 type writeResult struct {
@@ -107,6 +112,21 @@ type writeResult struct {
 
 type writeResponse struct {
 	Results []writeResult `json:"results"`
+	// Folder is the new folder of a mkdir, its name even in a dry run
+	// that creates nothing.
+	Folder *writeFolder `json:"folder,omitempty"`
+}
+
+// writeFolder is a mkdir answer's new folder: what it's called, and,
+// once created, its place in the folder as the page's lists take an
+// item.
+type writeFolder struct {
+	Name  string          `json:"name"`
+	Entry json.RawMessage `json:"entry,omitempty"`
+	// Previews are the folder's moved photos and videos, in a folder
+	// preview's shape (folderpreview.go), so the page fills the new
+	// row's filmstrip with them instead of waiting for its ?preview.
+	Previews *folderPreview `json:"previews,omitempty"`
 }
 
 // pendingResponse is the answer to undo and to GET FOLDER/?write&ids=.
@@ -144,7 +164,7 @@ func newWriteMetrics(mc *monitoringContext) (*writeMetrics, error) {
 		wm.operations, errs = noop.Int64Counter{}, errors.Join(errs, err)
 	}
 	if wm.items, err = m.Int64Counter("write_items_total",
-		metric.WithDescription("Items of write requests, by op and result (ok, or the error code: not-found, exists, permission, locked, no-trash, read-only, invalid, no-rename, no-metadata, pending, io).")); err != nil {
+		metric.WithDescription("Items of write requests, by op and result (ok, or the error code: not-found, exists, permission, locked, no-trash, read-only, invalid, no-rename, no-mkdir, no-metadata, pending, io).")); err != nil {
 		wm.items, errs = noop.Int64Counter{}, errors.Join(errs, err)
 	}
 	if wm.duration, err = m.Float64Histogram("write_operation_duration_seconds",
@@ -322,6 +342,16 @@ func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http
 		if !h.ws.cfg.RenameOn() {
 			return &writeRefusal{status: http.StatusForbidden, code: "disabled"}
 		}
+	case writeOpMkdir:
+		*op = req.Op
+		if !h.ws.cfg.MkdirOn() {
+			return &writeRefusal{status: http.StatusForbidden, code: "disabled"}
+		}
+		// A folder from no selection is a mistake, not a request for
+		// one called "New folder".
+		if len(req.Paths) == 0 || len(req.Paths) > maxWritePaths {
+			return &writeRefusal{status: http.StatusBadRequest, code: "invalid"}
+		}
 	case writeOpUndo:
 		*op = req.Op
 		if !h.ws.cfg.DeleteOn() {
@@ -364,12 +394,16 @@ func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http
 		return &writeRefusal{status: http.StatusServiceUnavailable, code: "stopping"}
 	}
 	var results []writeResult
-	if req.Op == writeOpRename {
+	var folder *writeFolder
+	switch req.Op {
+	case writeOpRename:
 		results = h.renameItems(ctx, dir, req.Paths, req.To, req.DryRun)
-	} else {
+	case writeOpMkdir:
+		results, folder = h.mkdirItems(ctx, dir, req.Paths, req.Name, req.DryRun)
+	default:
 		results = h.deleteItems(ctx, dir, req.Paths)
 	}
-	*out = writeOutcome{answer: writeResponse{Results: results}, result: operationResult(results), items: len(results)}
+	*out = writeOutcome{answer: writeResponse{Results: results, Folder: folder}, result: operationResult(results), items: len(results)}
 	return nil
 }
 
