@@ -315,7 +315,7 @@ func TestDownloadOnFirstUse(t *testing.T) {
 	if p, err := f.Path(t.Context()); err != nil || p != exe {
 		t.Errorf("Path = %q, %v; want %q", p, err, exe)
 	}
-	if lic, err := os.ReadFile(filepath.Join(dir, "9.0", "LICENSE.txt")); err != nil || !strings.Contains(string(lic), "GNU") {
+	if lic, err := os.ReadFile(filepath.Join(dir, "9.0", "LICENSE.txt")); err != nil || !strings.Contains(string(lic), "GNU") { // #nosec G304 -- a path the test itself chose
 		t.Errorf("license not kept with the binary: %q, %v", lic, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "9.0", "ffprobe")); err == nil {
@@ -432,7 +432,7 @@ func TestDownloadWindowsZip(t *testing.T) {
 	if exe != filepath.Join(dir, "9.0", "ffmpeg.exe") {
 		t.Errorf("installed at %q", exe)
 	}
-	if data, err := os.ReadFile(exe); err != nil || string(data) != "MZ fake exe" {
+	if data, err := os.ReadFile(exe); err != nil || string(data) != "MZ fake exe" { // #nosec G304 -- a path the test itself chose
 		t.Errorf("ffmpeg.exe = %q, %v", data, err)
 	}
 }

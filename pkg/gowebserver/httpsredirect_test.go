@@ -69,7 +69,7 @@ func startRedirectTLSServer(t *testing.T, to redirectTimeouts, h http.Handler) (
 	t.Helper()
 	if h == nil {
 		h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if _, err := io.WriteString(w, "hello "+r.URL.RequestURI()); err != nil {
+			if _, err := io.WriteString(w, "hello "+r.URL.RequestURI()); err != nil { // #nosec G705 -- an echo for the client in this test
 				t.Error(err)
 			}
 		})
@@ -342,7 +342,7 @@ func TestHTTPSRedirectListener_SlowTransfersAreNotCut(t *testing.T) {
 			if _, err := io.WriteString(w, "chunk\n"); err != nil {
 				return
 			}
-			http.NewResponseController(w).Flush() //nolint:errcheck // a failed flush shows in the client's read
+			http.NewResponseController(w).Flush() //nolint:errcheck,gosec // a failed flush shows in the client's read
 			time.Sleep(pause)
 		}
 	}))

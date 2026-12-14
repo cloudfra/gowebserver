@@ -217,7 +217,7 @@ func (f *FFmpeg) Command(ctx context.Context, args ...string) (*exec.Cmd, error)
 	if err != nil {
 		return nil, err
 	}
-	return exec.CommandContext(ctx, p, args...), nil
+	return exec.CommandContext(ctx, p, args...), nil // #nosec G204 -- ffmpeg's path is the configured one, or the file the managed download wrote
 }
 
 // Run runs ffmpeg with args, feeding it stdin (which may be nil), and

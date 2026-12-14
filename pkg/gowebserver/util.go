@@ -82,7 +82,7 @@ func dirPath(dirPath string) string {
 }
 
 func copyFile(reader io.Reader, createdTime time.Time, modifiedTime time.Time, filePath string) (err error) {
-	fsf, err := os.Create(filePath)
+	fsf, err := os.Create(filePath) // #nosec G304 -- a path the file system resolved inside a serve path
 	if err != nil {
 		return fmt.Errorf("cannot create target file %s, %w", filePath, err)
 	}
@@ -123,7 +123,7 @@ func ensureDirs(fileName string) error {
 	}
 
 	fullBaseDir := filepath.Dir(absFullPath)
-	return os.MkdirAll(fullBaseDir, 0o0750)
+	return os.MkdirAll(fullBaseDir, 0o0750) // #nosec G703 -- a directory under the upload path, whose name sanitizeFileName made
 }
 
 func sanitizeFileName(fileName string) string {

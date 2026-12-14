@@ -113,7 +113,7 @@ func mustTempDir(tb testing.TB) string {
 }
 
 func mustFile(tb testing.TB, path string) []byte {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- a path the test itself chose
 	if err != nil {
 		tb.Fatalf("cannot read file '%s', %s", path, err)
 	}

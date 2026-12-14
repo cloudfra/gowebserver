@@ -205,7 +205,7 @@ func (d *DirEntry) ListJS(useTimestamp bool) template.JS {
 		// Strings and numbers always marshal.
 		return "null"
 	}
-	return template.JS(b)
+	return template.JS(b) // #nosec G203 -- json.Marshal has escaped the names already
 }
 
 // IsImage reports whether the entry is a photo for the grid. A folder

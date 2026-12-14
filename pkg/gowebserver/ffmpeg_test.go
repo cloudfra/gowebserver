@@ -51,7 +51,7 @@ func TestNewFFmpeg(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 'ffmpeg version test'\n"), 0o700); err != nil {
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 'ffmpeg version test'\n"), 0o700); err != nil { // #nosec G306 -- the stub ffmpeg has to be executable
 		t.Fatal(err)
 	}
 	if ff := mustNew(FFmpeg{Path: bin}); ff == nil || ff.Source() != bin {
@@ -86,7 +86,7 @@ func TestNewFFmpegBadPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	failing := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := os.WriteFile(failing, []byte("#!/bin/sh\nexit 3\n"), 0o700); err != nil {
+	if err := os.WriteFile(failing, []byte("#!/bin/sh\nexit 3\n"), 0o700); err != nil { // #nosec G306 -- the stub ffmpeg has to be executable
 		t.Fatal(err)
 	}
 	for path, want := range map[string]string{
