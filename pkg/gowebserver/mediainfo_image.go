@@ -522,6 +522,10 @@ func (e tiffEntry) uint(i int) (uint64, bool) {
 		return uint64(e.bo.Uint16(e.val[2*i:])), true
 	case 4, 13:
 		return uint64(e.bo.Uint32(e.val[4*i:])), true
+	// 8 and 9 are the signed SHORT and LONG: what comes back is their
+	// two's complement, which float turns into the number again. A caller
+	// that compares one matches only small constants, so a negative is
+	// simply no match.
 	case 8:
 		return uint64(int16(e.bo.Uint16(e.val[2*i:]))), true
 	case 9:
@@ -698,12 +702,12 @@ func readExif(b []byte, c *mediaCollector) *exifData {
 	}
 	read(bo.Uint32(b[4:]), x.ifd0, "EXIF", exifTagNames)
 	if e, ok := x.ifd0[0x8769]; ok {
-		if off, ok := e.uint(0); ok {
+		if off, ok := e.uint(0); ok && off <= math.MaxUint32 {
 			read(uint32(off), x.exif, "EXIF", exifTagNames)
 		}
 	}
 	if e, ok := x.ifd0[0x8825]; ok {
-		if off, ok := e.uint(0); ok {
+		if off, ok := e.uint(0); ok && off <= math.MaxUint32 {
 			read(uint32(off), x.gps, "GPS", gpsTagNames)
 		}
 	}

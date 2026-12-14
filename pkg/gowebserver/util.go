@@ -123,7 +123,7 @@ func ensureDirs(fileName string) error {
 	}
 
 	fullBaseDir := filepath.Dir(absFullPath)
-	return os.MkdirAll(fullBaseDir, 0o766)
+	return os.MkdirAll(fullBaseDir, 0o0750)
 }
 
 func sanitizeFileName(fileName string) string {

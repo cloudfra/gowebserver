@@ -590,7 +590,7 @@ func TestWriteMediaFixtures(t *testing.T) {
 		t.Skip("set GOWS_WRITE_MEDIA_FIXTURES to remake the fixtures")
 	}
 	dir := filepath.Join("..", "..", "internal", "gowebserver", "testing", "media")
-	if err := os.WriteFile(filepath.Join(dir, "eiffel-tower.jpg"), testJPEG(t, 1200, 800, photoExifWith(1), photoXMP, testICC("Display P3")), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "eiffel-tower.jpg"), testJPEG(t, 1200, 800, photoExifWith(1), photoXMP, testICC("Display P3")), 0o0600); err != nil {
 		t.Fatal(err)
 	}
 	bin, err := exec.LookPath("ffmpeg")

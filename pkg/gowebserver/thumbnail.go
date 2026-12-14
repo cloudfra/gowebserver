@@ -1707,7 +1707,7 @@ func openBoltThumbnailStore(dbPath string) (*thumbnailStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o0750); err != nil {
 		return nil, err
 	}
 	s, err := openThumbnailStore("bolt:" + dbPath)

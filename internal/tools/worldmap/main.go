@@ -139,7 +139,7 @@ func run(in, out string, q int, tol, minArea float64) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(out, append(b, '\n'), 0o644)
+	return os.WriteFile(out, append(b, '\n'), 0o0600)
 }
 
 func area(r []point) float64 {

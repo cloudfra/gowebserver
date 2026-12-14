@@ -72,7 +72,7 @@ func detailsServer(t *testing.T) (*httptest.Server, string) {
 func TestDetailsPhoto(t *testing.T) {
 	ts, dir := detailsServer(t)
 	data := gowstesting.MustMediaFile(t, "eiffel-tower.jpg")
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "p.jpg"), data, 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "p.jpg"), data, 0o0600))
 	status, res := postDetails(t, ts, "/", "p.jpg")
 	require.Equal(t, http.StatusOK, status)
 	require.Len(t, res, 1)
@@ -89,7 +89,7 @@ func TestDetailsPhoto(t *testing.T) {
 func TestDetailsVideo(t *testing.T) {
 	ts, dir := detailsServer(t)
 	data := gowstesting.MustMediaFile(t, "night-walk.mp4")
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "v.mp4"), data, 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "v.mp4"), data, 0o0600))
 	_, res := postDetails(t, ts, "/", "v.mp4")
 	require.Len(t, res, 1)
 	assert.Equal(t, 640, res[0].W)
@@ -102,7 +102,7 @@ func TestDetailsVideo(t *testing.T) {
 func TestDetailsPlainFile(t *testing.T) {
 	ts, dir := detailsServer(t)
 	writeFile(t, filepath.Join(dir, "a.txt"), "hello")
-	require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o755))
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o0750))
 	_, res := postDetails(t, ts, "/", "a.txt", "sub")
 	require.Len(t, res, 2)
 	require.NotNil(t, res[0].Size)

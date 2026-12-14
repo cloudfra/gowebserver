@@ -104,7 +104,7 @@ func TestWebServer_DirectoryWithHash_Redirect(t *testing.T) {
 	tmpDir := mustTempDir(t)
 
 	dirPath := filepath.Join(tmpDir, "test#dir")
-	if err := os.MkdirAll(dirPath, 0o766); err != nil {
+	if err := os.MkdirAll(dirPath, 0o0750); err != nil {
 		t.Fatal(err)
 	}
 	filePath := filepath.Join(dirPath, "file.txt")
