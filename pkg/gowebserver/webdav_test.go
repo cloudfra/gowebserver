@@ -93,7 +93,7 @@ func TestWebDAVPut(t *testing.T) {
 	if rec.Code != http.StatusCreated && rec.Code != http.StatusOK {
 		t.Fatalf("PUT /sub/new.txt = %d, want 200 or 201: %s", rec.Code, rec.Body)
 	}
-	got, err := os.ReadFile(filepath.Join(dir, "sub", "new.txt"))
+	got, err := os.ReadFile(filepath.Join(dir, "sub", "new.txt")) // #nosec G304 -- a path the test itself chose
 	if err != nil {
 		t.Fatal(err)
 	}

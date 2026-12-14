@@ -527,9 +527,9 @@ func (e tiffEntry) uint(i int) (uint64, bool) {
 	// that compares one matches only small constants, so a negative is
 	// simply no match.
 	case 8:
-		return uint64(int16(e.bo.Uint16(e.val[2*i:]))), true
+		return uint64(int16(e.bo.Uint16(e.val[2*i:]))), true // #nosec G115 -- signed SHORT as its bits
 	case 9:
-		return uint64(int32(e.bo.Uint32(e.val[4*i:]))), true
+		return uint64(int32(e.bo.Uint32(e.val[4*i:]))), true // #nosec G115 -- signed LONG as its bits
 	}
 	return 0, false
 }
@@ -547,7 +547,7 @@ func (e tiffEntry) float(i int) (float64, bool) {
 		}
 		return float64(n) / float64(d), true
 	case 10:
-		n, d := int32(e.bo.Uint32(e.val[8*i:])), int32(e.bo.Uint32(e.val[8*i+4:]))
+		n, d := int32(e.bo.Uint32(e.val[8*i:])), int32(e.bo.Uint32(e.val[8*i+4:])) // #nosec G115 -- SRATIONAL's signed numerator and denominator
 		if d == 0 {
 			return 0, false
 		}
@@ -557,10 +557,10 @@ func (e tiffEntry) float(i int) (float64, bool) {
 	case 12:
 		return math.Float64frombits(e.bo.Uint64(e.val[8*i:])), true
 	case 6:
-		return float64(int8(e.val[i])), true
+		return float64(int8(e.val[i])), true // #nosec G115 -- SBYTE keeps its sign
 	case 8, 9:
 		v, ok := e.uint(i)
-		return float64(int64(v)), ok
+		return float64(int64(v)), ok // #nosec G115 -- the bits uint put there, sign and all
 	}
 	v, ok := e.uint(i)
 	return float64(v), ok
@@ -589,7 +589,7 @@ func (e tiffEntry) text() string {
 		if e.typ == 5 || e.typ == 10 {
 			n, d := int64(e.bo.Uint32(e.val[8*i:])), int64(e.bo.Uint32(e.val[8*i+4:]))
 			if e.typ == 10 {
-				n, d = int64(int32(n)), int64(int32(d))
+				n, d = int64(int32(n)), int64(int32(d)) // #nosec G115 -- SRATIONAL's signed halves
 			}
 			if d == 1 || d == 0 {
 				parts = append(parts, strconv.FormatInt(n, 10))
@@ -1404,7 +1404,7 @@ func iccGamma(d []byte) string {
 		if len(d) < 16 {
 			return ""
 		}
-		g := float64(int32(binary.BigEndian.Uint32(d[12:]))) / 65536
+		g := float64(int32(binary.BigEndian.Uint32(d[12:]))) / 65536 // #nosec G115 -- s15Fixed16, signed and all
 		if fn := binary.BigEndian.Uint16(d[8:]); fn == 3 && math.Abs(g-2.4) < 0.01 {
 			return "sRGB curve (≈2.2)"
 		}

@@ -453,7 +453,7 @@ func TestListingWriteReadOnlyArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "x.zip"), zip, 0o0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "x.zip"), zip, 0o0600); err != nil { // #nosec G703 -- a file the test wrote in its own directory
 		t.Fatal(err)
 	}
 	ws := &writeSetup{cfg: Write{Enabled: true, Delete: WriteDelete{Enabled: true}}, mounts: map[string]string{"": ""}}

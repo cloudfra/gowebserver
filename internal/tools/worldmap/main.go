@@ -69,7 +69,7 @@ func run(in, out string, q int, tol, minArea float64) error {
 	if in == "" || out == "" {
 		return errors.New("-in and -o are required")
 	}
-	data, err := os.ReadFile(in)
+	data, err := os.ReadFile(in) // #nosec G304 -- the input file the -in flag names
 	if err != nil {
 		return err
 	}

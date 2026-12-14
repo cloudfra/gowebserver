@@ -222,7 +222,7 @@ func (h *richViewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fileName := path.Base(r.URL.Path)
 	rawURL := relativeURL(fileName)
 	parentPath := "./"
-	size := humanize.Bytes(uint64(stat.Size()))
+	size := humanize.Bytes(uint64(stat.Size())) // #nosec G115 -- a file's size is not negative
 
 	if len(content) > richViewMaxFileSize {
 		result = richViewOversized
@@ -327,9 +327,9 @@ func (h *richViewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Lines:              strings.Count(contentStr, "\n") + boolToInt(!strings.HasSuffix(contentStr, "\n") && contentStr != ""),
 		Theme:              themeName,
 		AvailableThemes:    richViewThemes,
-		ChromaCSS:          template.CSS(chromaCSS),
-		HighlightedHTML:    template.HTML(htmlBuf.String()),
-		MarkdownHTML:       template.HTML(mdBuf.String()),
+		ChromaCSS:          template.CSS(chromaCSS),         // #nosec G203 -- the CSS chroma writes is what colors the code
+		HighlightedHTML:    template.HTML(htmlBuf.String()), // #nosec G203 -- the highlighted code is chroma's own HTML
+		MarkdownHTML:       template.HTML(mdBuf.String()),   // #nosec G203 -- the rendered markdown is the point of the page
 		IsMarkdown:         asMarkdown,
 		ApplicationVersion: internal.Version(),
 	}

@@ -59,7 +59,7 @@ func run(out, cache, source string) error {
 
 // copyFile copies src to dst, executable, replacing dst whole.
 func copyFile(src, dst string) (err error) {
-	in, err := os.Open(src)
+	in, err := os.Open(src) // #nosec G304 -- the file the tool is told to install
 	if err != nil {
 		return err
 	}

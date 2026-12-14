@@ -366,7 +366,7 @@ func gitMountSource(t *testing.T) string {
 	git := func(dir string, args ...string) {
 		// An identity of its own rather than whatever the machine running the
 		// test has configured.
-		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-c", "user.name=gowebserver test", "-c", "user.email=gowebserver@example.com"}, args...)...)
+		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-c", "user.name=gowebserver test", "-c", "user.email=gowebserver@example.com"}, args...)...) // #nosec G204 -- a command the test itself builds
 		cmd.Dir = dir
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %s: %s\n%s", strings.Join(args, " "), err, out)
