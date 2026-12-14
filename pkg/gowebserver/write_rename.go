@@ -61,9 +61,10 @@ type renameSidecar struct {
 }
 
 // renameItems renames each of names, in the folder dir, and returns a
-// result for each, in the request's order. Each carries its new name
-// in To, the same name when it already had it.
-func (h *writeHandler) renameItems(ctx context.Context, dir string, names []string) []writeResult {
+// result for each, in the request's order. Each carries its new name in
+// To, the same name when it already had it. dryRun answers the names
+// without touching the folder.
+func (h *writeHandler) renameItems(ctx context.Context, dir string, names []string, dryRun bool) []writeResult {
 	rfs, ok := h.fsys.(types.RenameFS)
 	results := make([]writeResult, len(names))
 	if !ok {
@@ -80,8 +81,16 @@ func (h *writeHandler) renameItems(ctx context.Context, dir string, names []stri
 	// The folder's file names, read once: they say which names are in
 	// use and which files are sidecars.
 	files := folderFiles(h.fsys, dir)
+	// A name still waiting to be trashed has a tombstone standing for
+	// it in the page: moving the file would leave that tombstone over
+	// nothing.
+	waiting := h.pendingNames(dir)
 	plans := make([]renamePlan, len(names))
 	for i, name := range names {
+		if waiting[name] {
+			plans[i] = renamePlan{from: name, code: "pending", timeAt: -1}
+			continue
+		}
 		plans[i] = h.renamePlan(ctx, dir, name, files, loc)
 	}
 	renameSetNames(plans, files)
@@ -90,16 +99,30 @@ func (h *writeHandler) renameItems(ctx context.Context, dir string, names []stri
 	// reports "exists".
 	var deferred []int
 	for i, p := range plans {
-		if p.code == "" && p.to != p.from && planHolds(plans, p.to) {
+		if !dryRun && p.code == "" && p.to != p.from && planHolds(plans, p.to) {
 			deferred = append(deferred, i)
 			continue
 		}
-		results[i] = h.renameOne(ctx, rfs, dir, p)
+		results[i] = h.renameOne(ctx, rfs, dir, p, dryRun)
 	}
 	for _, i := range deferred {
-		results[i] = h.renameOne(ctx, rfs, dir, plans[i])
+		results[i] = h.renameOne(ctx, rfs, dir, plans[i], dryRun)
 	}
 	return results
+}
+
+// pendingNames are the names of dir still waiting in the undo queue.
+func (h *writeHandler) pendingNames(dir string) map[string]bool {
+	out := map[string]bool{}
+	if h.ws.queue == nil {
+		return out
+	}
+	for _, s := range h.ws.queue.Pending(h.ws, dir) {
+		if s.State == pendingStatePending {
+			out[s.Name] = true
+		}
+	}
+	return out
 }
 
 // renamePlan is what the rules make of the file name of the folder dir,
@@ -295,17 +318,20 @@ func planHolds(plans []renamePlan, name string) bool {
 // renameOne answers one plan: it moves the planned file, and its
 // sidecars, when it's to be moved, and records the outcome as delete
 // items record theirs.
-func (h *writeHandler) renameOne(ctx context.Context, rfs types.RenameFS, dir string, p renamePlan) writeResult {
+func (h *writeHandler) renameOne(ctx context.Context, rfs types.RenameFS, dir string, p renamePlan, dryRun bool) writeResult {
 	_, span := h.metrics.tracer.Start(ctx, "write.item")
 	defer span.End()
 	code, err := p.code, p.err
-	if p.code == "" && p.to != p.from {
+	if p.code == "" && p.to != p.from && !dryRun {
 		code, err = h.renameFile(rfs, dir, p)
 	}
 	result := h.itemDone(ctx, span, "write-item", writeOpRename, dir, p.from, code, err)
 	if code == "" {
 		result.To = p.to
-		result.Entry = h.entryJSON(dir, p.to)
+		// A dry run changed nothing, so there's no new item to show.
+		if !dryRun {
+			result.Entry = h.entryJSON(dir, p.to)
+		}
 	}
 	return result
 }

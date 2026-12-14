@@ -111,6 +111,52 @@ func TestRenameSubFolder(t *testing.T) {
 	assert.Equal(t, []string{"2024-05-01.jpg"}, folderNames(t, filepath.Join(dir, "2024")))
 }
 
+// TestRenamePending checks a name still waiting in the undo queue is not
+// renamed: the page's tombstone stands for that file, and the queued
+// delete would then move nothing. Taking it back lets the rename work.
+func TestRenamePending(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "IMG_0001.jpg"), string(gowstesting.MustMediaFile(t, "eiffel-tower.jpg")))
+	cfg := renameOn
+	cfg.Delete = WriteDelete{Enabled: true, Undo: time.Minute}
+	ws := &writeSetup{cfg: cfg, mounts: map[string]string{"": mountReason(dir)}, queue: newWriteQueue(newFakeClock())}
+	ts := writeTestServerSpec(t, dir, ws, nil)
+
+	d := postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", deleteBody(t, "IMG_0001.jpg"), nil)
+	id := deleteResults(t, d)[0].ID
+	require.NotEmpty(t, id)
+
+	a := postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", renameBody(t, "IMG_0001.jpg"), nil)
+	res := deleteResults(t, a)
+	require.Len(t, res, 1)
+	assert.Equal(t, "pending", res[0].Error, a.body)
+	assert.False(t, res[0].OK)
+
+	require.Equal(t, pendingStateCanceled, undoWrite(t, ts, "/", id)[0].State)
+	a = postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", renameBody(t, "IMG_0001.jpg"), nil)
+	assert.Equal(t, []string{"2024-05-01.jpg"}, renamedTo(t, a))
+	assert.Equal(t, []string{"2024-05-01.jpg"}, folderNames(t, dir))
+}
+
+// TestRenameDryRun checks a dry run answers the names a batch would get,
+// and leaves the folder as it was.
+func TestRenameDryRun(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	photo := gowstesting.MustMediaFile(t, "eiffel-tower.jpg")
+	writeFile(t, filepath.Join(dir, "IMG_0001.jpg"), string(photo))
+	writeFile(t, filepath.Join(dir, "IMG_0002.jpg"), string(photo))
+	ts := writeTestServer(t, dir, renameOn, nil)
+
+	b, err := json.Marshal(writeRequest{Op: "rename", Paths: []string{"IMG_0001.jpg", "IMG_0002.jpg"}, DryRun: true})
+	require.NoError(t, err)
+	a := postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", string(b), nil)
+	assert.Equal(t, []string{"2024-05-01_18-45-10.jpg", "2024-05-01_18-45-10_1.jpg"}, renamedTo(t, a))
+	for _, r := range deleteResults(t, a) {
+		assert.Empty(t, r.Entry, r.Path)
+	}
+	assert.Equal(t, []string{"IMG_0001.jpg", "IMG_0002.jpg"}, folderNames(t, dir))
+}
+
 // TestRenameBurst checks the names of photos taken within one second of
 // each other, and that renaming them again changes nothing.
 func TestRenameBurst(t *testing.T) {

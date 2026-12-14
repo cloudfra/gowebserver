@@ -71,6 +71,7 @@ var writeMessages = map[string]string{
 	"io":          "It couldn't be moved.",
 	"stopping":    "The server is stopping; try again in a moment.",
 	"no-metadata": "There's no rule for it, or nothing in it to name it from.",
+	"pending":     "It's on its way to the trash; take it back first.",
 }
 
 type writeRequest struct {
@@ -78,6 +79,8 @@ type writeRequest struct {
 	Paths []string `json:"paths"`
 	// IDs are the queued items an undo cancels.
 	IDs []string `json:"ids"`
+	// DryRun answers the names a rename would give, moving nothing.
+	DryRun bool `json:"dryRun"`
 }
 
 type writeResult struct {
@@ -137,7 +140,7 @@ func newWriteMetrics(mc *monitoringContext) (*writeMetrics, error) {
 		wm.operations, errs = noop.Int64Counter{}, errors.Join(errs, err)
 	}
 	if wm.items, err = m.Int64Counter("write_items_total",
-		metric.WithDescription("Items of write requests, by op and result (ok, or the error code: not-found, exists, permission, locked, no-trash, read-only, invalid, no-rename, no-metadata, no-sidecar, io).")); err != nil {
+		metric.WithDescription("Items of write requests, by op and result (ok, or the error code: not-found, exists, permission, locked, no-trash, read-only, invalid, no-rename, no-metadata, pending, io).")); err != nil {
 		wm.items, errs = noop.Int64Counter{}, errors.Join(errs, err)
 	}
 	if wm.duration, err = m.Float64Histogram("write_operation_duration_seconds",
@@ -354,7 +357,7 @@ func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http
 	}
 	var results []writeResult
 	if req.Op == writeOpRename {
-		results = h.renameItems(ctx, dir, req.Paths)
+		results = h.renameItems(ctx, dir, req.Paths, req.DryRun)
 	} else {
 		results = h.deleteItems(ctx, dir, req.Paths)
 	}
