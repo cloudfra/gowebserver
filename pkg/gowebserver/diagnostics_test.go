@@ -47,7 +47,7 @@ func withDiagnostics(t *testing.T) (http.Handler, func() string) {
 		}
 	})
 	return h, func() string {
-		b, err := os.ReadFile(file)
+		b, err := os.ReadFile(file) // #nosec G304 -- a path the test itself chose
 		if err != nil {
 			t.Fatal(err)
 		}

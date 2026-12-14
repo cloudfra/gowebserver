@@ -67,7 +67,7 @@ func benchFFmpeg(b *testing.B) (*ffmpeg.FFmpeg, string) {
 		return ff, video
 	}
 	video := filepath.Join(b.TempDir(), "clip.mp4")
-	if out, err := exec.CommandContext(b.Context(), bin, "-hide_banner", "-loglevel", "error", "-nostdin",
+	if out, err := exec.CommandContext(b.Context(), bin, "-hide_banner", "-loglevel", "error", "-nostdin", // #nosec G204 -- a command the test itself builds
 		"-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=30:duration=20",
 		"-c:v", "libx264", "-g", "60", "-pix_fmt", "yuv420p", video).CombinedOutput(); err != nil {
 		b.Skipf("cannot make a test video: %v: %s", err, out)
@@ -265,11 +265,11 @@ func appendInt(b []byte, n int) []byte {
 // fine noise, so scaling has detail to filter.
 func noisyFrame(w, h int) *image.RGBA {
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	r := rand.New(rand.NewPCG(1, 2))
+	r := rand.New(rand.NewPCG(1, 2)) // #nosec G404 -- the pattern of a test image, not anything secret
 	for y := range h {
 		for x := range w {
-			n := uint8(r.IntN(32))
-			img.SetRGBA(x, y, color.RGBA{R: uint8(x*255/w) ^ n, G: uint8(y*255/h) + n, B: uint8((x + y) * 255 / (w + h)), A: 255})
+			n := uint8(r.IntN(32))                                                                                                 // #nosec G115 -- a color component of a test image
+			img.SetRGBA(x, y, color.RGBA{R: uint8(x*255/w) ^ n, G: uint8(y*255/h) + n, B: uint8((x + y) * 255 / (w + h)), A: 255}) // #nosec G115 -- a color component of a test image
 		}
 	}
 	return img

@@ -61,7 +61,7 @@ func TestUpload(t *testing.T) {
 
 	baseURL, closer := serveAsync(t, cfg)
 	defer closer()
-	fp, err := os.Open(zipPath)
+	fp, err := os.Open(zipPath) // #nosec G304 -- a path the test itself chose
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestUpload_ManyFilesInOneRequest(t *testing.T) {
 
 	for i := range count {
 		name := fmt.Sprintf("note-%03d.txt", i)
-		got, err := os.ReadFile(filepath.Join(tmpDir, name))
+		got, err := os.ReadFile(filepath.Join(tmpDir, name)) // #nosec G304 -- a path the test itself chose
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -208,7 +208,7 @@ func TestUpload_CrossOriginRejected(t *testing.T) {
 
 	baseURL, closer := serveAsync(t, cfg)
 	defer closer()
-	fp, err := os.Open(zipPath)
+	fp, err := os.Open(zipPath) // #nosec G304 -- a path the test itself chose
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestUpload_CrossOriginRejected(t *testing.T) {
 }
 
 func sha256File(tb testing.TB, localPath string) string {
-	f, err := os.Open(localPath)
+	f, err := os.Open(localPath) // #nosec G304 -- a path the test itself chose
 	if err != nil {
 		tb.Fatal(err)
 	}

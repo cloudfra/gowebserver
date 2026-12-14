@@ -33,7 +33,7 @@ func TestThumbnailWebPFromTheStart(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "ffmpeg")
 	// Lists its encoders as ffmpeg does, a little slowly, and nothing else.
 	script := "#!/bin/sh\ncase \"$*\" in *-encoders*) sleep 0.3; printf 'Encoders:\\n ------\\n V....D libwebp  libwebp WebP image\\n V....D mjpeg  MJPEG\\n';; esac\n"
-	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil { // #nosec G306 -- the stub ffmpeg has to be executable
 		t.Fatal(err)
 	}
 	ff, err := ffmpeg.Find(bin)

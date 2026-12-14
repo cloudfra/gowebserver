@@ -75,7 +75,7 @@ func (h *indexHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Add("Content-Type", "text/html")
-	if _, err := w.Write(h.page); err != nil {
+	if _, err := w.Write(h.page); err != nil { // #nosec G705 -- the page is built once, from the configured servePaths, not from a request
 		slog.Warn("cannot write index response", "error", err)
 	}
 }

@@ -223,10 +223,10 @@ func (c *mediaCollector) rawBox(path string, x isoBox) {
 		var parts []string
 		for i, q := 0, d[8:]; i < n && i < 16; i++ {
 			if d[0] == 1 && len(q) >= 20 {
-				parts = append(parts, fmt.Sprintf("%d@%d", binary.BigEndian.Uint64(q), int64(binary.BigEndian.Uint64(q[8:]))))
+				parts = append(parts, fmt.Sprintf("%d@%d", binary.BigEndian.Uint64(q), int64(binary.BigEndian.Uint64(q[8:])))) // #nosec G115 -- the edit list is printed as counted, sign and all
 				q = q[20:]
 			} else if len(q) >= 12 {
-				parts = append(parts, fmt.Sprintf("%d@%d", binary.BigEndian.Uint32(q), int32(binary.BigEndian.Uint32(q[4:]))))
+				parts = append(parts, fmt.Sprintf("%d@%d", binary.BigEndian.Uint32(q), int32(binary.BigEndian.Uint32(q[4:])))) // #nosec G115 -- the edit list is printed as counted, sign and all
 				q = q[12:]
 			}
 		}
@@ -352,7 +352,7 @@ func readSampleTable(stbl []byte, timescale uint64, most int) *sampleTable {
 	var chunks []int64
 	if co := isoFind(stbl, "co64"); len(co) >= 8 {
 		for i, k := 0, int(binary.BigEndian.Uint32(co[4:])); i < k && 8+8*i+8 <= len(co); i++ {
-			chunks = append(chunks, int64(binary.BigEndian.Uint64(co[8+8*i:])))
+			chunks = append(chunks, int64(binary.BigEndian.Uint64(co[8+8*i:]))) // #nosec G115 -- an offset past the end of the file fails the read that uses it
 		}
 	} else if co := isoFind(stbl, "stco"); len(co) >= 8 {
 		for i, k := 0, int(binary.BigEndian.Uint32(co[4:])); i < k && 8+4*i+4 <= len(co); i++ {

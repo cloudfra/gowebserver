@@ -358,7 +358,7 @@ func Load() (*Config, error) {
 }
 
 func loadWithConfigFile(filePath string, conf *Config) error {
-	contents, err := os.ReadFile(filePath)
+	contents, err := os.ReadFile(filePath) // #nosec G304 -- the configuration file named on the command line
 	if err != nil {
 		return err
 	}

@@ -169,7 +169,7 @@ func (uh *uploadHTTPHandler) processUploadedFile(ctx context.Context, fh *multip
 		return "", fmt.Errorf("InternalError: Cannot create directory to store file (%s), %w", uh.uploadDirectory, err)
 	}
 
-	f, err := os.Create(filepath.Clean(localPath))
+	f, err := os.Create(filepath.Clean(localPath)) // #nosec G703 -- fileName is sanitizeFileName's, which drops every path it is not made of
 	if err != nil {
 		return "", fmt.Errorf("InternalError: Cannot create file (%s), %w", localPath, err)
 	}

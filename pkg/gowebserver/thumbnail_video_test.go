@@ -43,7 +43,7 @@ func solid(w, h int, c color.Color) *image.NRGBA {
 // any other time.
 func framesAt(t *testing.T, bin string, frames map[string]image.Image) {
 	t.Helper()
-	script, err := os.ReadFile(bin)
+	script, err := os.ReadFile(bin) // #nosec G304 -- a path the test itself chose
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func framesAt(t *testing.T, bin string, frames map[string]image.Image) {
 	}
 	s := strings.Replace(string(script), "cat > /dev/null\n",
 		"cat > /dev/null\ncase \"$*\" in *-frames:v*) case \"$*\" in "+cases+"esac;; esac\n", 1)
-	if err := os.WriteFile(bin, []byte(s), 0o700); err != nil {
+	if err := os.WriteFile(bin, []byte(s), 0o700); err != nil { // #nosec G306, G703 -- the stub ffmpeg, written by the test into its own directory
 		t.Fatal(err)
 	}
 }
@@ -66,7 +66,7 @@ func framesAt(t *testing.T, bin string, frames map[string]image.Image) {
 // counting the look at its encoders when the thumbnailer starts.
 func ffmpegRuns(t *testing.T, argsFile string) int {
 	t.Helper()
-	data, err := os.ReadFile(argsFile)
+	data, err := os.ReadFile(argsFile) // #nosec G304 -- a path the test itself chose
 	if os.IsNotExist(err) {
 		return 0
 	}
@@ -131,7 +131,7 @@ func TestThumbnailVideoUnsupportedRemembered(t *testing.T) {
 	video := fstest.MapFS{"clip.mp4": {Data: []byte("not really a video")}}
 	bin, argsFile := fakeFFmpeg(t, stripes(64, 36), "N/A")
 	// No frame anywhere: ffmpeg runs, and fails on this video.
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$@\" >> '"+argsFile+"'\ncat > /dev/null\nexit 1\n"), 0o700); err != nil {
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$@\" >> '"+argsFile+"'\ncat > /dev/null\nexit 1\n"), 0o700); err != nil { // #nosec G306 -- the stub ffmpeg has to be executable
 		t.Fatal(err)
 	}
 	h, _ := newTestThumbnailHandler(t, video, bin)
@@ -222,7 +222,7 @@ func TestThumbnailVideoWrappedLocalFile(t *testing.T) {
 	})
 	h, _ := newTestThumbnailHandler(t, wrappingFS{root.FS()}, bin)
 	decodeThumb(t, thumbGet(t, h, "/clip.mp4?width=32", nil))
-	args, err := os.ReadFile(argsFile)
+	args, err := os.ReadFile(argsFile) // #nosec G304 -- a path the test itself chose
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestLocalFilePath(t *testing.T) {
 	if err := os.WriteFile(other, []byte("y"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.Open(p)
+	f, err := os.Open(p) // #nosec G304 -- a path the test itself chose
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -96,7 +96,7 @@ func diagEnabled() bool {
 // and returns the handler for the page's events and a function that turns
 // them off and closes the file.
 func startDiagnostics(file string) (http.Handler, func() error, error) {
-	f, err := os.OpenFile(file, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) // #nosec G304 -- the log file named in the configuration
 	if err != nil {
 		return nil, nil, err
 	}

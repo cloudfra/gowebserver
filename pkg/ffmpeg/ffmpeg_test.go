@@ -42,7 +42,7 @@ func script(t *testing.T, body string) (bin, argsFile string) {
 	argsFile = filepath.Join(dir, "args.txt")
 	bin = filepath.Join(dir, "ffmpeg")
 	src := "#!/bin/sh\necho \"$@\" > '" + argsFile + "'\n" + body + "\n"
-	if err := os.WriteFile(bin, []byte(src), 0o700); err != nil {
+	if err := os.WriteFile(bin, []byte(src), 0o700); err != nil { // #nosec G306 -- the stub ffmpeg has to be executable
 		t.Fatal(err)
 	}
 	return bin, argsFile
@@ -136,7 +136,7 @@ func TestRun(t *testing.T) {
 	if string(out) != "in\nout\n" {
 		t.Errorf("stdout = %q, want stdin then \"out\"", out)
 	}
-	args, err := os.ReadFile(argsFile)
+	args, err := os.ReadFile(argsFile) // #nosec G304 -- a path the test itself chose
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestFrame(t *testing.T) {
 	if r, _, _, a := img.At(0, 0).RGBA(); r != 0xffff || a != 0xffff {
 		t.Errorf("top left pixel = %v, want red", img.At(0, 0))
 	}
-	args, err := os.ReadFile(argsFile)
+	args, err := os.ReadFile(argsFile) // #nosec G304 -- a path the test itself chose
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestFrameWith(t *testing.T) {
 	if _, err := f.FrameWith(t.Context(), "clip.mp4", nil, FrameOptions{At: 10 * time.Second, Keyframe: true, Width: 512, Height: 288}); err != nil {
 		t.Fatal(err)
 	}
-	args, err := os.ReadFile(argsFile)
+	args, err := os.ReadFile(argsFile) // #nosec G304 -- a path the test itself chose
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +277,7 @@ func TestFrameWebP(t *testing.T) {
 	if string(out) != "RIFF" {
 		t.Errorf("FrameWebP = %q, want what ffmpeg wrote", out)
 	}
-	args, err := os.ReadFile(argsFile)
+	args, err := os.ReadFile(argsFile) // #nosec G304 -- a path the test itself chose
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +387,7 @@ func cornersJPEG(t *testing.T) string {
 		0, 0, 0, 0, // no next IFD
 	}
 	payload := append([]byte("Exif\x00\x00"), tiff...)
-	exif := append([]byte{0xFF, 0xE1, byte((len(payload) + 2) >> 8), byte(len(payload) + 2)}, payload...)
+	exif := append([]byte{0xFF, 0xE1, byte((len(payload) + 2) >> 8), byte(len(payload) + 2)}, payload...) // #nosec G115 -- fixture data, far below the limit
 	p := filepath.Join(t.TempDir(), "corners.jpg")
 	if err := os.WriteFile(p, append(append(append([]byte{}, jpg[:2]...), exif...), jpg[2:]...), 0o600); err != nil {
 		t.Fatal(err)
@@ -554,7 +554,7 @@ exit 1`)
 	if want := time.Hour + 2*time.Minute + 3500*time.Millisecond; d != want {
 		t.Errorf("Duration = %v, want %v", d, want)
 	}
-	args, err := os.ReadFile(argsFile)
+	args, err := os.ReadFile(argsFile) // #nosec G304 -- a path the test itself chose
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,7 +20,7 @@ import (
 )
 
 // apiKeyHeader is the header a client sends [Auth]'s APIKey in.
-const apiKeyHeader = "X-API-Key"
+const apiKeyHeader = "X-API-Key" // #nosec G101 -- the name of a header, not a key
 
 // authRealm names the server in the Basic Auth challenge, which a browser
 // shows above the username and password box.

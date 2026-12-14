@@ -36,9 +36,9 @@ import (
 
 func amfString(s string) []byte {
 	if len(s) > 0xffff {
-		return append(append([]byte{12}, u32(uint32(len(s)))...), s...)
+		return append(append([]byte{12}, u32(uint32(len(s)))...), s...) // #nosec G115 -- fixture data, far below the limit
 	}
-	return append(append([]byte{2}, u16(uint16(len(s)))...), s...)
+	return append(append([]byte{2}, u16(uint16(len(s)))...), s...) // #nosec G115 -- fixture data, far below the limit
 }
 
 func amfNumber(v float64) []byte {
@@ -50,7 +50,7 @@ func amfObjectBytes(kv ...any) []byte {
 	out := []byte{3}
 	for i := 0; i+1 < len(kv); i += 2 {
 		k := kv[i].(string)
-		out = append(append(append(out, u16(uint16(len(k)))...), k...), kv[i+1].([]byte)...)
+		out = append(append(append(out, u16(uint16(len(k)))...), k...), kv[i+1].([]byte)...) // #nosec G115 -- fixture data, far below the limit
 	}
 	return append(out, 0, 0, 9)
 }
@@ -121,7 +121,7 @@ func (t fixtureTrack) trakBytes(id uint32, movieTimescale uint32, offset uint64)
 	stsz := make([]byte, 0, 4*len(t.samples))
 	var stts, co64 []byte
 	stts = append(stts, u32(0)...)
-	stts = append(stts, u32(uint32(len(t.samples)))...)
+	stts = append(stts, u32(uint32(len(t.samples)))...) // #nosec G115 -- fixture data, far below the limit
 	off := offset
 	for i, s := range t.samples {
 		delta := uint32(1)
@@ -132,11 +132,11 @@ func (t fixtureTrack) trakBytes(id uint32, movieTimescale uint32, offset uint64)
 		}
 		dur = t.times[i] + delta
 		stts = append(append(stts, u32(1)...), u32(delta)...)
-		stsz = append(stsz, u32(uint32(len(s)))...)
+		stsz = append(stsz, u32(uint32(len(s)))...) // #nosec G115 -- fixture data, far below the limit
 		co64 = binary.BigEndian.AppendUint64(co64, off)
 		off += uint64(len(s))
 	}
-	movieDur := uint32(uint64(dur) * uint64(movieTimescale) / uint64(t.timescale))
+	movieDur := uint32(uint64(dur) * uint64(movieTimescale) / uint64(t.timescale)) // #nosec G115 -- fixture data, far below the limit
 	flags := uint32(1)
 	if t.disabled {
 		flags = 0
@@ -145,11 +145,11 @@ func (t fixtureTrack) trakBytes(id uint32, movieTimescale uint32, offset uint64)
 		u32(0x10000), u32(0), u32(0), u32(0), u32(0x10000), u32(0), u32(0), u32(0), u32(0x40000000), u32(0), u32(0))
 	mdhd := isoBoxBytes("mdhd", u32(0), u32(0), u32(0), u32(t.timescale), u32(dur), u16(0x15c7), u16(0))
 	hdlr := isoBoxBytes("hdlr", u32(0), u32(0), []byte(t.handler), make([]byte, 12), []byte(t.name+"\x00"))
-	stsd := isoBoxBytes("stsd", u32(0), u32(uint32(len(t.entries))), bytes.Join(t.entries, nil))
+	stsd := isoBoxBytes("stsd", u32(0), u32(uint32(len(t.entries))), bytes.Join(t.entries, nil)) // #nosec G115 -- fixture data, far below the limit
 	stbl := isoBoxBytes("stbl", stsd, isoBoxBytes("stts", stts),
 		isoBoxBytes("stsc", u32(0), u32(1), u32(1), u32(1), u32(1)),
-		isoBoxBytes("stsz", u32(0), u32(0), u32(uint32(len(t.samples))), stsz),
-		isoBoxBytes("co64", u32(0), u32(uint32(len(t.samples))), co64))
+		isoBoxBytes("stsz", u32(0), u32(0), u32(uint32(len(t.samples))), stsz), // #nosec G115 -- fixture data, far below the limit
+		isoBoxBytes("co64", u32(0), u32(uint32(len(t.samples))), co64))         // #nosec G115 -- fixture data, far below the limit
 	minf := isoBoxBytes("minf", isoBoxBytes("nmhd", u32(0)), isoBoxBytes("dinf", isoBoxBytes("dref", u32(0), u32(1), isoBoxBytes("url ", u32(1)))), stbl)
 	return isoBoxBytes("trak", tkhd, isoBoxBytes("mdia", mdhd, hdlr, minf))
 }
@@ -197,7 +197,7 @@ func remux(mp4 []byte, o remuxOptions) []byte {
 	if mv := isoFind(body, "mvhd"); len(mv) >= 16 {
 		timescale = binary.BigEndian.Uint32(mv[12:])
 	}
-	nextID := uint32(len(isoBoxes(body)) + 1)
+	nextID := uint32(len(isoBoxes(body)) + 1) // #nosec G115 -- fixture data, far below the limit
 	// The size of what's added, to know where its media data goes.
 	added := 0
 	for i, t := range o.add {
@@ -216,12 +216,12 @@ func remux(mp4 []byte, o remuxOptions) []byte {
 			case "stco":
 				b = bytes.Clone(b)
 				for i, n := 0, int(binary.BigEndian.Uint32(b[4:])); i < n; i++ {
-					binary.BigEndian.PutUint32(b[8+4*i:], uint32(int64(binary.BigEndian.Uint32(b[8+4*i:]))+shift))
+					binary.BigEndian.PutUint32(b[8+4*i:], uint32(int64(binary.BigEndian.Uint32(b[8+4*i:]))+shift)) // #nosec G115 -- fixture data, far below the limit
 				}
 			case "co64":
 				b = bytes.Clone(b)
 				for i, n := 0, int(binary.BigEndian.Uint32(b[4:])); i < n; i++ {
-					binary.BigEndian.PutUint64(b[8+8*i:], uint64(int64(binary.BigEndian.Uint64(b[8+8*i:]))+shift))
+					binary.BigEndian.PutUint64(b[8+8*i:], uint64(int64(binary.BigEndian.Uint64(b[8+8*i:]))+shift)) // #nosec G115 -- fixture data, far below the limit
 				}
 			}
 			return b
@@ -322,7 +322,7 @@ func snapshotPNG(i int) string {
 	img := image.NewRGBA(image.Rect(0, 0, 48, 32))
 	for y := 0; y < 32; y++ {
 		for x := 0; x < 48; x++ {
-			img.Set(x, y, color.RGBA{uint8(40 + x*4 + i*8), uint8(90 + y*4), uint8(200 - x*2), 255})
+			img.Set(x, y, color.RGBA{uint8(40 + x*4 + i*8), uint8(90 + y*4), uint8(200 - x*2), 255}) // #nosec G115 -- fixture data, far below the limit
 		}
 	}
 	var b bytes.Buffer
@@ -372,8 +372,8 @@ func seiNAL(uuid string, payload []byte) []byte {
 	for ; n >= 255; n -= 255 {
 		msg = append(msg, 0xff)
 	}
-	msg = escapeRBSP(append(append(append(msg, byte(n)), body...), 0x80))
-	return append(u32(uint32(len(msg))), msg...)
+	msg = escapeRBSP(append(append(append(msg, byte(n)), body...), 0x80)) // #nosec G115 -- fixture data, far below the limit
+	return append(u32(uint32(len(msg))), msg...)                          // #nosec G115 -- fixture data, far below the limit
 }
 
 // escapeRBSP puts in the bytes that keep a start code out of a NAL unit:
@@ -428,7 +428,7 @@ func compressedSettings() string {
 func seiVideoTrack(n int, frame0 int64, start time.Time) fixtureTrack {
 	avcC := isoBoxBytes("avcC", []byte{1, 0x4d, 0x40, 0x28, 0xff, 0xe0, 0})
 	comp := make([]byte, 32)
-	comp[0] = byte(copy(comp[1:], "Example Encoder"))
+	comp[0] = byte(copy(comp[1:], "Example Encoder")) // #nosec G115 -- fixture data, far below the limit
 	avc1 := isoBoxBytes("avc1", make([]byte, 6), u16(1), make([]byte, 16), u16(320), u16(240), u32(0x480000), u32(0x480000), u32(0), u16(1), comp, u16(24), u16(0xffff), avcC)
 	t := fixtureTrack{handler: "vide", name: "VideoHandler", entries: [][]byte{avc1}, timescale: 90000}
 	for i := 0; i < n; i++ {
