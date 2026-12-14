@@ -28,11 +28,11 @@ linters:
   # and layer a security-focused, curated set on top of it.
   default: standard
   enable:
+    - bodyclose
+    - gocritic
     # Off here, on in template-go: turned off for CI time in #369. This file is
     # replaced wholesale by scripts/template-go/sync-template.sh, so re-apply
     # after every template sync.
-    # - bodyclose
-    - gocritic
     # - gosec
     # - noctx
     - prealloc
