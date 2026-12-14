@@ -356,10 +356,10 @@ func gitMountSource(t *testing.T) string {
 
 	dir := t.TempDir()
 	work := filepath.Join(dir, "work")
-	if err := os.Mkdir(work, 0o755); err != nil {
+	if err := os.Mkdir(work, 0o0750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(work, "README.md"), []byte("# Fixture\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(work, "README.md"), []byte("# Fixture\n"), 0o0600); err != nil {
 		t.Fatal(err)
 	}
 

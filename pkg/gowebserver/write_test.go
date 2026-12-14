@@ -78,8 +78,8 @@ func writeTestServerSpec(t *testing.T, dir string, ws *writeSetup, mc *monitorin
 
 func writeFile(t *testing.T, name, content string) {
 	t.Helper()
-	require.NoError(t, os.MkdirAll(filepath.Dir(name), 0o755))
-	require.NoError(t, os.WriteFile(name, []byte(content), 0o644))
+	require.NoError(t, os.MkdirAll(filepath.Dir(name), 0o0750))
+	require.NoError(t, os.WriteFile(name, []byte(content), 0o0600))
 }
 
 type writeAnswer struct {
@@ -289,7 +289,7 @@ func makeZip(t *testing.T, name string, files map[string]string) {
 		require.NoError(t, err)
 	}
 	require.NoError(t, zw.Close())
-	require.NoError(t, os.WriteFile(name, buf.Bytes(), 0o644))
+	require.NoError(t, os.WriteFile(name, buf.Bytes(), 0o0600))
 }
 
 func TestWriteReadOnly(t *testing.T) {

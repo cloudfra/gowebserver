@@ -107,7 +107,7 @@ func fmtBytesRaw(n int64) string {
 
 // macTime is an MP4 time (seconds since 1904) as RFC 3339, or "0".
 func macTime(v uint64) string {
-	if v == 0 || v > 1<<40 {
+	if v == 0 || v > macTimeMax {
 		return strconv.FormatUint(v, 10)
 	}
 	return macEpoch.Add(time.Duration(v) * time.Second).Format(time.RFC3339)

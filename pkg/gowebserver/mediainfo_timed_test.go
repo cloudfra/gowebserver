@@ -330,7 +330,7 @@ func TestWriteSensorFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, sensorFixtureName), sensorVideo(src), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, sensorFixtureName), sensorVideo(src), 0o0600); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -27,7 +27,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-const testFileMode = os.FileMode(0o644)
+const testFileMode = os.FileMode(0o0600)
 
 var (
 	//go:embed nodir-testassets.zip

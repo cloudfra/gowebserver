@@ -58,8 +58,8 @@ func TestTrashURIOddNames(t *testing.T) {
 	base := t.TempDir()
 	for _, name := range []string{"My Photos", "50%", "café"} {
 		dir := filepath.Join(base, name)
-		require.NoError(t, os.MkdirAll(dir, 0o755))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "f.txt"), []byte("f"), 0o644))
+		require.NoError(t, os.MkdirAll(dir, 0o0750))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "f.txt"), []byte("f"), 0o0600))
 		uri, ok := trashURI(dir)
 		require.True(t, ok, name)
 		fs, err := ufs.New(context.Background(), uri)
@@ -76,7 +76,7 @@ func TestTrashURIOddNames(t *testing.T) {
 	}
 
 	dir := filepath.Join(base, "a#b")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
+	require.NoError(t, os.MkdirAll(dir, 0o0750))
 	_, ok := trashURI(dir)
 	assert.False(t, ok)
 	assert.Equal(t, "unsupported", mountReason(dir))
@@ -124,9 +124,9 @@ func TestTrashURIRemoveGoesToTrash(t *testing.T) {
 	data := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644))
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, "d"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "d", "b"), []byte("b"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o0600))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "d"), 0o0750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "d", "b"), []byte("b"), 0o0600))
 
 	uri, ok := trashURI(dir)
 	require.True(t, ok)
@@ -149,7 +149,7 @@ func TestTrashURIAsMount(t *testing.T) {
 	data := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
 	root, other := t.TempDir(), t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(other, "x.txt"), []byte("x"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(other, "x.txt"), []byte("x"), 0o0600))
 
 	rootURI, ok := trashURI(root)
 	require.True(t, ok)

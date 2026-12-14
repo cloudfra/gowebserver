@@ -400,6 +400,12 @@ func parseIloc(d []byte, item func(uint32) *heifItem) {
 			if !ok1 || !ok2 {
 				return
 			}
+			// An extent has to be a place and a length in a file: read back as
+			// an int64, further than that is a negative a reader would use as
+			// an offset.
+			if base > math.MaxInt64 || off > uint64(math.MaxInt64)-base || l > math.MaxInt64 {
+				continue
+			}
 			it.extents = append(it.extents, heifExtent{off: int64(base + off), n: int64(l)})
 		}
 	}
@@ -510,6 +516,10 @@ func first(it *heifItem) int64 {
 // macEpoch is when MP4's times count from.
 var macEpoch = time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC)
 
+// macTimeMax is the largest MP4 time that still makes a date: seconds since
+// 1904 only stay inside a time.Duration to about the year 2176.
+const macTimeMax = 1 << 33
+
 type mp4Track struct {
 	handler, codec, lang string
 	width, height        float64
@@ -547,7 +557,7 @@ func parseMoov(c *mediaCollector, moov []byte) {
 			c.raw("moov/mvhd", "modification time", macTime(modified))
 			c.raw("moov/mvhd", "timescale", strconv.FormatUint(timescale, 10))
 			c.raw("moov/mvhd", "duration", strconv.FormatUint(duration, 10))
-			if created > 0 {
+			if created > 0 && created <= macTimeMax {
 				t := macEpoch.Add(time.Duration(created) * time.Second)
 				if t.Year() > 1970 {
 					c.tag("MP4", "Created", t.Format(time.RFC3339))

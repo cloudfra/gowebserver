@@ -222,7 +222,7 @@ func TestRichViewHandler_InvalidTheme(t *testing.T) {
 // the prefix: /e/apps/README.md linked back to /apps/.
 func TestWebServer_ServePathPrefix_RelativeLinks(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "apps"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "apps"), 0o0750); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "apps", "README.md"), []byte("# hi\n"), 0o600); err != nil {

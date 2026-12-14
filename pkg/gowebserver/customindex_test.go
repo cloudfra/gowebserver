@@ -224,11 +224,11 @@ func TestCustomIndexFolderWithAMediaName(t *testing.T) {
 	// list, not the grid.
 	dir := t.TempDir()
 	for _, d := range []string{"2024.jpg", "Clips.mp4"} {
-		if err := os.Mkdir(filepath.Join(dir, d), 0o755); err != nil {
+		if err := os.Mkdir(filepath.Join(dir, d), 0o0750); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "a.png"), []byte("png"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "a.png"), []byte("png"), 0o0600); err != nil {
 		t.Fatal(err)
 	}
 	nFS, err := ufs.New(t.Context(), dir)
@@ -453,7 +453,7 @@ func TestListingWriteReadOnlyArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "x.zip"), zip, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "x.zip"), zip, 0o0600); err != nil {
 		t.Fatal(err)
 	}
 	ws := &writeSetup{cfg: Write{Enabled: true, Delete: WriteDelete{Enabled: true}}, mounts: map[string]string{"": ""}}
@@ -475,7 +475,7 @@ func pageWriteJSON(t *testing.T, body string) pageWrite {
 
 func TestListingWritePending(t *testing.T) {
 	dir, _ := writeTestDir(t)
-	require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o755))
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o0750))
 	writeFile(t, filepath.Join(dir, "Trip #1"), "a")
 	odd := `a&b "c".txt`
 	if runtime.GOOS == "windows" {
