@@ -17,6 +17,7 @@ package gowebserver
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"log/slog"
 	"sort"
 	"sync"
@@ -76,6 +77,10 @@ type pendingStatus struct {
 	Remaining int64  `json:"remaining,omitempty"` // ms, pending only
 	Error     string `json:"error,omitempty"`     // failed only
 	Message   string `json:"message,omitempty"`
+	// Entry is a committed upload's file as the page's lists take an
+	// item (DirEntry.ListJS), so it patches them instead of loading
+	// the folder again. Uploads only.
+	Entry json.RawMessage `json:"entry,omitempty"`
 }
 
 // pendingKey is what makes two queued items the same one.

@@ -71,6 +71,7 @@ var writeMessages = map[string]string{
 	"read-only":   "It can't be changed from here.",
 	"invalid":     "That isn't a name in this folder.",
 	"io":          "It couldn't be moved.",
+	"too-big":     "That file is bigger than this server takes.",
 	"stopping":    "The server is stopping; try again in a moment.",
 	"no-metadata": "There's no rule for it, or nothing in it to name it from.",
 	"pending":     "It's on its way to the trash; take it back first.",
@@ -167,26 +168,34 @@ func newWriteMetrics(mc *monitoringContext) (*writeMetrics, error) {
 	return wm, errs
 }
 
-// writeHandler answers POST FOLDER/?write; everything else goes to base.
+// writeHandler answers POST FOLDER/?write and POST FOLDER/?upload;
+// everything else goes to base.
 type writeHandler struct {
 	base    http.Handler
 	fsys    fs.FS
 	ws      *writeSetup
 	metrics *writeMetrics
+	// upMetrics counts the uploads of POST FOLDER/?upload.
+	upMetrics *uploadMetrics
 	// info reads the metadata a rename names a file from; nil when
 	// there is none to read (a proxy's mount).
 	info *mediaInfoHandler
 }
 
-// newWriteHandler answers POST FOLDER/?write for fsys, as set up by ws,
-// naming files from info's metadata, and passes everything else to base.
+// newWriteHandler answers POST FOLDER/?write and POST FOLDER/?upload for
+// fsys, as set up by ws, naming files from info's metadata, and passes
+// everything else to base.
 func newWriteHandler(base http.Handler, fsys fs.FS, ws *writeSetup, info *mediaInfoHandler, mc *monitoringContext) http.Handler {
 	metrics, err := newWriteMetrics(mc)
 	if err != nil {
 		// Writes still work; what failed isn't counted.
 		slog.Warn("write metrics", "error", err)
 	}
-	return &writeHandler{base: base, fsys: fsys, ws: ws, metrics: metrics, info: info}
+	upMetrics, err := newUploadMetrics(mc)
+	if err != nil {
+		slog.Warn("upload metrics", "error", err)
+	}
+	return &writeHandler{base: base, fsys: fsys, ws: ws, metrics: metrics, upMetrics: upMetrics, info: info}
 }
 
 // writeRefusal is a request refused as a whole.
@@ -196,9 +205,28 @@ type writeRefusal struct {
 	reason string
 }
 
+// answer says the refusal in JSON, naming the mount's kind when it has
+// one: git, archive, proxy or unsupported.
+func (f *writeRefusal) answer(w http.ResponseWriter) {
+	doc := map[string]string{"error": f.code}
+	if f.reason != "" {
+		doc["reason"] = f.reason
+	}
+	writeJSON(w, f.status, doc)
+}
+
 func (h *writeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	folder := r.URL.Path == "" || strings.HasSuffix(r.URL.Path, "/")
-	if !folder || !r.URL.Query().Has("write") {
+	q := r.URL.Query()
+	if !folder {
+		h.base.ServeHTTP(w, r)
+		return
+	}
+	if q.Has("upload") {
+		h.serveUpload(w, r)
+		return
+	}
+	if !q.Has("write") {
 		h.base.ServeHTTP(w, r)
 		return
 	}
@@ -234,11 +262,7 @@ func (h *writeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if refusal != nil {
-		doc := map[string]string{"error": refusal.code}
-		if refusal.reason != "" {
-			doc["reason"] = refusal.reason
-		}
-		writeJSON(w, refusal.status, doc)
+		refusal.answer(w)
 		return
 	}
 	writeJSON(w, http.StatusOK, out.answer)
@@ -269,9 +293,27 @@ func (h *writeHandler) serveStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	results := make([]pendingStatus, len(ids))
 	for i, id := range ids {
-		results[i] = h.pending(id, h.ws.queue.Status)
+		results[i] = h.status(id)
 	}
 	writeJSON(w, http.StatusOK, pendingResponse{Results: results})
+}
+
+// status is an id's state: a queued delete's if this handler queued it,
+// else an upload's of this handler's setup, else unknown. A committed
+// upload also carries its file, so a page seeing it for the first time
+// can put it in its list.
+func (h *writeHandler) status(id string) pendingStatus {
+	if st := h.pending(id, h.ws.queue.Status); st.State != pendingStateUnknown {
+		return st
+	}
+	if h.ws.uploads == nil {
+		return pendingStatus{ID: id, State: pendingStateUnknown}
+	}
+	st := h.ws.uploads.status(id, h.ws)
+	if st.State == pendingStateCommitted {
+		st.Entry = h.ws.uploads.entry(h, id)
+	}
+	return st
 }
 
 // pending is f(id) for an item this handler queued, else unknown: an id
@@ -281,6 +323,24 @@ func (h *writeHandler) pending(id string, f func(string) pendingStatus) pendingS
 		return pendingStatus{ID: id, State: pendingStateUnknown}
 	}
 	return f(id)
+}
+
+// undoUpload is an undo's state for one id: a queued delete's if this
+// handler queued it, else one of this setup's staged uploads, taking
+// its staging away and counting it canceled.
+func (h *writeHandler) undoUpload(id string, deadline time.Time) pendingStatus {
+	if st := h.pending(id, func(id string) pendingStatus { return h.ws.queue.UndoBy(id, deadline) }); st.State != pendingStateUnknown {
+		return st
+	}
+	if h.ws.uploads == nil {
+		return pendingStatus{ID: id, State: pendingStateUnknown}
+	}
+	st := h.ws.uploads.undo(id, h.ws, deadline)
+	if st.State == pendingStateCanceled {
+		h.upMetrics.files.Add(context.WithoutCancel(context.Background()), 1,
+			metric.WithAttributes(attribute.String("result", uploadCanceled)))
+	}
+	return st
 }
 
 // undoResult is what became of an undo with these results: ok when
@@ -346,7 +406,9 @@ func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http
 		}
 	case writeOpUndo:
 		*op = req.Op
-		if !h.ws.cfg.DeleteOn() {
+		// Undo is how an upload's cancel undoes its staged file, so
+		// it stands whenever either of the two has something to undo.
+		if !h.ws.cfg.DeleteOn() && !h.ws.cfg.UploadOn() {
 			return &writeRefusal{status: http.StatusForbidden, code: "disabled"}
 		}
 		// An undo of nothing is refused, as a status of nothing is.
@@ -357,10 +419,9 @@ func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http
 		// of this handler's. The request has one wait: commits that hang
 		// answer pending once it's over, however many there are.
 		deadline := time.Now().Add(writeQueueUndoWait)
-		undo := func(id string) pendingStatus { return h.ws.queue.UndoBy(id, deadline) }
 		results := make([]pendingStatus, len(req.IDs))
 		for i, id := range req.IDs {
-			results[i] = h.pending(id, undo)
+			results[i] = h.undoUpload(id, deadline)
 		}
 		*out = writeOutcome{answer: pendingResponse{Results: results}, result: undoResult(results), items: len(results)}
 		return nil
