@@ -89,7 +89,6 @@ jobs:
         # and the Windows job needs no lint pass of its own.
         run: make lint
       - name: Test
-        if: ${{ github.event_name == 'pull_request' }}
         run: make test
       - name: Test (Deflake)
         if: ${{ github.event_name != 'pull_request' }}
@@ -163,7 +162,6 @@ jobs:
       - name: Install Toolchain
         run: make tools -j"$(nproc)"
       - name: Test
-        if: ${{ github.event_name == 'pull_request' }}
         run: make test
       - name: Test (Deflake)
         if: ${{ github.event_name != 'pull_request' }}
