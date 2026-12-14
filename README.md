@@ -49,6 +49,7 @@ sc.exe start gowebserver
 * Metrics export to Prometheus.
 * Basic Auth and API key access control (see [Authentication](#authentication)).
 * QR code of the server's LAN address on startup, so a phone can scan its way in (see [QR code](#qr-code)).
+* WebDAV, so the served folder can be mounted as a network drive (see [WebDAV](#webdav)).
 * Prebuild binaries for all major OSes.
 
 ## ffmpeg
@@ -167,6 +168,27 @@ Some folders can't be written, and the file browser says why when you try: folde
 
 Writes are behind [Authentication](#authentication) when it's set: with `-auth.username`/`-auth.password` or `-auth.apikey`, only a client that carries the credential gets as far as making one. With none of them there is no login and anyone who can reach the server can make writes, so turn them on only behind a proxy that controls access.
 
+## WebDAV
+
+`-webdav.enabled` serves the first local served folder over WebDAV, so any OS can mount it as a network drive — Windows Explorer ("Map network drive"), macOS Finder ("Connect to Server"), Linux (`mount -t davfs`) — and manage files by drag and drop without a browser. It's off by default.
+
+```yaml
+webdav:
+  enabled: false    # serve the first local served folder over WebDAV (-webdav.enabled)
+  path: /webdav/    # URL path prefix the endpoint takes (-webdav.path)
+  readOnly: false   # PUT, DELETE, MKCOL, PROPPATCH, MOVE and COPY answer 403 (-webdav.readonly)
+```
+
+| Flag               | YAML              | Meaning                                                                                                    |
+| ------------------ | ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `-webdav.enabled`  | `webdav.enabled`  | Turn the WebDAV endpoint on. Off by default.                                                               |
+| `-webdav.path`     | `webdav.path`     | URL path prefix served, `/webdav/` by default.                                                             |
+| `-webdav.readonly` | `webdav.readOnly` | Serve read-only: the methods that change files answer 403; GET, PROPFIND and the rest are served as usual. |
+
+WebDAV needs a real filesystem to mount, so it takes the first served path that is a local directory: archives, git repositories and proxied sites are passed over, and with none of them the server starts without the endpoint and says so. WebDAV and the web upload stay separate: the upload form is the simple way to drop files in, WebDAV is for mounting and for clients that work with files programmatically.
+
+With [Authentication](#authentication) on, WebDAV goes through the same door as every other endpoint: a client without the credential gets 401, and drives that ask for a username and password when mounting use it. Locks are kept in memory and last as long as the server runs.
+
 ## Diagnostics
 
 To find out where browsing is slow or goes wrong, `-debug.diagnostics=FILE` (`diagnostics: FILE` under `debug:` in the configuration file) has the server and the file browser write what happened to `FILE`, one event a line, as plain text you can read before passing it on. It's off by default.
@@ -267,6 +289,7 @@ The core server implementation lives in `pkg/gowebserver/`:
 * `httpserver.go` — `WebServer` interface, HTTP/HTTPS listener setup, handler registration.
 * `qrcode.go` — the QR code of the server's address printed on startup with `-qrcode`.
 * `auth.go` — the Basic Auth and API key door in front of every endpoint but the metrics path.
+* `webdav.go` — the WebDAV endpoint that mounts the first local served folder as a network drive.
 * `filesystem.go` and `filesystem_*.go` — `FileSystem` interface and its implementations for local directories, archives, git repositories, and nested archives.
 * `index.go` / `customindex.go` — the file browser's directory listing.
 * `monitoring.go` — Prometheus metrics, OpenTelemetry tracing, and pprof endpoints.

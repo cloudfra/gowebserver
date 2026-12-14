@@ -80,6 +80,11 @@ var (
 	authPasswordFlag = flag.String("auth.password", "", "Password for HTTP Basic Auth. Needs -auth.username. Empty turns Basic Auth off.")
 	authAPIKeyFlag   = flag.String("auth.apikey", "", "Static key a client must send in the X-API-Key header to be let in. Empty turns it off.")
 
+	// WebDAV Flags
+	webDAVEnabledFlag  = flag.Bool("webdav.enabled", false, "Serve the first local served folder over WebDAV, so it can be mounted as a network drive.")
+	webDAVPathFlag     = flag.String("webdav.path", "/webdav/", "The URL path for the WebDAV endpoint. Needs -webdav.enabled.")
+	webDAVReadOnlyFlag = flag.Bool("webdav.readonly", false, "Serve WebDAV read-only: PUT, DELETE, MKCOL, PROPPATCH, MOVE and COPY answer 403. Needs -webdav.enabled.")
+
 	// Write Flags
 	writeEnabledFlag        = flag.Bool("write.enabled", false, "Allow changes to served folders (the master switch for -write.delete.enabled). Without -auth.username/-auth.password or -auth.apikey there is no login: put the server behind a proxy that controls access.")
 	writeAllowedOriginsFlag = flag.String("write.allowedorigins", "", "Comma-separated origins (scheme://host[:port]) besides the server's own that may make write requests.")
@@ -156,6 +161,21 @@ type Config struct {
 	Debug      Debug      `yaml:"debug"`
 	Write      Write      `yaml:"write"`
 	Auth       Auth       `yaml:"auth"`
+	WebDAV     WebDAV     `yaml:"webdav"`
+}
+
+// WebDAV configures serving the first local served folder over WebDAV, so
+// it can be mounted as a network drive from Windows, macOS or Linux. It's
+// off unless enabled, and its requests pass through [Auth] like every
+// other endpoint.
+type WebDAV struct {
+	// Enabled turns the WebDAV endpoint on.
+	Enabled bool `yaml:"enabled"`
+	// Path is the URL path prefix served; empty uses /webdav/.
+	Path string `yaml:"path"`
+	// ReadOnly answers the methods that change files — PUT, DELETE,
+	// MKCOL, PROPPATCH, MOVE, COPY — with 403.
+	ReadOnly bool `yaml:"readOnly"`
 }
 
 // Auth configures who may reach the server: HTTP Basic Auth, a static API
@@ -466,6 +486,11 @@ func loadFromFlags() (*Config, error) {
 			Username: *authUsernameFlag,
 			Password: *authPasswordFlag,
 			APIKey:   *authAPIKeyFlag,
+		},
+		WebDAV: WebDAV{
+			Enabled:  *webDAVEnabledFlag,
+			Path:     *webDAVPathFlag,
+			ReadOnly: *webDAVReadOnlyFlag,
 		},
 	}
 	if err := conf.validate(); err != nil {
