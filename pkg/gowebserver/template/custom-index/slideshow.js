@@ -1577,5 +1577,5 @@ var slideshow = (function () {
   }
   addEventListener('resize', function () { if (isOpen) { relayoutSlides(); renderStrip(); } });
 
-  return { open: open, openFromHash: openFromHash, dock: dock, info: info, tombChanged: tombChanged, dropped: dropped };
+  return { open: open, openFromHash: openFromHash, isOpen: function () { return isOpen; }, dock: dock, info: info, tombChanged: tombChanged, dropped: dropped };
 })();
