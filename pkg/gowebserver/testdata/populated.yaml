@@ -21,9 +21,6 @@ monitoring:
   trace:
     enabled: true
     uri: remotehost
-upload:
-  source: /home/upload
-  endpoint: /postage
 ffmpeg:
   acceptLicense: true
   path: /usr/bin/ffmpeg

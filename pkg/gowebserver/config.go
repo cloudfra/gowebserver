@@ -37,10 +37,6 @@ var (
 	verboseFlag    = flag.Bool("verbose", false, "Print out extra information.")
 	qrCodeFlag     = flag.Bool("qrcode", false, "Print a QR code of the LAN address on startup, for a phone to scan.")
 
-	// Upload Flags
-	uploadPathFlag     = flag.String("upload.path", "uploaded-files", "Local filesystem path where uploaded files are placed.")
-	uploadHTTPPathFlag = flag.String("upload.httppath", "/upload.asp", "The URL path for uploading files.")
-
 	// HTTP Flags
 	httpPortFlag *int
 
@@ -158,7 +154,6 @@ type Config struct {
 	HTTP       HTTP       `yaml:"http"`
 	HTTPS      HTTPS      `yaml:"https"`
 	Monitoring Monitoring `yaml:"monitoring"`
-	Upload     Serve      `yaml:"upload"`
 	FFmpeg     FFmpeg     `yaml:"ffmpeg"`
 	Thumbnails Thumbnails `yaml:"thumbnails"`
 	Debug      Debug      `yaml:"debug"`
@@ -455,6 +450,7 @@ func movedSettings(contents []byte) error {
 		Monitoring struct {
 			DebugEndpoint *string `yaml:"debugEndpoint"`
 		} `yaml:"monitoring"`
+		Upload yaml.Node `yaml:"upload"`
 	}
 	if err := yaml.Unmarshal(contents, &old); err != nil {
 		return nil // loading the file says what's wrong with it
@@ -465,6 +461,9 @@ func movedSettings(contents []byte) error {
 	}
 	if old.Monitoring.DebugEndpoint != nil {
 		errs = append(errs, fmt.Errorf("%w: \"monitoring: debugEndpoint:\" is now \"debug:\" with \"endpoint: %s\" under it", errSettingMoved, *old.Monitoring.DebugEndpoint))
+	}
+	if old.Upload.Kind != 0 {
+		errs = append(errs, fmt.Errorf("%w: the upload page is gone; \"upload:\" is now \"write:\" with \"upload:\" under it, and files are dropped on the folder's own page", errSettingMoved))
 	}
 	return errors.Join(errs...)
 }
@@ -531,10 +530,6 @@ func loadFromFlags() (*Config, error) {
 				Enabled: *monitoringTraceURIFlag != "",
 				URI:     *monitoringTraceURIFlag,
 			},
-		},
-		Upload: Serve{
-			Source:   *uploadPathFlag,
-			Endpoint: *uploadHTTPPathFlag,
 		},
 		FFmpeg: FFmpeg{
 			AcceptLicense:   *ffmpegAcceptLicenseFlag,

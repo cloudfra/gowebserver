@@ -19,9 +19,6 @@ monitoring:
   trace:
     enabled: false
     uri: ""
-upload:
-  source: ""
-  endpoint: ""
 ffmpeg:
   acceptLicense: false
   path: ""

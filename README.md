@@ -218,7 +218,7 @@ webdav:
 | `-webdav.path`     | `webdav.path`     | URL path prefix served, `/webdav/` by default.                                                             |
 | `-webdav.readonly` | `webdav.readOnly` | Serve read-only: the methods that change files answer 403; GET, PROPFIND and the rest are served as usual. |
 
-WebDAV needs a real filesystem to mount, so it takes the first served path that is a local directory: archives, git repositories and proxied sites are passed over, and with none of them the server starts without the endpoint and says so. WebDAV and the web upload stay separate: the upload form is the simple way to drop files in, WebDAV is for mounting and for clients that work with files programmatically.
+WebDAV needs a real filesystem to mount, so it takes the first served path that is a local directory: archives, git repositories and proxied sites are passed over, and with none of them the server starts without the endpoint and says so. WebDAV is for mounting and for clients that work with files programmatically; dropping files into a folder from the browser is part of [Writing](#writing).
 
 With [Authentication](#authentication) on, WebDAV goes through the same door as every other endpoint: a client without the credential gets 401, and drives that ask for a username and password when mounting use it. Locks are kept in memory and last as long as the server runs.
 
@@ -326,7 +326,6 @@ The core server implementation lives in `pkg/gowebserver/`:
 * `filesystem.go` and `filesystem_*.go` — `FileSystem` interface and its implementations for local directories, archives, git repositories, and nested archives.
 * `index.go` / `customindex.go` — the file browser's directory listing.
 * `monitoring.go` — Prometheus metrics, OpenTelemetry tracing, and pprof endpoints.
-* `upload.go` — multi-file upload with MD5 token validation.
 
 ## Example
 

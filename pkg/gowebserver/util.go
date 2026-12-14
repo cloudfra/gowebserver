@@ -116,16 +116,6 @@ var validChars = map[rune]interface{}{
 	'#':  nil,
 }
 
-func ensureDirs(fileName string) error {
-	absFullPath, err := filepath.Abs(filepath.Clean(fileName))
-	if err != nil {
-		return err
-	}
-
-	fullBaseDir := filepath.Dir(absFullPath)
-	return os.MkdirAll(fullBaseDir, 0o0750) // #nosec G703 -- a directory under the upload path, whose name sanitizeFileName made
-}
-
 func sanitizeFileName(fileName string) string {
 	name := strings.ReplaceAll(filepath.Clean(fileName), "..", ".")
 	var sanitized strings.Builder
