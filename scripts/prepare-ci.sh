@@ -22,10 +22,10 @@
 # install or configure whatever a specific project needs on its runners:
 # distribution packages, extra toolchain, runner-local fixes.
 #
-# It is idempotent: it checks what the runner already has before touching
-# apt, so a second run on a prepared runner changes nothing. It expects a
-# Debian or Ubuntu runner; on another distribution it says so without
-# failing.
+# Whether a runner is prepared is told by the commands the build runs: a
+# runner that has them all is left alone, any other gets the whole
+# installation for its distribution. It expects a Debian or Ubuntu
+# runner; on another distribution it says so without failing.
 #
 # scripts/template-go/sync-template.sh copies this file into a project only
 # when the project does not already have one and never overwrites an
@@ -35,17 +35,14 @@
 
 set -euo pipefail
 
-# The commands the build runs, and the packages they come from on each
-# distribution, in the same order as COMMANDS: a package is needed when
-# its command is not on PATH. Add a prerequisite to all three lists at
-# once.
+# What the build needs from the distribution, in the same order: the
+# commands it runs, and the package that gives each one on Ubuntu and on
+# Debian. p7zip-full is 7z, which the release after Ubuntu 24.04 calls
+# 7zip instead, so whether a runner is ready is told by the commands, not
+# the package names. Add a prerequisite to all three lists at once.
 COMMANDS=(7z lz4 rar unrar)
 UBUNTU_PACKAGES=(p7zip-full lz4 rar unrar)
 DEBIAN_PACKAGES=(p7zip-full lz4 rar unrar)
-
-# The apt components Ubuntu keeps these in: rar comes from multiverse,
-# the rest from universe or the default ones.
-UBUNTU_COMPONENTS=(universe multiverse)
 
 # Run a command as root, going through sudo only when we are not root.
 as_root() {
@@ -62,73 +59,52 @@ distro_ids() {
   grep -hE '^(ID|ID_LIKE)=' /etc/os-release 2>/dev/null | tr -d '"'
 }
 
-# Print the packages from "$@" that are needed: those whose own command,
-# at the same position in COMMANDS, is not on PATH.
-missing_packages() {
-  local -a packages=("$@")
-  local i
-  for i in "${!COMMANDS[@]}"; do
-    if ! command -v "${COMMANDS[i]}" >/dev/null 2>&1; then
-      printf '%s\n' "${packages[i]}"
-    fi
+# Whether the runner has what the build needs: every command of COMMANDS
+# to be found. Any command missing, or a check that can't answer, means
+# it isn't ready, and the whole installation runs instead.
+all_present() {
+  local cmd
+  for cmd in "${COMMANDS[@]}"; do
+    command -v "$cmd" >/dev/null 2>&1 || return 1
   done
 }
 
-# apt-get update and install the packages from "$@" that are still
-# missing. Says so and does nothing when they are all there.
-install_missing() {
-  local -a missing=()
-  mapfile -t missing < <(missing_packages "$@")
-  if [ "${#missing[@]}" -eq 0 ]; then
-    echo "prepare-ci.sh: every prerequisite is already available"
-    return
-  fi
-  echo "prepare-ci.sh: installing ${missing[*]}"
-  as_root apt-get update
-  as_root apt-get -y -q install "${missing[@]}"
-}
-
-# Enable the Ubuntu apt components that are not in the sources yet,
-# getting add-apt-repository from software-properties-common only when
-# it isn't there already.
-enable_ubuntu_components() {
-  local component
-  local -a need=()
-  for component in "${UBUNTU_COMPONENTS[@]}"; do
-    if ! grep -qs "$component" /etc/apt/sources.list /etc/apt/sources.list.d/*; then
-      need+=("$component")
-    fi
-  done
-  if [ "${#need[@]}" -eq 0 ]; then
-    return
-  fi
-  if ! command -v add-apt-repository >/dev/null 2>&1; then
-    as_root apt-get -y -q install software-properties-common
-  fi
-  for component in "${need[@]}"; do
-    as_root add-apt-repository -y "$component"
-  done
-}
-
+# The whole installation on Ubuntu: rar comes from multiverse, so the
+# sources come first and apt reads them again after.
 prepare_ubuntu() {
-  enable_ubuntu_components
-  install_missing "${UBUNTU_PACKAGES[@]}"
+  as_root apt-get update
+  as_root apt-get -y -q install software-properties-common
+  as_root add-apt-repository -y universe
+  as_root add-apt-repository -y multiverse
+  as_root apt-get update
+  as_root apt-get -y -q install "$@"
 }
 
-# Debian keeps rar in contrib/non-free, but rewriting a runner's sources
-# is left to the runner image; the install below fails loudly when a
-# package really is unavailable.
+# The whole installation on Debian: rar comes from contrib and non-free,
+# which the runner's image is expected to have in its sources already.
 prepare_debian() {
-  install_missing "${DEBIAN_PACKAGES[@]}"
+  as_root apt-get update
+  as_root apt-get -y -q install "$@"
 }
 
 main() {
+  if all_present; then
+    echo "prepare-ci.sh: the build's prerequisites are already there"
+    return
+  fi
   local ids
-  ids=$(distro_ids)
+  ids=$(distro_ids) || ids=""
   case $ids in
-    *ubuntu*) prepare_ubuntu ;;
-    *debian*) prepare_debian ;;
+    *ubuntu*)
+      echo "prepare-ci.sh: installing ${UBUNTU_PACKAGES[*]}"
+      prepare_ubuntu "${UBUNTU_PACKAGES[@]}"
+      ;;
+    *debian*)
+      echo "prepare-ci.sh: installing ${DEBIAN_PACKAGES[*]}"
+      prepare_debian "${DEBIAN_PACKAGES[@]}"
+      ;;
     *)
+      # No apt to run here: a runner this doesn't know is left as it is.
       echo "prepare-ci.sh: not a Debian or Ubuntu runner, nothing to do"
       ;;
   esac
