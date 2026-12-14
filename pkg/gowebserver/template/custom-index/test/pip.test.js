@@ -42,6 +42,9 @@ function folder() {
 function setup(opts) {
   opts = opts || {};
   const opened = [];
+  const hands = [];
+  // What the slideshow's dock says its slide shows, for a hand-over.
+  const slide = { tagName: 'VIDEO', paused: false, pause() { this.paused = true; } };
   const pg = page('<header class="hero" id="hero"><nav id="crumbs"></nav><h1 class="title" id="title">Trip</h1><p id="summary"></p></header>' +
     '<p id="no-match" hidden></p><div class="toolbar" id="toolbar"><span class="tb-title" id="tb-title">Trip</span><input id="filter">' +
     '<button id="theme"></button></div><div id="files-body"></div><div id="media"></div>', {
@@ -54,7 +57,15 @@ function setup(opts) {
       pageAmbient: { show() { } },
       accent: { from() { } },
       scrubber: { measure() { }, place() { }, refresh() { } },
-      slideshow: { open: (list, pos) => opened.push([list.length, pos]) },
+      slideshow: {
+        open: (list, pos, tile, autoplay, at) => {
+          opened.push([list.length, pos]);
+          // A PIP handing its item over (full()), in full.
+          if (tile && tile.classList.contains('pip')) hands.push({ list, pos, tile, autoplay, at });
+        },
+        isOpen: () => false,
+        dock: { current: () => slide },
+      },
     },
   });
   const el = pg.document.getElementById('media');
@@ -63,7 +74,7 @@ function setup(opts) {
   const files = ['page-theme/hover-panel.js', 'custom-index/util.js', 'custom-index/diag.js', 'custom-index/thumbs.js', 'custom-index/data.js',
     'custom-index/pip.js', 'custom-index/folders.js', 'custom-index/list.js', 'custom-index/grid.js'];
   if (opts.write) files.push('custom-index/write.js', 'custom-index/select.js', 'custom-index/details.js', 'custom-index/mode.js');
-  const want = ['grid', 'applyFilter', 'pip', 'pipStretch', 'PIP_TEAR_PX', 'TEAR_BAND', 'LIFT'].concat(opts.write ? ['enterMode', 'leaveMode'] : []);
+  const want = ['grid', 'applyFilter', 'pip', 'pipStretch', 'PIP_TEAR_PX', 'PIP_FALL_MS', 'TEAR_BAND', 'LIFT'].concat(opts.write ? ['enterMode', 'leaveMode'] : []);
   const g = load(pg, files, want);
   g.applyFilter('');
   const doc = pg.document;
@@ -74,7 +85,7 @@ function setup(opts) {
     return a;
   };
   return Object.assign(g, {
-    pg, el, doc, opened, tile,
+    pg, el, doc, opened, hands, slide, tile,
     // Answers every thumbnail request, batch after batch, until all
     // the tiles show.
     async arrive() {
@@ -519,4 +530,100 @@ test('a pinch on a tile the grid dropped stops', () => {
   assert.equal(g.pips().length, 0, 'nothing lifted');
   g.pg.tick(200);
   assert.ok(!copy.isConnected, 'and the copy settled back');
+});
+
+// ===== Full screen: a PIP hands its item to the slideshow =====
+
+test('the full screen bar button hands the item to the slideshow, and the PIP is gone', async () => {
+  const g = setup();
+  await g.arrive();
+  g.tile('p3.jpg').fire('keydown', { key: 'p' });
+  const p = g.pips()[0];
+  const grow = p.querySelector('.pip-full');
+  assert.ok(grow, 'a bar button');
+  assert.equal(grow.getAttribute('aria-label'), 'Full screen');
+  grow.click();
+  assert.deepEqual(g.opened, [[12, 3]], 'the folder\'s photos, where the tile was');
+  const hand = g.hands[0];
+  assert.equal(hand.tile, p, 'it grows from the PIP itself');
+  assert.ok(p.classList.contains('ready'), 'so the slideshow will fly it');
+  assert.equal(hand.list[3].url, 'p3.jpg');
+  assert.equal(hand.autoplay, false);
+  assert.equal(g.pips().length, 0, 'the PIP doesn\'t come back');
+  assert.ok(!p.isConnected, 'gone with it');
+  // The grid tile was never touched.
+  assert.ok(g.tile('p3.jpg'));
+});
+
+test('a double click on the PIP, or F in it, does the same; on a bar button, neither', () => {
+  const g = setup();
+  const a = g.tile('p3.jpg');
+  a.fire('keydown', { key: 'p' });
+  const p = g.pips()[0];
+  p.querySelector('.pip-full').fire('dblclick', { bubbles: true });
+  assert.equal(g.hands.length, 0, 'the button\'s, not the PIP\'s');
+  p.querySelector('img').fire('dblclick', { bubbles: true });
+  assert.equal(g.hands.length, 1);
+  assert.equal(g.pips().length, 0);
+  a.fire('keydown', { key: 'p' });
+  const q = g.pips()[0];
+  const e = q.fire('keydown', { key: 'F', cancelable: true });
+  assert.ok(e.defaultPrevented, 'and the page doesn\'t see it');
+  assert.equal(g.hands.length, 2);
+  assert.equal(g.hands[1].pos, 3);
+});
+
+test('one going full screen, the rest fall away; with reduced motion, straight off', () => {
+  const g = setup();
+  g.tile('p3.jpg').fire('keydown', { key: 'p' });
+  g.tile('p4.jpg').fire('keydown', { key: 'p' });
+  assert.equal(g.pips().length, 2);
+  const [one, other] = g.pips();
+  one.querySelector('.pip-full').click();
+  assert.equal(g.hands.length, 1, 'only one hands over');
+  assert.ok(one.classList.contains('falling') === false, 'the one that went just leaves');
+  assert.ok(other.classList.contains('falling'), 'the other tips away');
+  const anim = other.animations[other.animations.length - 1];
+  assert.equal(anim.options.duration, g.PIP_FALL_MS);
+  assert.equal(anim.keyframes[1].opacity, 0);
+  g.pg.tick(g.PIP_FALL_MS + 60);
+  assert.ok(!other.isConnected, 'and is gone');
+  assert.equal(g.pips().length, 0, 'nothing waits to come back');
+  const r = setup({ reduce: true });
+  r.tile('p3.jpg').fire('keydown', { key: 'p' });
+  r.tile('p4.jpg').fire('keydown', { key: 'p' });
+  const gone = r.pips()[1];
+  r.pips()[0].querySelector('.pip-full').click();
+  assert.ok(!gone.isConnected, 'no falling, just gone');
+});
+
+test('a stopped video PIP hands over its time, and the slide stays stopped', async () => {
+  const g = setup();
+  await g.arrive();
+  const a = g.tile('v0.mp4', { width: 400, height: 225 });
+  a.fire('pointerover', mouse(150, 300));
+  g.pg.tick(300);
+  const v = a.querySelector('video');
+  v.fire('playing');
+  v.currentTime = 12.5;
+  a.fire('pointerdown', mouse(150, 210));
+  a.fire('pointermove', drag(150, 260));
+  const p = g.pips()[0];
+  const pv = p.querySelector('video');
+  pv.currentTime = 12.5;
+  pv.pause();
+  p.querySelector('.pip-full').click();
+  assert.deepEqual(g.opened, [[2, 0]], 'the folder\'s two videos');
+  assert.equal(g.hands[0].at, 12.5, 'from where the PIP left it');
+  assert.ok(g.slide.paused, 'the slide, which open started, stops again');
+  assert.ok(pv.paused, 'and the PIP\'s own video is released');
+  // Playing, it hands over without calling the slideshow's start off.
+  const g2 = setup();
+  await g2.arrive();
+  const b = g2.tile('v0.mp4', { width: 400, height: 225 });
+  b.fire('keydown', { key: 'p' });
+  const q = g2.pips()[0];
+  q.querySelector('.pip-full').click();
+  assert.equal(g2.hands[0].at, undefined, 'where the slideshow likes');
+  assert.ok(!g2.slide.paused, 'left playing');
 });
