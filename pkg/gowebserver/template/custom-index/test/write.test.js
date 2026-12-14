@@ -73,7 +73,7 @@ function setup(answer, opts) {
   const d = load(pg, ['custom-index/util.js', 'custom-index/data.js', 'custom-index/pip.js', 'custom-index/folders.js', 'custom-index/list.js', 'custom-index/write.js'],
     ['all', 'listEntries', 'vis', 'applyFilter', 'fileList', 'writeRequest', 'dropEntries', 'toast', 'shake', 'trashItems',
       'tombstone', 'tombstones', 'undoDelete', 'undoLatest', 'undoAll', 'writeStats', 'UNDO_MARGIN_MS', 'SHAKE_G', 'SHAKE_WINDOW_MS',
-      'renameCovers', 'renameable', 'renameItems']);
+      'renameCovers', 'renameable', 'renameItems', 'mkdirItems']);
   d.applyFilter(filter.value);
   const rowOf = (name) => d.fileList.rows().find((r) => r._file.name === name) || null;
   const doc = pg.document;
@@ -1370,4 +1370,102 @@ test('several renames patch every row where it stands, in its order', async () =
   assert.deepEqual(t.names(), files.map((f, i) => '2024-05-0' + i + '.jpg'), 'the same places, the new names');
   assert.ok(rows.every((r, i) => t.rowOf('2024-05-0' + i + '.jpg') === r), 'the same rows');
   assert.equal(t.toastText(), 'Renamed 5 items');
+});
+
+// ===== New folder =====
+
+const MK_FILES = [
+  [2, 'Trip%20%231', 'Trip #1', 'folder', 4096, '2024-01-01'],
+  [0, 'IMG_0001.jpg', 'IMG_0001.jpg', 'image', 9, '2024-01-03'],
+  [0, 'IMG_0002.jpg', 'IMG_0002.jpg', 'image', 9, '2024-01-03'],
+  [0, 'a%20b.txt', 'a b.txt', 'text', 12, '2024-01-02'],
+];
+const MK_OPS = { ops: { delete: true, mkdir: true } };
+const MK_NAME = 'IMG 2024-01-03';
+
+// A mkdir server: the dry run suggests MK_NAME, and the real request
+// moves the paths named into it. rows are [name, ok, message-or-none].
+function mkServer(rows, name) {
+  return (url, init) => {
+    const b = JSON.parse(init.body);
+    if (b.dryRun) return { status: 200, body: { results: [], folder: { name: name || MK_NAME } } };
+    const folder = b.name || MK_NAME;
+    return {
+      status: 200,
+      body: {
+        results: rows.map((r) => r[1]
+          ? { path: r[0], ok: true, to: folder + '/' + r[0] }
+          : { path: r[0], ok: false, error: 'exists', message: r[2] }),
+        folder: { name: folder, entry: [2, encodeURIComponent(folder), folder, 'folder', 0, '2024-06-01'] },
+      },
+    };
+  };
+}
+
+const clickEl = (el) => el.fire('click', { cancelable: true, button: 0 });
+
+test('New folder first asks with the server\'s name, then the items join its row', async () => {
+  const t = setup(mkServer([['IMG_0001.jpg', true], ['IMG_0002.jpg', true]]), { files: MK_FILES, write: MK_OPS });
+  const p = t.d.mkdirItems(['IMG_0001.jpg', 'IMG_0002.jpg']);
+  await t.pg.settle();
+  const card = t.doc.querySelector('.mkdir-sheet');
+  assert.ok(card, 'the sheet asks before anything is made');
+  assert.equal(t.doc.querySelector('.mkdir-name').value, MK_NAME, 'the server names it');
+  assert.equal(t.doc.querySelector('.mkdir-count').textContent, '2 items will go in');
+  assert.deepEqual(t.posts(), [{ op: 'mkdir', paths: ['IMG_0001.jpg', 'IMG_0002.jpg'], dryRun: true }]);
+  clickEl(card.querySelector('.mkdir-go'));
+  await p;
+  assert.equal(t.doc.querySelector('.mkdir-sheet'), null, 'the sheet is gone');
+  assert.deepEqual(t.posts()[1], { op: 'mkdir', paths: ['IMG_0001.jpg', 'IMG_0002.jpg'], name: '' }, 'unedited, the server works out the name again');
+  assert.deepEqual(t.names(), [MK_NAME, 'Trip #1', 'a b.txt'], 'the folder takes their place, among the folders');
+  assert.equal(t.summary(), '2 folders, 1 file, 1 photo, 1 video');
+  assert.match(t.toastText(), new RegExp('Moved 2 items into ' + MK_NAME));
+  assert.ok(t.rowOf(MK_NAME), 'the row is built');
+  assert.equal(t.rowOf(MK_NAME).querySelector('.name').textContent, MK_NAME);
+});
+
+test('a changed sheet name is asked as typed, in one word', async () => {
+  const t = setup(mkServer([['a b.txt', true]], 'Pile'), { files: MK_FILES, write: MK_OPS });
+  const p = t.d.mkdirItems(['a b.txt']);
+  await t.pg.settle();
+  const field = t.doc.querySelector('.mkdir-name');
+  field.value = 'Summer Party';
+  clickEl(t.doc.querySelector('.mkdir-go'));
+  await p;
+  assert.deepEqual(t.posts()[1], { op: 'mkdir', paths: ['a b.txt'], name: 'Summer Party' });
+  assert.equal(t.toastText(), 'Moved a b.txt into Summer Party');
+  assert.deepEqual(t.names(), ['Summer Party', 'Trip #1', 'IMG_0001.jpg', 'IMG_0002.jpg'], 'it sorts before Trip #1, in the folder block');
+});
+
+test('a cancelled sheet asks nothing and changes nothing', async () => {
+  const t = setup(mkServer([['IMG_0001.jpg', true]]), { files: MK_FILES, write: MK_OPS });
+  const p = t.d.mkdirItems(['IMG_0001.jpg']);
+  await t.pg.settle();
+  clickEl(t.doc.querySelector('.mkdir-cancel'));
+  await p;
+  assert.equal(t.posts().length, 1, 'only the dry run');
+  assert.deepEqual(t.names(), ['Trip #1', 'IMG_0001.jpg', 'IMG_0002.jpg', 'a b.txt']);
+  assert.equal(t.doc.querySelector('.mkdir-sheet'), null);
+});
+
+test('a mkdir the server refuses shakes, with the reason', async () => {
+  const t = setup(mkServer([['a b.txt', false, 'a folder of that name is already here']]), { files: MK_FILES, write: MK_OPS });
+  const row = t.rowOf('a b.txt');
+  const p = t.d.mkdirItems(['a b.txt']);
+  await t.pg.settle();
+  clickEl(t.doc.querySelector('.mkdir-go'));
+  await p;
+  assert.ok(row.classList.contains('shake'));
+  assert.equal(t.toastText(), "Couldn't move a b.txt: a folder of that name is already here");
+  assert.ok(t.names().includes('a b.txt'), 'it stays');
+  assert.ok(!t.names().includes('Pile'));
+});
+
+test('a dry run the server won\'t answer says so, and no sheet opens', async () => {
+  const t = setup({ status: 403, body: { error: 'read-only', reason: 'proxy' } }, { files: MK_FILES, write: MK_OPS });
+  const rows = ['IMG_0001.jpg', 'IMG_0002.jpg'].map((n) => t.rowOf(n));
+  await t.d.mkdirItems(['IMG_0001.jpg', 'IMG_0002.jpg']);
+  assert.ok(rows.every((r) => r.classList.contains('shake')));
+  assert.equal(t.doc.querySelector('.mkdir-sheet'), null);
+  assert.equal(t.toastText(), 'Read-only: this folder is a proxied site');
 });

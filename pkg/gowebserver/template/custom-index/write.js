@@ -1337,6 +1337,170 @@ function swapName(span, name) {
   };
 }
 
+// ===== New folder =====
+
+var SWOOP_MS = 620;
+
+// mkdir puts the items named into a new folder (mode.js's New folder).
+// A dry run first, so the sheet can show the name the selection itself
+// suggests (write_mkdir.go), which can be edited; then the real request.
+// What moved swoops out of its place into the new folder's row.
+function mkdirItems(names) {
+  if (!names.length) return Promise.resolve();
+  return writePost({ op: 'mkdir', paths: names, dryRun: true }).then(function (body) {
+    return mkdirSheet((body.folder && body.folder.name) || '', names.length);
+  }, function (err) {
+    names.forEach(function (n) { elementsFor(n).forEach(shake); });
+    toast(refusalWords(err || {}), 'error');
+    return null;
+  }).then(function (name) {
+    if (name === null) return;
+    // An unedited name asks with name empty: the server works the
+    // suggestion out again, so a folder that appeared since the dry
+    // run gets its counter suffix rather than refusing.
+    return writePost({ op: 'mkdir', paths: names, name: name }).then(function (body) {
+      quietly(function () { mkdired(names, body); });
+    }, function (err) {
+      names.forEach(function (n) { elementsFor(n).forEach(shake); });
+      toast(refusalWords(err || {}), 'error');
+    });
+  });
+}
+
+// The sheet asked before the folder is made: the proposed name in an
+// editable field and how many items go in. Enter or Create answers the
+// name to ask for (empty for the server's own suggestion), Esc or
+// Cancel answers null. The mode's keys (mode.js, Esc) stay quiet while
+// it's up.
+function mkdirSheet(proposed, n) {
+  return new Promise(function (resolve) {
+    var was = doc.activeElement, done = false;
+    var scrim = doc.createElement('div');
+    scrim.className = 'mkdir-scrim';
+    var card = doc.createElement('div');
+    card.className = 'mkdir-sheet';
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-modal', 'true');
+    card.setAttribute('aria-label', 'New folder');
+    card.innerHTML = '<h2 class="mkdir-title">New folder</h2>' +
+      '<p class="mkdir-count"></p>' +
+      '<input class="mkdir-name" type="text" autocomplete="off" spellcheck="false" />' +
+      '<div class="mkdir-acts">' +
+      '<button type="button" class="mkdir-cancel">Cancel</button>' +
+      '<button type="button" class="mkdir-go">Create</button></div>';
+    card.querySelector('.mkdir-count').textContent = plural(n, 'item', 'items') + ' will go in';
+    var field = card.querySelector('.mkdir-name');
+    field.value = proposed;
+    function ask() {
+      var v = field.value.trim();
+      return v === proposed ? '' : v;
+    }
+    function answer(name) {
+      if (done) return;
+      done = true;
+      scrim.remove();
+      card.remove();
+      if (was && was.focus) was.focus();
+      resolve(name);
+    }
+    card.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { e.stopPropagation(); answer(null); }
+      else if (e.key === 'Enter') { e.preventDefault(); answer(ask()); }
+    });
+    card.querySelector('.mkdir-go').addEventListener('click', function () { answer(ask()); });
+    card.querySelector('.mkdir-cancel').addEventListener('click', function () { answer(null); });
+    scrim.addEventListener('click', function () { answer(null); });
+    doc.body.appendChild(scrim);
+    doc.body.appendChild(card);
+    if (field.focus) field.focus();
+    if (field.select) field.select();
+    if (!reducedMotion.matches && card.animate) {
+      card.animate([
+        { transform: 'translateY(0.8em) scale(0.94)', opacity: 0 },
+        { transform: 'none', opacity: 1 }
+      ], { duration: 260, easing: LAND_EASE });
+    }
+  });
+}
+
+// What the server said to the mkdir (body: {results, folder}). The ok
+// items leave the lists and the folder joins them; the ones on screen
+// swoop into its new row. What failed shakes, with the reason.
+function mkdired(names, body) {
+  var results = Array.isArray(body.results) ? body.results : [];
+  var folder = body.folder || null;
+  var moved = [], failed = [];
+  results.forEach(function (r) { (r.ok ? moved : failed).push(r); });
+  failed.forEach(function (r) { elementsFor(r.path).forEach(shake); });
+  var words = [];
+  if (moved.length === 1) words.push('Moved ' + moved[0].path + ' into ' + folder.name);
+  else if (moved.length) words.push('Moved ' + numFmt.format(moved.length) + ' items into ' + folder.name);
+  if (failed.length && names.length === 1) words.push("Couldn't move " + failed[0].path + ': ' + (failed[0].message || failed[0].error));
+  else if (failed.length) words.push(numFmt.format(failed.length) + " couldn't be moved: " + itemWords(failed[0]));
+  if (words.length) toast(words.join(' · '), failed.length && !moved.length ? 'error' : 'ok');
+  if (!moved.length || !folder) return;
+  // The copies first: they keep the places the rows and tiles had,
+  // which the lists are about to close up.
+  var lag = stagger();
+  var ghosts = [];
+  moved.forEach(function (r) {
+    elementsFor(r.path).forEach(function (el) {
+      var wait = lag(r.path);
+      if (wait < 0) return;
+      var g = ghostOf(el, 'swoop-ghost');
+      ghosts.push({ el: g.el, rect: g.rect, lag: wait });
+    });
+  });
+  moved.forEach(function (r) {
+    if (typeof modeForget === 'function') modeForget(r.path);
+  });
+  mkdirInsert(folderEntry(folder));
+  dropEntries(moved.map(function (r) { return r.path; }));
+  // The folder row springs in where they land.
+  var row = elementsFor(folder.name)[0];
+  ghosts.forEach(function (g) {
+    if (reducedMotion.matches || !row) {
+      playThenRemove(g.el, [{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, fill: 'forwards' });
+      return;
+    }
+    var to = row.getBoundingClientRect();
+    var x0 = g.rect.left + g.rect.width / 2, y0 = g.rect.top + g.rect.height / 2;
+    var tx = to.left + to.width / 2, ty = to.top + to.height / 2;
+    playThenRemove(g.el, [
+      { transform: 'translate(0px, 0px) scale(1)', opacity: 1, easing: 'cubic-bezier(.3,.4,.4,1)' },
+      { transform: 'translate(' + Math.round((tx - x0) * 0.6) + 'px, ' + Math.round(Math.min(y0, ty) - 26 - y0) + 'px) scale(0.55)', opacity: 0.85, offset: 0.5, easing: 'cubic-bezier(.5,0,.7,.6)' },
+      { transform: 'translate(' + Math.round(tx - x0) + 'px, ' + Math.round(ty - y0) + 'px) scale(0.15)', opacity: 0.6 }
+    ], { duration: SWOOP_MS, delay: g.lag, fill: 'forwards' });
+  });
+  if (row && row.animate) {
+    row.animate(reducedMotion.matches ? [{ opacity: 0 }, { opacity: 1 }] : [
+      { transform: 'scale(0.9)', opacity: 0 },
+      { transform: 'scale(1.05)', opacity: 1, offset: 0.6 },
+      { transform: 'scale(1)', opacity: 1 }
+    ], { duration: reducedMotion.matches ? FADE_MS : 380, delay: reducedMotion.matches ? 0 : Math.round(SWOOP_MS * 0.55), easing: LAND_EASE, fill: 'backwards' });
+  }
+}
+
+// The server's folder.entry ([kind, url, name, icon, size, date]) as a
+// list entry, so the row can be built and the filter finds it.
+function folderEntry(folder) {
+  var f = Array.isArray(folder.entry) ? folder.entry : [2, folder.name, folder.name, 'folder', 0, ''];
+  return { kind: f[0], dir: true, url: f[1], name: f[2], icon: f[3], size: f[4], date: f[5], lower: f[2].toLowerCase(), pos: -1 };
+}
+
+// The new folder joins the list where its own order puts it: the list's
+// folders come first, sorted by name when that's what the folder sorts
+// by, and a new folder is the newest else.
+function mkdirInsert(e) {
+  var i = 0;
+  if (CFG.sort === 'name') {
+    while (i < listEntries.length && listEntries[i].dir &&
+      listEntries[i].name.localeCompare(e.name, undefined, { numeric: true, sensitivity: 'base' }) <= 0) i++;
+  }
+  listEntries.splice(i, 0, e);
+  if (entriesByName) entriesByName.set(e.name, e);
+}
+
 // ===== Keys and clicks =====
 (function () {
   // The row, tile or slide target is in, when it's a tombstone's. A

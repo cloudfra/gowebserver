@@ -1096,3 +1096,98 @@ html.sel-actions #select {
     transition: none;
   }
 }
+
+/* ===== New folder (write.js) =====
+ * The sheet that asks the new folder's name before it's made: a card
+ * over a dimmed page. Its items swoop over everything (.swoop-ghost,
+ * on top of the .ghost base above). */
+.mkdir-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: color-mix(in srgb, var(--ink) 28%, transparent);
+}
+
+.mkdir-sheet {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 46;
+  width: min(340px, calc(100vw - 40px));
+  padding: 20px 22px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  transform: translate(-50%, -50%);
+}
+
+.mkdir-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.mkdir-count {
+  margin: 4px 0 12px;
+  color: var(--ink-3);
+  font: 500 0.8125rem/1.3 var(--font-ui);
+}
+
+.mkdir-name {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 500 0.9375rem/1.3 var(--font-ui);
+}
+
+.mkdir-name:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.mkdir-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.mkdir-acts button {
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--accent);
+  font: 650 0.875rem/1.2 var(--font-ui);
+  cursor: pointer;
+  transition: transform 0.15s var(--ease-out), background-color 0.15s;
+}
+
+.mkdir-acts button:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.mkdir-acts button:active {
+  transform: scale(0.95);
+}
+
+.mkdir-acts button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.mkdir-go {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mkdir-acts button {
+    transition: none;
+  }
+}

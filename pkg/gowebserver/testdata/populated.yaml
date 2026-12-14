@@ -54,6 +54,8 @@ write:
           - .xlsx
           - .docx
         pattern: $original
+  mkdir:
+    enabled: true
 auth:
   username: ""
   password: ""

@@ -279,6 +279,8 @@ type pageWriteOps struct {
 	// audio) and extensions, so the menu offers Rename only where it
 	// would do something.
 	Rename []string `json:"rename,omitempty"`
+	// Mkdir is whether a selection can get a new folder.
+	Mkdir bool `json:"mkdir,omitempty"`
 }
 
 type customIndexHandler struct {
@@ -478,7 +480,7 @@ func (c *customIndexHandler) serveListing(w http.ResponseWriter, r *http.Request
 		// the cache (back, forward) would offer an Undo too late.
 		w.Header().Set("Cache-Control", "no-store")
 		params.Write = &pageWrite{
-			Ops:      pageWriteOps{Delete: c.ws.cfg.DeleteOn(), Rename: c.ws.cfg.RenameTokens()},
+			Ops:      pageWriteOps{Delete: c.ws.cfg.DeleteOn(), Rename: c.ws.cfg.RenameTokens(), Mkdir: c.ws.cfg.MkdirOn()},
 			Undo:     c.ws.cfg.Delete.Undo.Milliseconds(),
 			Pending:  []pendingStatus{},
 			ReadOnly: false,
