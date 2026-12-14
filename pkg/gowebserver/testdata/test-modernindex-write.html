@@ -7882,6 +7882,248 @@
         transition: none;
       }
     }
+
+     
+    .drop-target {
+      position: fixed;
+      inset: 12px;
+      z-index: 39;
+      display: grid;
+      place-items: center;
+      border: 2px dashed var(--accent);
+      border-radius: 18px;
+      background: color-mix(in srgb, var(--accent) 7%, transparent);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.16s;
+    }
+
+    .drop-target.show {
+      opacity: 1;
+    }
+
+    .drop-words {
+      display: grid;
+      gap: 8px;
+      justify-items: center;
+      padding: 18px 24px;
+      border-radius: 14px;
+      background: var(--raised);
+      box-shadow: var(--shadow-pop);
+      color: var(--ink);
+      font: 650 1rem/1.3 var(--font-ui);
+      text-align: center;
+    }
+
+    .drop-words em {
+      color: var(--ink-3);
+      font: 500 0.8125rem/1.2 var(--font-ui);
+      font-style: normal;
+    }
+
+    .drop-icon {
+      width: 26px;
+      height: 26px;
+      color: var(--accent);
+    }
+
+    .up-panel {
+      position: fixed;
+      right: max(16px, env(safe-area-inset-right));
+      bottom: max(24px, calc(env(safe-area-inset-bottom) + 12px));
+      z-index: 38;
+      width: min(330px, calc(100vw - 32px));
+      padding: 8px;
+      border: 1px solid var(--line-strong);
+      border-radius: 16px;
+      background: var(--raised);
+      box-shadow: var(--shadow-pop);
+      color: var(--ink);
+      font: 500 0.8125rem/1.3 var(--font-ui);
+    }
+
+    .up-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 2px 2px 8px;
+    }
+
+    .up-title {
+      flex: 1;
+      font-weight: 650;
+    }
+
+    .up-fold,
+    .up-close {
+      display: grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--ink-3);
+      cursor: pointer;
+      transition: background-color 0.12s;
+    }
+
+    .up-fold {
+      width: 22px;
+      height: 22px;
+    }
+
+    .up-fold::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-right: 2px solid currentcolor;
+      border-bottom: 2px solid currentcolor;
+      rotate: 45deg;
+      translate: -2px -2px;
+      transition: rotate 0.18s var(--ease-out);
+    }
+
+    .up-shut .up-fold::before {
+      rotate: -135deg;
+      translate: 0 0;
+    }
+
+    .up-fold:focus-visible,
+    .up-close:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .up-cards {
+      display: grid;
+      gap: 8px;
+      max-height: min(46vh, 420px);
+      overflow-y: auto;
+    }
+
+    .up-shut .up-cards {
+      display: none;
+    }
+
+    .up-card {
+       
+      --danger: light-dark(#d93036, #ff5d63);
+      display: grid;
+      grid-template-columns: 40px minmax(0, 1fr) auto;
+      gap: 3px 10px;
+      align-items: center;
+      padding: 7px 8px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--bg);
+    }
+
+    .up-thumb {
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      overflow: hidden;
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--ink) 8%, transparent);
+    }
+
+    .up-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .up-icon {
+      width: 20px;
+      height: 20px;
+      color: var(--ink-3);
+    }
+
+    .up-info {
+      display: grid;
+      min-width: 0;
+    }
+
+    .up-name {
+      overflow: hidden;
+      color: var(--ink);
+      font-weight: 650;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .up-words {
+      color: var(--ink-3);
+    }
+
+    .up-bad .up-words {
+      color: var(--danger);
+    }
+
+    .up-act {
+      padding: 5px 10px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--accent);
+      font: 650 0.8125rem/1.2 var(--font-ui);
+      cursor: pointer;
+      transition: background-color 0.12s, transform 0.15s var(--ease-out);
+    }
+
+    .up-act:hover {
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+    }
+
+    .up-act:active {
+      transform: scale(0.95);
+    }
+
+    .up-act:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+     
+    .up-ok .up-act {
+      color: var(--danger);
+    }
+
+    .up-ok .up-act:hover {
+      background: color-mix(in srgb, var(--danger) 12%, transparent);
+    }
+
+    .up-bar {
+      grid-column: 1 / -1;
+      height: 3px;
+      border-radius: 2px;
+      background: color-mix(in srgb, var(--ink) 14%, transparent);
+    }
+
+    .up-bar[hidden] {
+      display: none;
+    }
+
+    .up-bar i {
+      display: block;
+      width: 0;
+      height: 100%;
+      border-radius: 2px;
+      background: var(--accent);
+      transition: width 0.2s;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .drop-target,
+      .up-fold::before,
+      .up-act,
+      .up-bar i {
+        transition: none;
+      }
+    }
   </style>
 </head>
 
@@ -18413,6 +18655,598 @@
           ((CFG.write && CFG.write.pending) || []).forEach(function (p) {
             if (!p.state || p.state === 'pending') tombstone(p.name, p.id, p.remaining, false, 0);
           });
+        });
+      })();
+
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+
+      
+      
+      
+      var UPLOAD_AT_ONCE = 3, UPLOAD_POLL_MS = 2000, UPLOAD_SETTLE_MS = 6000;
+
+      
+      
+      
+      var upPanel = null, upCards = [], upSend = [], upSending = 0;
+      var upAdded = 0, upRefused = 0, upHideAt = 0;
+      
+      
+      
+      var upDrop = null, upDrag = 0, upTimer = 0;
+
+      
+      
+      function canDrop() {
+        var w = CFG.write || {};
+        if (!w.ops || !w.ops.upload) return false;
+        return !w.readOnly;
+      }
+
+      
+      
+      var DROP_REFUSAL = {
+        archive: 'Read-only: this folder is inside an archive',
+        git: 'Read-only: this folder is inside a git repository',
+        proxy: 'Read-only: this folder is a proxied site',
+        unsupported: "Read-only: this folder can't take files"
+      };
+
+      
+      
+      function uploadWords(r) {
+        if (r.message) return r.message;
+        if (r.error === 'read-only') return DROP_REFUSAL[r.reason] || 'Read-only: nothing here can be added to';
+        if (r.error === 'disabled') return 'Adding files is turned off on this server';
+        if (r.error === 'network') return "Couldn't reach the server";
+        if (r.error === 'stopping') return 'The server is stopping; try again in a moment';
+        return "Couldn't add that file";
+      }
+
+      
+      function refusalToast() {
+        var why = (CFG.write && CFG.write.readOnly) || '';
+        return DROP_REFUSAL[why] || 'Read-only: nothing here can be added to';
+      }
+
+      
+      function upClock(secs) {
+        var m = Math.floor(secs / 60), s = secs % 60;
+        return m + ':' + (s < 10 ? '0' : '') + s;
+      }
+
+      
+      
+      function dragsFiles(e) {
+        var types = e.dataTransfer && e.dataTransfer.types;
+        for (var i = 0; types && i < types.length; i++) if (types[i] === 'Files') return true;
+        return false;
+      }
+
+      
+      
+      
+      
+      function droppedFiles(e) {
+        var dt = e.dataTransfer, files = [], folders = 0, items = dt && dt.items;
+        if (items && items.length) {
+          for (var i = 0; i < items.length; i++) {
+            if (items[i].kind !== 'file') continue;
+            var entry = typeof items[i].webkitGetAsEntry === 'function' ? items[i].webkitGetAsEntry() : null;
+            if (entry && entry.isDirectory) { folders++; continue; }
+            var f = items[i].getAsFile();
+            if (f) files.push(f);
+          }
+          if (files.length || folders) return { files: files, folders: folders };
+        }
+        if (dt && dt.files) for (var j = 0; j < dt.files.length; j++) files.push(dt.files[j]);
+        return { files: files, folders: folders };
+      }
+
+      
+      
+      function dropTarget() {
+        if (upDrop) return upDrop;
+        upDrop = doc.createElement('div');
+        upDrop.className = 'drop-target';
+        var wait = (CFG.write && CFG.write.uploadDelay) || 0;
+        upDrop.innerHTML = '<span class="drop-words">' + svgUse('ui-up', 'drop-icon') +
+          'Drop files to add them here' +
+          (wait > 0 ? '<em>they join in ' + upClock(Math.round(wait / 1000)) + '</em>' : '') + '</span>';
+        doc.body.appendChild(upDrop);
+        return upDrop;
+      }
+
+      
+      function uploadsPanel() {
+        if (upPanel) return upPanel;
+        upPanel = doc.createElement('div');
+        upPanel.className = 'up-panel';
+        upPanel.setAttribute('role', 'region');
+        upPanel.setAttribute('aria-label', 'Files being added');
+        upPanel.innerHTML = '<div class="up-head">' +
+          '<button type="button" class="up-fold" aria-expanded="true" aria-label="Hide uploads"></button>' +
+          '<span class="up-title"></span>' +
+          '<button type="button" class="up-close close-x" aria-label="Close">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-x1" d="M6 6l12 12"/>' +
+          '<path class="i-x2" d="M18 6L6 18"/></svg></button></div><div class="up-cards"></div>';
+        doc.body.appendChild(upPanel);
+        upPanel.querySelector('.up-fold').addEventListener('click', function () {
+          upHideAt = 0; 
+          var shut = upPanel.classList.toggle('up-shut');
+          this.setAttribute('aria-expanded', shut ? 'false' : 'true');
+        });
+        upPanel.querySelector('.up-close').addEventListener('click', closeUploads);
+        return upPanel;
+      }
+
+      
+      
+      
+      function panelWords() {
+        if (!upPanel) return;
+        var live = upCards.some(function (c) { return c.state === 'sending' || c.state === 'waiting'; });
+        if (live) {
+          upPanel.querySelector('.up-title').textContent = 'Adding ' + plural(upCards.length, 'file', 'files');
+          return;
+        }
+        upPanel.querySelector('.up-title').textContent = plural(upAdded, 'file', 'files') + ' added' +
+          (upRefused ? ' · ' + plural(upRefused, 'file', 'files') + ' refused' : '');
+        upPanel.classList.add('up-done');
+        if (!upHideAt) upHideAt = performance.now() + UPLOAD_SETTLE_MS;
+      }
+
+      
+      
+      function uploadKind(file) {
+        if (/^image\//.test(file.type)) return 'icon-image';
+        if (/^video\//.test(file.type)) return 'icon-video';
+        if (/^audio\//.test(file.type)) return 'icon-audio';
+        return 'icon-unknown';
+      }
+
+      
+      
+      
+      function newUploadCard(name) {
+        var el = doc.createElement('div');
+        el.className = 'up-card';
+        el.innerHTML = '<span class="up-thumb"></span>' +
+          '<span class="up-info"><span class="up-name"></span><span class="up-words"></span></span>' +
+          '<button type="button" class="up-act"></button><span class="up-bar"><i></i></span>';
+        var c = { file: null, name: name, state: 'sending', sent: false, id: '', due: 0, percent: 0, el: el };
+        el.querySelector('.up-name').textContent = name;
+        el.querySelector('.up-act').addEventListener('click', function () {
+          
+          
+          if (c.state === 'added') {
+            trashItems([c.name]);
+            dropCard(c);
+          } else uploadCancel(c);
+        });
+        uploadsPanel().querySelector('.up-cards').appendChild(el);
+        if (el.animate) el.animate(
+          reducedMotion.matches ? [{ opacity: 0 }, { opacity: 1 }] :
+            [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
+          { duration: reducedMotion.matches ? FADE_MS : 280, easing: LAND_EASE, fill: 'backwards' });
+        upCards.push(c);
+        return c;
+      }
+
+      
+      
+      function uploadCard(file) {
+        var c = newUploadCard(file.name);
+        c.file = file;
+        c.el.querySelector('.up-words').textContent = fmtBytes(file.size);
+        uploadThumb(c);
+        cardWords(c);
+        return c;
+      }
+
+      
+      function uploadThumb(c) {
+        var thumb = c.el.querySelector('.up-thumb');
+        if (c.file && /^(image|video)\//.test(c.file.type)) {
+          c.url = URL.createObjectURL(c.file);
+          var pic = doc.createElement('img');
+          pic.src = c.url;
+          pic.alt = '';
+          thumb.appendChild(pic);
+        } else thumb.innerHTML = svgUse(uploadKind(c.file || {}), 'up-icon');
+      }
+
+      
+      function cardWords(c) {
+        var el = c.el;
+        if (!el.parentNode) return;
+        var words = el.querySelector('.up-words'), act = el.querySelector('.up-act'), bar = el.querySelector('.up-bar i');
+        if (c.state === 'sending') {
+          words.textContent = !c.sent ? 'Waiting to send' : c.percent >= 100 ? 'The server is taking it' : 'Sending ' + c.percent + '%';
+          bar.parentNode.hidden = false;
+          bar.style.width = c.percent + '%';
+          act.textContent = 'Cancel';
+          act.hidden = false;
+        } else if (c.state === 'waiting') {
+          var left = c.due - performance.now();
+          words.textContent = left > 1000 ? 'Adds in ' + upClock(Math.ceil(left / 1000)) : 'Adding';
+          bar.parentNode.hidden = false;
+          bar.style.width = '100%';
+          act.textContent = 'Cancel';
+          act.hidden = false;
+        } else if (c.state === 'added') {
+          words.textContent = 'Added to this folder';
+          bar.parentNode.hidden = true;
+          act.textContent = 'Trash';
+          act.hidden = !(CFG.write && CFG.write.ops && CFG.write.ops.delete);
+        } else {
+          words.textContent = c.words || "Couldn't add that file";
+          bar.parentNode.hidden = true;
+          act.hidden = true;
+          el.classList.add('up-bad');
+        }
+      }
+
+      
+      function uploadFiles(files) {
+        files.forEach(function (f) { upSend.push(uploadCard(f)); });
+        panelWords();
+        sendNext();
+        keepTicks();
+      }
+
+      
+      
+      function sendNext() {
+        while (upSending < UPLOAD_AT_ONCE && upSend.length) {
+          var c = upSend.shift();
+          if (upCards.indexOf(c) < 0) continue;
+          c.sent = true;
+          cardWords(c);
+          sendUpload(c);
+        }
+      }
+
+      
+      
+      function sendUpload(c) {
+        upSending++;
+        var form = new FormData();
+        form.append('file', c.file, c.file.name);
+        var xhr = new XMLHttpRequest();
+        c.xhr = xhr;
+        xhr.open('POST', './?upload', true);
+        if (xhr.upload) xhr.upload.onprogress = function (e) {
+          if (e.lengthComputable && e.total) c.percent = Math.min(100, Math.round(e.loaded * 100 / e.total));
+          cardWords(c);
+        };
+        xhr.onload = function () {
+          var body = {};
+          try { body = JSON.parse(xhr.responseText) || {}; } catch (err) { body = {}; }
+          var r = (body.uploads || [])[0];
+          if (xhr.status < 200 || xhr.status >= 300) uploadRefused(c, r || { error: 'http', status: xhr.status });
+          else if (!r || !r.ok) uploadRefused(c, r || {});
+          else uploadStaged(c, r);
+        };
+        xhr.onerror = function () { uploadRefused(c, { error: 'network' }); };
+        
+        xhr.onabort = function () { c.gone = true; };
+        xhr.onloadend = function () {
+          upSending--;
+          if (c.gone) dropCard(c);
+          sendNext();
+        };
+        xhr.send(form);
+      }
+
+      
+      
+      
+      function uploadStaged(c, r) {
+        c.id = r.id;
+        c.name = r.path || c.name;
+        c.state = 'waiting';
+        c.due = performance.now() + Math.max(0, r.remaining || 0);
+        cardWords(c);
+        if (!r.remaining) uploadPoll([c.id]);
+      }
+
+      
+      function uploadRefused(c, r) {
+        if (c.state === 'failed') return;
+        c.state = 'failed';
+        c.words = uploadWords(r || {});
+        upRefused++;
+        cardWords(c);
+        panelWords();
+      }
+
+      
+      
+      
+      function uploadCancel(c) {
+        if (c.state === 'sending') {
+          if (c.xhr) c.xhr.abort();
+          else dropCard(c);
+          return;
+        }
+        if (c.state !== 'waiting') return;
+        cardAct(c, true);
+        writePost({ op: 'undo', ids: [c.id] }).then(function (body) {
+          var r = (Array.isArray(body.results) ? body.results : [])[0] || {};
+          quietly(function () { cancelAnswer(c, r); });
+        }, function () { cardAct(c, false); });
+      }
+
+      
+      
+      
+      function cancelAnswer(c, r) {
+        if (r.state === 'committed') {
+          uploadCommitted(c, r);
+          toast('It joined the folder already \u00b7 use Trash to take it out', 'info');
+        } else if (r.state === 'pending') {
+          cardAct(c, false);
+          cardWords(c);
+        } else dropCard(c); 
+      }
+
+      
+      function cardById(id) {
+        for (var i = 0; i < upCards.length; i++) if (upCards[i].id === id) return upCards[i];
+        return null;
+      }
+
+      
+      
+      
+      function uploadPoll(ids) {
+        var live = ids.filter(function (id) { return !!cardById(id); });
+        if (!live.length) return;
+        writeAnswer(fetch('./?write&ids=' + live.map(encodeURIComponent).join(','), { credentials: 'same-origin' })).then(function (body) {
+          quietly(function () {
+            (Array.isArray(body.results) ? body.results : []).forEach(function (r) {
+              var c = cardById(r.id);
+              if (!c || c.state !== 'waiting') return;
+              if (r.state === 'pending') c.due = performance.now() + Math.max(1000, r.remaining || UPLOAD_POLL_MS);
+              else if (r.state === 'committed') uploadCommitted(c, r);
+              else if (r.state === 'canceled') dropCard(c);
+              else uploadRefused(c, r); 
+            });
+            panelWords();
+          });
+        }, function () {   });
+      }
+
+      
+      
+      function uploadCommitted(c, r) {
+        if (c.state === 'added') return;
+        c.state = 'added';
+        c.name = r.name || c.name;
+        c.el.classList.add('up-ok');
+        upAdded++;
+        quietly(function () { uploadInsert(r); });
+        cardWords(c);
+        panelWords();
+      }
+
+      
+      
+      
+      
+      function uploadInsert(r) {
+        var e = null;
+        if (Array.isArray(r.media) && r.media.length >= 5) {
+          e = {
+            video: !!r.media[0], url: r.media[1], name: r.media[2], size: r.media[3], t: r.media[4],
+            side: r.media[5] || 0, lower: r.media[2].toLowerCase(), pos: 0, row: -1
+          };
+          mediaPlace(e);
+        } else if (Array.isArray(r.entry) && r.entry.length >= 6) {
+          e = {
+            kind: r.entry[0], dir: r.entry[0] >= 2, url: r.entry[1], name: r.entry[2],
+            icon: r.entry[3], size: r.entry[4], date: r.entry[5], lower: r.entry[2].toLowerCase()
+          };
+          listPlace(e);
+        } else return;
+        if (entriesByName) entriesByName.set(e.name, e);
+        
+        lastQuery = null;
+        applyFilter($('filter') ? $('filter').value : '');
+        var el = elementsFor(e.name)[0];
+        if (!el || !el.animate) return;
+        el.animate(reducedMotion.matches ? [{ opacity: 0 }, { opacity: 1 }] : [
+          { transform: 'scale(.94)', opacity: 0 },
+          { transform: 'scale(1.03)', opacity: 1, offset: .6 },
+          { transform: 'scale(1)', opacity: 1 }
+        ], { duration: reducedMotion.matches ? FADE_MS : 360, easing: LAND_EASE, fill: 'backwards' });
+      }
+
+      
+      
+      function listPlace(e) {
+        var i = 0;
+        while (i < listEntries.length && listEntries[i].dir) i++;
+        while (i < listEntries.length && !listEntries[i].dir && listBefore(listEntries[i], e)) i++;
+        listEntries.splice(i, 0, e);
+      }
+
+      function listBefore(a, b) {
+        var by = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+        switch (CFG.sort) {
+          case 'size': return a.size <= b.size;
+          case 'size-desc': return a.size >= b.size;
+          case 'date': return true;
+          case 'date-desc': return false;
+          case 'name-desc': return by >= 0;
+          default: return by <= 0;
+        }
+      }
+
+      
+      
+      function mediaPlace(e) {
+        var i = 0;
+        while (i < all.length && mediaBefore(all[i], e)) i++;
+        all.splice(i, 0, e);
+      }
+
+      function mediaBefore(a, b) {
+        var by = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+        switch (CFG.sort) {
+          case 'size': return a.size <= b.size;
+          case 'size-desc': return a.size >= b.size;
+          case 'date': return a.t <= b.t;
+          case 'date-desc': return a.t >= b.t;
+          case 'name-desc': return by >= 0;
+          default: return by <= 0;
+        }
+      }
+
+      
+      function cardAct(c, off) {
+        var act = c.el.querySelector('.up-act');
+        act.disabled = !!off;
+        act.textContent = off ? 'Calling off' : 'Cancel';
+      }
+
+      
+      function dropCard(c) {
+        var i = upCards.indexOf(c);
+        if (i >= 0) upCards.splice(i, 1);
+        if (c.url) URL.revokeObjectURL(c.url);
+        if (c.el.parentNode) playThenRemove(c.el, [{ opacity: 1 }, { opacity: 0, transform: 'translateX(16px)' }],
+          { duration: FADE_MS, fill: 'forwards' });
+        panelWords();
+      }
+
+      
+      
+      function closeUploads() {
+        clearTimeout(upTimer);
+        upTimer = 0;
+        upCards.forEach(function (c) {
+          if (c.url) URL.revokeObjectURL(c.url);
+          if (c.el.parentNode) c.el.remove();
+        });
+        upCards = [];
+        upSend = [];
+        upAdded = 0;
+        upRefused = 0;
+        upHideAt = 0;
+        if (upPanel && upPanel.parentNode) upPanel.remove();
+        upPanel = null;
+      }
+
+      
+      
+      
+      function keepTicks() {
+        if (upTimer) return;
+        upTimer = setTimeout(uploadTick, 1000);
+      }
+
+      function uploadTick() {
+        upTimer = 0;
+        var now = performance.now(), ask = [];
+        upCards.forEach(function (c) {
+          if (c.state !== 'waiting') return;
+          if (now >= c.due + STATUS_LAG_MS) {
+            c.due = now + UPLOAD_POLL_MS;
+            ask.push(c.id);
+          } else cardWords(c);
+        });
+        if (ask.length) uploadPoll(ask);
+        panelWords();
+        if (upHideAt && now >= upHideAt) {
+          closeUploads();
+          return;
+        }
+        if (upCards.length || upSend.length || upSending) keepTicks();
+      }
+
+      
+      (function () {
+        doc.addEventListener('dragenter', function (e) {
+          if (!dragsFiles(e)) return;
+          e.preventDefault();
+          upDrag++;
+          if (canDrop()) dropTarget().classList.add('show');
+        });
+
+        
+        
+        
+        doc.addEventListener('dragover', function (e) {
+          if (!dragsFiles(e)) return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        });
+
+        doc.addEventListener('dragleave', function (e) {
+          if (!dragsFiles(e)) return;
+          if (--upDrag <= 0) {
+            upDrag = 0;
+            if (upDrop) upDrop.classList.remove('show');
+          }
+        });
+
+        doc.addEventListener('drop', function (e) {
+          if (!dragsFiles(e)) return;
+          e.preventDefault();
+          upDrag = 0;
+          if (upDrop) upDrop.classList.remove('show');
+          if (!canDrop()) {
+            toast(refusalToast(), 'error');
+            return;
+          }
+          var dropped = droppedFiles(e);
+          if (dropped.folders) {
+            toast((dropped.folders === 1 ? 'A folder' : plural(dropped.folders, 'folder', 'folders')) +
+              " can't be added here · drop files instead", 'error');
+          }
+          if (dropped.files.length) uploadFiles(dropped.files);
+          else if (!dropped.folders) toast('There was nothing to add there', 'info');
+        });
+      })();
+
+      
+      
+      
+
+      
+      
+      
+      function stagedCard(p) {
+        var c = newUploadCard(p.name);
+        c.id = p.id;
+        c.state = 'waiting';
+        c.sent = true;
+        c.percent = 100;
+        c.due = performance.now() + Math.max(0, p.remaining || 0);
+        uploadThumb(c);
+        cardWords(c);
+        return c;
+      }
+
+      (function () {
+        var staged = (CFG.write && CFG.write.staged) || [];
+        if (!staged.length) return;
+        
+        holdChecks(function () {
+          staged.forEach(stagedCard);
+          panelWords();
+          keepTicks();
         });
       })();
 
