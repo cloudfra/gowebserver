@@ -86,6 +86,9 @@ var (
 	writeAllowedOriginsFlag = flag.String("write.allowedorigins", "", "Comma-separated origins (scheme://host[:port]) besides the server's own that may make write requests.")
 	writeDeleteEnabledFlag  = flag.Bool("write.delete.enabled", false, "Allow moving files and folders to the trash. Requires -write.enabled.")
 	writeDeleteUndoFlag     = flag.Duration("write.delete.undo", defaultDeleteUndo, "How long a delete waits, undoable, before it goes to the trash; 0: at once.")
+	writeUploadEnabledFlag  = flag.Bool("write.upload.enabled", false, "Allow dropping files on a folder's page to add them to it. Requires -write.enabled.")
+	writeUploadDelayFlag    = flag.Duration("write.upload.delay", defaultUploadDelay, "How long a dropped file waits, cancelable, before it joins the folder; 0: at once.")
+	writeUploadMaxBytesFlag = flag.Int64("write.upload.maxbytes", 0, "Largest single file a drop may upload, in bytes; 0: no limit.")
 	writeRenameEnabledFlag  = flag.Bool("write.rename.enabled", false, "Allow renaming files to a name taken from their metadata. Requires -write.enabled.")
 	writeRenameZoneFlag     = flag.String("write.rename.zone", "", "Time zone (an IANA name, Europe/Paris) for the dates files store as UTC only; empty: the server's zone.")
 	writeMkdirEnabledFlag   = flag.Bool("write.mkdir.enabled", false, "Allow making a new folder from a selection and moving the selection into it. Requires -write.enabled.")
@@ -231,6 +234,9 @@ type Write struct {
 	AllowedOrigins []string `yaml:"allowedOrigins"`
 	// Delete configures moving files and folders to the trash.
 	Delete WriteDelete `yaml:"delete"`
+	// Upload configures dropping files on a folder's page to add them
+	// to it.
+	Upload WriteUpload `yaml:"upload"`
 	// Rename configures renaming files to a name taken from their
 	// metadata.
 	Rename WriteRename `yaml:"rename"`
@@ -296,10 +302,31 @@ type WriteDelete struct {
 // defaultDeleteUndo is WriteDelete.Undo when none is set.
 const defaultDeleteUndo = 15 * time.Second
 
+// WriteUpload configures dropping files on a folder's page to add them
+// to it.
+type WriteUpload struct {
+	Enabled bool `yaml:"enabled"`
+	// Delay is how long a dropped file waits in staging, cancelable,
+	// before it joins the folder. 0 joins at once; negative is an error.
+	Delay time.Duration `yaml:"delay"`
+	// MaxBytes is the largest single file a drop may upload; 0 is no
+	// limit; negative is an error.
+	MaxBytes int64 `yaml:"maxBytes"`
+}
+
+// defaultUploadDelay is WriteUpload.Delay when none is set.
+const defaultUploadDelay = 30 * time.Second
+
 // validate is an error for a setting that can't be used.
 func (c *Config) validate() error {
 	if c.Write.Delete.Undo < 0 {
 		return fmt.Errorf("write.delete.undo is %v, but can't be negative", c.Write.Delete.Undo)
+	}
+	if c.Write.Upload.Delay < 0 {
+		return fmt.Errorf("write.upload.delay is %v, but can't be negative", c.Write.Upload.Delay)
+	}
+	if c.Write.Upload.MaxBytes < 0 {
+		return fmt.Errorf("write.upload.maxbytes is %d, but can't be negative", c.Write.Upload.MaxBytes)
 	}
 	if err := validateRename(c.Write.Rename); err != nil {
 		return err
@@ -324,6 +351,12 @@ func (w Write) RenameOn() bool {
 // Mkdir.Enabled.
 func (w Write) MkdirOn() bool {
 	return w.Enabled && w.Mkdir.Enabled
+}
+
+// UploadOn is whether files can be dropped on a folder: Enabled and
+// Upload.Enabled.
+func (w Write) UploadOn() bool {
+	return w.Enabled && w.Upload.Enabled
 }
 
 // AnyOn is whether any operation is allowed: what the select mode, and so
@@ -545,6 +578,7 @@ func loadFromFlags() (*Config, error) {
 			Enabled:        *writeEnabledFlag,
 			AllowedOrigins: splitList(*writeAllowedOriginsFlag),
 			Delete:         WriteDelete{Enabled: *writeDeleteEnabledFlag, Undo: *writeDeleteUndoFlag},
+			Upload:         WriteUpload{Enabled: *writeUploadEnabledFlag, Delay: *writeUploadDelayFlag, MaxBytes: *writeUploadMaxBytesFlag},
 			Rename:         WriteRename{Enabled: *writeRenameEnabledFlag, Zone: *writeRenameZoneFlag},
 			Mkdir:          WriteMkdir{Enabled: *writeMkdirEnabledFlag},
 		},

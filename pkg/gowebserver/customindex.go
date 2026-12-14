@@ -271,6 +271,10 @@ type pageWrite struct {
 	Undo     int64           `json:"undo"`
 	Pending  []pendingStatus `json:"pending"`
 	ReadOnly any             `json:"readOnly"` // false or the reason
+	// UploadDelay is the window of a dropped upload in seconds, what a
+	// card shows before the server tells it the remaining milliseconds;
+	// absent when upload is off or joins at once.
+	UploadDelay int64 `json:"uploadDelay,omitempty"`
 }
 
 type pageWriteOps struct {
@@ -281,6 +285,8 @@ type pageWriteOps struct {
 	Rename []string `json:"rename,omitempty"`
 	// Mkdir is whether a selection can get a new folder.
 	Mkdir bool `json:"mkdir,omitempty"`
+	// Upload is whether files can be dropped on this folder.
+	Upload bool `json:"upload,omitempty"`
 }
 
 type customIndexHandler struct {
@@ -480,10 +486,11 @@ func (c *customIndexHandler) serveListing(w http.ResponseWriter, r *http.Request
 		// the cache (back, forward) would offer an Undo too late.
 		w.Header().Set("Cache-Control", "no-store")
 		params.Write = &pageWrite{
-			Ops:      pageWriteOps{Delete: c.ws.cfg.DeleteOn(), Rename: c.ws.cfg.RenameTokens(), Mkdir: c.ws.cfg.MkdirOn()},
-			Undo:     c.ws.cfg.Delete.Undo.Milliseconds(),
-			Pending:  []pendingStatus{},
-			ReadOnly: false,
+			Ops:         pageWriteOps{Delete: c.ws.cfg.DeleteOn(), Rename: c.ws.cfg.RenameTokens(), Mkdir: c.ws.cfg.MkdirOn(), Upload: c.ws.cfg.UploadOn()},
+			Undo:        c.ws.cfg.Delete.Undo.Milliseconds(),
+			UploadDelay: int64(c.ws.cfg.Upload.Delay / time.Second),
+			Pending:     []pendingStatus{},
+			ReadOnly:    false,
 		}
 		dir := path
 		if dir == "." {
