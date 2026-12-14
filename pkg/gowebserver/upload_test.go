@@ -164,7 +164,7 @@ func TestUpload_ManyFilesInOneRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer gowsTesting.DeferClose(t, resp.Body)()
+	defer closeLogged(t, resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
 		body, err := io.ReadAll(resp.Body)
@@ -225,7 +225,7 @@ func TestUpload_CrossOriginRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer gowsTesting.DeferClose(t, resp.Body)()
+	defer closeLogged(t, resp.Body)
 
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("http status code is '%d', want %d", resp.StatusCode, http.StatusForbidden)
@@ -233,10 +233,6 @@ func TestUpload_CrossOriginRejected(t *testing.T) {
 
 	if _, err := os.Stat(filepath.Join(tmpDir, "evil.zip")); !os.IsNotExist(err) {
 		t.Errorf("cross-origin upload should not have been written, stat err = %v", err)
-	}
-
-	if err := resp.Body.Close(); err != nil {
-		t.Errorf("cannot close response body, %s", err)
 	}
 }
 

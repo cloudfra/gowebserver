@@ -293,7 +293,7 @@ func TestCustomIndexNullRootNoRedirectLoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer gowsTesting.DeferClose(t, resp.Body)()
+	defer closeLogged(t, resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("GET /missing.txt: %s, want 200", resp.Status)
@@ -366,7 +366,7 @@ func verifyCustomIndex(tb testing.TB, hc *http.Client, u string, substrs []strin
 		tb.Errorf("cannot GET %s, %s", u, err)
 		return
 	}
-	defer gowsTesting.DeferClose(tb, res.Body)()
+	defer closeLogged(tb, res.Body)
 
 	bodyBytes, err := io.ReadAll(res.Body)
 	if err != nil {

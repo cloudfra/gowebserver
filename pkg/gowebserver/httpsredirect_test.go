@@ -46,11 +46,12 @@ func expectEqual[T comparable](t *testing.T, want, got T, what string) {
 }
 
 // closeLogged closes c, logging rather than failing on an error: the
-// server may have closed its side first.
-func closeLogged(t *testing.T, c io.Closer) {
-	t.Helper()
+// server may have closed its side first. It stays in the test package
+// because bodyclose only credits a close it can see in the same package.
+func closeLogged(tb testing.TB, c io.Closer) {
+	tb.Helper()
 	if err := c.Close(); err != nil {
-		t.Logf("close: %s", err)
+		tb.Logf("close: %s", err)
 	}
 }
 
@@ -87,7 +88,8 @@ func startRedirectTLSServer(t *testing.T, to redirectTimeouts, h http.Handler) (
 }
 
 // rawExchange writes request to addr in plain text, all of it, and only
-// then reads one response, as a simple client does.
+// then reads one response, as a simple client does. The caller closes
+// the response body; the connection is closed at the end of the test.
 func rawExchange(t *testing.T, addr, request string) *http.Response {
 	t.Helper()
 	c, err := net.Dial("tcp", addr)
@@ -98,7 +100,6 @@ func rawExchange(t *testing.T, addr, request string) *http.Response {
 	mustNoError(t, err)
 	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
 	mustNoError(t, err)
-	t.Cleanup(func() { closeLogged(t, resp.Body) })
 	return resp
 }
 
@@ -180,6 +181,7 @@ func TestHTTPSRedirectListener_PlainHTTPIsRedirected(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			resp := rawExchange(t, addr, tc.request)
+			defer closeLogged(t, resp.Body)
 			expectEqual(t, tc.wantStatus, resp.StatusCode, "status")
 			expectEqual(t, tc.wantLocation, resp.Header.Get("Location"), "Location")
 			expectEqual(t, true, resp.Close, "the response closes the connection")
@@ -189,6 +191,7 @@ func TestHTTPSRedirectListener_PlainHTTPIsRedirected(t *testing.T) {
 		return
 	}
 	resp := rawExchange(t, addr, "GET /x HTTP/1.0\r\n\r\n")
+	defer closeLogged(t, resp.Body)
 	if body, err := io.ReadAll(resp.Body); err != nil || strings.Contains(string(body), addr) {
 		t.Errorf("a 400 for a missing Host says %q (%v); want no address in it", body, err)
 	}
@@ -202,6 +205,7 @@ func TestHTTPSRedirectListener_LargePostGetsTheRedirect(t *testing.T) {
 	for range 3 {
 		resp := rawExchange(t, srv.Listener.Addr().String(),
 			"POST /upload HTTP/1.1\r\nHost: localhost:8443\r\nContent-Length: "+strconv.Itoa(len(body))+"\r\n\r\n"+body)
+		defer closeLogged(t, resp.Body)
 		expectEqual(t, http.StatusTemporaryRedirect, resp.StatusCode, "status")
 		expectEqual(t, "https://localhost:8443/upload", resp.Header.Get("Location"), "Location")
 	}
@@ -211,9 +215,11 @@ func TestHTTPSRedirectListener_Metrics(t *testing.T) {
 	srv, reader := startRedirectTLSServer(t, testTimeouts, nil)
 	addr := srv.Listener.Addr().String()
 	for range 2 {
-		rawExchange(t, addr, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+		resp := rawExchange(t, addr, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+		defer closeLogged(t, resp.Body)
 	}
-	rawExchange(t, addr, "GET / HTTP/1.0\r\n\r\n")
+	rejected := rawExchange(t, addr, "GET / HTTP/1.0\r\n\r\n")
+	defer closeLogged(t, rejected.Body)
 	// TLS isn't counted.
 	client := srv.Client()
 	client.Timeout = 5 * time.Second
