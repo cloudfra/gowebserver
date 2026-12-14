@@ -60,7 +60,7 @@ func TestRichViewHandler_MarkdownProse(t *testing.T) {
 	})
 
 	t.Run("a Markdown file gets prose, source and the toggle", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/doc.md?view=rich", nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/doc.md?view=rich", nil)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
@@ -91,7 +91,7 @@ func TestRichViewHandler_MarkdownProse(t *testing.T) {
 
 	t.Run("a Markdown document by another extension", func(t *testing.T) {
 		h2 := makeRichViewHandler(t, map[string][]byte{"NOTES.MDOWN": []byte("# hi\n")})
-		req := httptest.NewRequest(http.MethodGet, "/NOTES.MDOWN?view=rich", nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/NOTES.MDOWN?view=rich", nil)
 		rec := httptest.NewRecorder()
 		h2.ServeHTTP(rec, req)
 		if !strings.Contains(rec.Body.String(), "<h1>hi</h1>") {
@@ -100,7 +100,7 @@ func TestRichViewHandler_MarkdownProse(t *testing.T) {
 	})
 
 	t.Run("a plain text file keeps only the source view", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/notes.txt?view=rich", nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/notes.txt?view=rich", nil)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		body := rec.Body.String()

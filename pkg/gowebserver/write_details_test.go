@@ -193,7 +193,7 @@ func TestDetailsReadOnly(t *testing.T) {
 	makeZip(t, filepath.Join(dir, "archive.zip"), map[string]string{"sub/f.txt": "fff", "top.txt": "t"})
 	ts := writeTestServer(t, dir, deleteOn, nil)
 	// The folder is open, as the page that asks is.
-	resp, err := http.Get(ts.URL + "/archive.zip.d/")
+	resp, err := getURL(t.Context(), http.DefaultClient, ts.URL+"/archive.zip.d/")
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 	status, res := postDetails(t, ts, "/archive.zip.d/", "top.txt", "missing")

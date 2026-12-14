@@ -78,7 +78,7 @@ func TestDiagnosticsNeverWriteNames(t *testing.T) {
 		`{"ev":"thumb","Alice":"beach","name":"Secret/Vacation","kind":{"nested":"Bob"}}`,
 		`{"ev":"Alice beach","ok":true}`,
 	}, "\n")
-	req := httptest.NewRequest(http.MethodPost, "/__diag", strings.NewReader(body))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/__diag", strings.NewReader(body))
 	req.Header.Set("User-Agent", "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1 Alice")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -170,7 +170,7 @@ func TestDiagnosticsFolderNames(t *testing.T) {
 		`{"ev":"js-error","name":"TypeError","line":12,"col":19,"stack":"loadTile<render<tick"}` + "\n" +
 		`{"ev":"js-error","name":"TypeError","stack":"Alice beach<x"}`
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/__diag", strings.NewReader(body)))
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/__diag", strings.NewReader(body)))
 	log := read()
 	t.Log("\n" + log)
 	if strings.Contains(log, ".com") || strings.Contains(log, ".2024") {

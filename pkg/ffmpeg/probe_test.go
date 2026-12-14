@@ -180,7 +180,7 @@ func TestProbeAndSpriteReal(t *testing.T) {
 		t.Fatal(err)
 	}
 	clip := filepath.Join(dir, "clip.mp4")
-	if out, err := exec.Command(bin, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10:duration=6",
+	if out, err := exec.CommandContext(t.Context(), bin, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10:duration=6",
 		"-i", meta, "-map", "0:v", "-map_metadata", "1", "-map_chapters", "1", "-g", "10", "-pix_fmt", "yuv420p", clip).CombinedOutput(); err != nil {
 		t.Skipf("ffmpeg can't make a test video: %v: %s", err, out)
 	}
@@ -214,7 +214,7 @@ func TestProbeAndSpriteReal(t *testing.T) {
 
 	// Under a second, in full range, as a browser records one.
 	short := filepath.Join(dir, "short.webm")
-	if out, err := exec.Command(bin, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=0.9",
+	if out, err := exec.CommandContext(t.Context(), bin, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=0.9",
 		"-c:v", "libvpx", "-pix_fmt", "yuv420p", "-color_range", "pc", short).CombinedOutput(); err != nil {
 		t.Skipf("ffmpeg can't make a full-range video: %v: %s", err, out)
 	}
@@ -237,7 +237,7 @@ func TestSpriteFrameTimes(t *testing.T) {
 		t.Skip("ffmpeg is not installed")
 	}
 	clip := filepath.Join(t.TempDir(), "ramp.mp4")
-	if out, err := exec.Command(bin, "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+	if out, err := exec.CommandContext(t.Context(), bin, "-hide_banner", "-loglevel", "error", "-f", "lavfi",
 		"-i", "color=black:s=64x36:r=10:d=20,geq=lum='40+10*T':cb=128:cr=128",
 		"-g", "30", "-keyint_min", "30", "-sc_threshold", "0", "-pix_fmt", "yuv420p", clip).CombinedOutput(); err != nil {
 		t.Skipf("ffmpeg can't make the test video: %v: %s", err, out)

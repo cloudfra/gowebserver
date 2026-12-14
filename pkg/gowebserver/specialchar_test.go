@@ -76,7 +76,7 @@ func TestWebServer_Serve_SpecialCharFiles(t *testing.T) {
 			for _, sp := range specialPaths {
 				url := baseURL + sp.urlPath
 				t.Run(sp.desc, func(t *testing.T) {
-					resp, err := http.Get(url)
+					resp, err := getURL(t.Context(), http.DefaultClient, url)
 					if err != nil {
 						t.Fatalf("GET %s error: %v", url, err)
 					}
@@ -128,7 +128,7 @@ func TestWebServer_DirectoryWithHash_Redirect(t *testing.T) {
 	}
 
 	// Access directory without trailing / to trigger redirect
-	resp, err := client.Get(baseURL + "/test%23dir")
+	resp, err := getURL(t.Context(), client, baseURL+"/test%23dir")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestWebServer_DirectoryWithHash_Redirect(t *testing.T) {
 	}
 
 	// Access with trailing / should work
-	resp2, err := http.Get(baseURL + "/test%23dir/")
+	resp2, err := getURL(t.Context(), http.DefaultClient, baseURL+"/test%23dir/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestWebServer_DirectoryWithHash_Redirect(t *testing.T) {
 	t.Logf("GET /test%%23dir/ => status %d, body length: %d", resp2.StatusCode, len(body2))
 
 	// Access file inside the directory
-	resp3, err := http.Get(baseURL + "/test%23dir/file.txt")
+	resp3, err := getURL(t.Context(), http.DefaultClient, baseURL+"/test%23dir/file.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestWebServer_NestedArchive_SpecialCharFiles(t *testing.T) {
 	for _, tp := range testPaths {
 		url := baseURL + tp.path
 		t.Run(tp.desc, func(t *testing.T) {
-			resp, err := http.Get(url)
+			resp, err := getURL(t.Context(), http.DefaultClient, url)
 			if err != nil {
 				t.Errorf("[%s] GET %s error: %v", tp.desc, url, err)
 				return
@@ -235,7 +235,7 @@ func TestWebServer_Serve_SpecialCharDirListing(t *testing.T) {
 	baseURL, closer := serveAsync(t, cfg)
 	defer closer()
 
-	resp, err := http.Get(baseURL + "/")
+	resp, err := getURL(t.Context(), http.DefaultClient, baseURL+"/")
 	if err != nil {
 		t.Fatalf("GET / error: %v", err)
 	}

@@ -261,7 +261,7 @@ func TestWebServer_ServePathPrefix_RelativeLinks(t *testing.T) {
 	} {
 		t.Run(tc.reqPath, func(t *testing.T) {
 			reqURL := baseURL + tc.reqPath
-			resp, err := client.Get(reqURL)
+			resp, err := getURL(t.Context(), client, reqURL)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -278,7 +278,7 @@ func TestWebServer_ServePathPrefix_RelativeLinks(t *testing.T) {
 	}
 
 	reqURL := baseURL + "/e/apps/README.md?view=rich"
-	resp, err := http.Get(reqURL)
+	resp, err := getURL(t.Context(), http.DefaultClient, reqURL)
 	if err != nil {
 		t.Fatal(err)
 	}

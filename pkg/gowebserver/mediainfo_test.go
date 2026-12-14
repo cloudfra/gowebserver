@@ -536,7 +536,7 @@ func TestMediaInfoFFmpeg(t *testing.T) {
 	}
 	dir := t.TempDir()
 	out := filepath.Join(dir, "clip.mkv")
-	if b, err := exec.Command(bin, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10:duration=2",
+	if b, err := exec.CommandContext(t.Context(), bin, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10:duration=2",
 		"-metadata", "LYRICS=Line one\nLine two", "-metadata", "title=A clip", "-pix_fmt", "yuv420p", out).CombinedOutput(); err != nil {
 		t.Skipf("ffmpeg can't make a test video: %v: %s", err, b)
 	}
@@ -597,7 +597,7 @@ func TestWriteMediaFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal("ffmpeg is not installed")
 	}
-	cmd := exec.Command(bin, "-hide_banner", "-loglevel", "error", "-y",
+	cmd := exec.CommandContext(t.Context(), bin, "-hide_banner", "-loglevel", "error", "-y",
 		"-f", "lavfi", "-i", "gradients=s=640x360:c0=0x1b2a6b:c1=0xff7a59:c2=0x2bd2ff:speed=0.02:duration=4:rate=24",
 		"-f", "lavfi", "-i", "sine=frequency=330:duration=4",
 		"-pix_fmt", "yuv420p", "-c:v", "libvpx-vp9", "-b:v", "120k", "-c:a", "libopus", "-b:a", "48k",
