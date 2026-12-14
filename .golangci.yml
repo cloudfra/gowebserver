@@ -34,7 +34,7 @@ linters:
     # replaced wholesale by scripts/template-go/sync-template.sh, so re-apply
     # after every template sync.
     # - gosec
-    # - noctx
+    - noctx
     - prealloc
     - revive
     - unconvert

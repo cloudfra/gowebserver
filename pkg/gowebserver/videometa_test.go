@@ -515,7 +515,7 @@ func makeTestVideo(t *testing.T, bin, out string, chapters bool) {
 		args = append(args, "-i", meta, "-map", "0:v", "-map_metadata", "1", "-map_chapters", "1")
 	}
 	args = append(args, "-g", "10", "-pix_fmt", "yuv420p", out)
-	if b, err := exec.Command(bin, args...).CombinedOutput(); err != nil {
+	if b, err := exec.CommandContext(t.Context(), bin, args...).CombinedOutput(); err != nil {
 		t.Skipf("ffmpeg can't make a test video: %v: %s", err, b)
 	}
 }

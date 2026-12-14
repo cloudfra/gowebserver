@@ -241,7 +241,7 @@ func TestCustomIndexFolderWithAMediaName(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	ci.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	ci.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
 	body := rec.Body.String()
 	_, page, found := strings.Cut(body, "files: [")
 	files, media, ok := strings.Cut(page, "media: [")
@@ -289,7 +289,7 @@ func TestCustomIndexNullRootNoRedirectLoop(t *testing.T) {
 
 	// The client follows redirects, so a loop ends in this error rather
 	// than a status code.
-	resp, err := ts.Client().Get(ts.URL + "/missing.txt")
+	resp, err := getURL(t.Context(), ts.Client(), ts.URL+"/missing.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +405,7 @@ func writeListingResponse(t *testing.T, dir, url string, ws *writeSetup) *httpte
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	ci.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+	ci.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, url, nil))
 	return rec
 }
 

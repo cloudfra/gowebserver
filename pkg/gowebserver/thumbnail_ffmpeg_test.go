@@ -167,7 +167,7 @@ func TestThumbnailFFmpegVideo(t *testing.T) {
 	}
 	dir := t.TempDir()
 	video := filepath.Join(dir, "clip.mp4")
-	if out, err := exec.Command(bin, "-hide_banner", "-loglevel", "error", "-nostdin",
+	if out, err := exec.CommandContext(t.Context(), bin, "-hide_banner", "-loglevel", "error", "-nostdin",
 		"-f", "lavfi", "-i", "color=c=green:size=320x180:rate=10:duration=12",
 		"-c:v", "libx264", "-g", "30", "-pix_fmt", "yuv420p", video).CombinedOutput(); err != nil {
 		t.Skipf("cannot make a test video: %v: %s", err, out)

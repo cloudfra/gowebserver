@@ -17,6 +17,7 @@ package gowebserver
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -86,8 +87,8 @@ func gunzip(t *testing.T, b []byte) string {
 	return string(out)
 }
 
-func gzipGet(h http.Handler, header http.Header) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+func gzipGet(ctx context.Context, h http.Handler, header http.Header) *httptest.ResponseRecorder {
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
 	for k, v := range header {
 		req.Header[k] = v
 	}
@@ -107,7 +108,7 @@ func TestGzipHandler(t *testing.T) {
 	gz := http.Header{"Accept-Encoding": {"gzip, deflate"}}
 
 	t.Run("compresses a page", func(t *testing.T) {
-		rec := gzipGet(html, gz)
+		rec := gzipGet(t.Context(), html, gz)
 		if got := rec.Header().Get("Content-Encoding"); got != "gzip" {
 			t.Fatalf("Content-Encoding %q, want gzip", got)
 		}
@@ -123,7 +124,7 @@ func TestGzipHandler(t *testing.T) {
 	})
 
 	t.Run("plain for a client without gzip", func(t *testing.T) {
-		rec := gzipGet(html, nil)
+		rec := gzipGet(t.Context(), html, nil)
 		if got := rec.Header().Get("Content-Encoding"); got != "" {
 			t.Errorf("Content-Encoding %q", got)
 		}
@@ -142,7 +143,7 @@ func TestGzipHandler(t *testing.T) {
 				t.Error(err)
 			}
 		}))
-		rec := gzipGet(img, gz)
+		rec := gzipGet(t.Context(), img, gz)
 		if got := rec.Header().Get("Content-Encoding"); got != "" {
 			t.Errorf("Content-Encoding %q", got)
 		}
@@ -159,7 +160,7 @@ func TestGzipHandler(t *testing.T) {
 				t.Error(err)
 			}
 		}))
-		rec := gzipGet(enc, gz)
+		rec := gzipGet(t.Context(), enc, gz)
 		if got := rec.Header().Get("Content-Encoding"); got != "br" || rec.Body.String() != page {
 			t.Errorf("Content-Encoding %q, body changed %v", got, rec.Body.String() != page)
 		}
@@ -173,7 +174,7 @@ func TestGzipHandler(t *testing.T) {
 				t.Error(err)
 			}
 		}))
-		rec := gzipGet(small, gz)
+		rec := gzipGet(t.Context(), small, gz)
 		if got := rec.Header().Get("Content-Encoding"); got != "" || rec.Body.String() != "hi" {
 			t.Errorf("Content-Encoding %q, body %q", got, rec.Body.String())
 		}
@@ -188,7 +189,7 @@ func TestGzipHandlerServeContent(t *testing.T) {
 		http.ServeContent(w, r, "file.txt", time.Unix(0, 0), strings.NewReader(text))
 	}))
 
-	rec := gzipGet(h, http.Header{"Accept-Encoding": {"gzip"}})
+	rec := gzipGet(t.Context(), h, http.Header{"Accept-Encoding": {"gzip"}})
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "gzip" {
 		t.Fatalf("status %d, Content-Encoding %q", rec.Code, rec.Header().Get("Content-Encoding"))
 	}
@@ -202,12 +203,12 @@ func TestGzipHandlerServeContent(t *testing.T) {
 		t.Error("body changed by compression")
 	}
 
-	rec = gzipGet(h, http.Header{"Accept-Encoding": {"gzip"}, "Range": {"bytes=0-9"}})
+	rec = gzipGet(t.Context(), h, http.Header{"Accept-Encoding": {"gzip"}, "Range": {"bytes=0-9"}})
 	if rec.Code != http.StatusPartialContent || rec.Header().Get("Content-Encoding") != "" || rec.Body.String() != text[:10] {
 		t.Errorf("range: status %d, Content-Encoding %q, body %q", rec.Code, rec.Header().Get("Content-Encoding"), rec.Body.String())
 	}
 
-	rec = gzipGet(h, http.Header{"Accept-Encoding": {"gzip"}, "If-None-Match": {`W/"v1"`}})
+	rec = gzipGet(t.Context(), h, http.Header{"Accept-Encoding": {"gzip"}, "If-None-Match": {`W/"v1"`}})
 	if rec.Code != http.StatusNotModified {
 		t.Errorf("revalidation with the weak ETag: status %d", rec.Code)
 	}
@@ -231,7 +232,7 @@ func TestGzipHandlerListing(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	rec := gzipGet(gzipHandler(measured(t, mc, h, handlerFile)), http.Header{"Accept-Encoding": {"gzip"}})
+	rec := gzipGet(t.Context(), gzipHandler(measured(t, mc, h, handlerFile)), http.Header{"Accept-Encoding": {"gzip"}})
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "gzip" {
 		t.Fatalf("status %d, header %v", rec.Code, rec.Header())
 	}

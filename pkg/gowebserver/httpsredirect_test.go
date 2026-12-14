@@ -92,7 +92,7 @@ func startRedirectTLSServer(t *testing.T, to redirectTimeouts, h http.Handler) (
 // the response body; the connection is closed at the end of the test.
 func rawExchange(t *testing.T, addr, request string) *http.Response {
 	t.Helper()
-	c, err := net.Dial("tcp", addr)
+	c, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
 	mustNoError(t, err)
 	t.Cleanup(func() { closeLogged(t, c) })
 	mustNoError(t, c.SetDeadline(time.Now().Add(10*time.Second)))
@@ -223,7 +223,7 @@ func TestHTTPSRedirectListener_Metrics(t *testing.T) {
 	// TLS isn't counted.
 	client := srv.Client()
 	client.Timeout = 5 * time.Second
-	resp, err := client.Get(srv.URL)
+	resp, err := getURL(t.Context(), client, srv.URL)
 	mustNoError(t, err)
 	mustNoError(t, resp.Body.Close())
 
@@ -247,7 +247,7 @@ func TestHTTPSRedirectListener_ClientFollowsToTLSAndHTTP2(t *testing.T) {
 	// The test server's client trusts its certificate and speaks HTTP/2.
 	client := srv.Client()
 	client.Timeout = 5 * time.Second
-	resp, err := client.Get("http://" + addr + "/dir/file.txt?v=1")
+	resp, err := getURL(t.Context(), client, "http://"+addr+"/dir/file.txt?v=1")
 	mustNoError(t, err)
 	defer closeLogged(t, resp.Body)
 	body, err := io.ReadAll(resp.Body)
@@ -265,7 +265,7 @@ func TestHTTPSRedirectListener_TLSUnchanged(t *testing.T) {
 	client := srv.Client()
 	client.Timeout = 5 * time.Second
 	for range 3 {
-		resp, err := client.Get(srv.URL + "/x?y=z")
+		resp, err := getURL(t.Context(), client, srv.URL+"/x?y=z")
 		mustNoError(t, err)
 		body, err := io.ReadAll(resp.Body)
 		mustNoError(t, err)
@@ -295,7 +295,7 @@ func TestHTTPSRedirectListener_StalledClientsAreClosed(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, _ := startRedirectTLSServer(t, tc.to, nil)
-			c, err := net.Dial("tcp", srv.Listener.Addr().String())
+			c, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Listener.Addr().String())
 			mustNoError(t, err)
 			defer closeLogged(t, c)
 			if tc.send != "" {
@@ -305,7 +305,7 @@ func TestHTTPSRedirectListener_StalledClientsAreClosed(t *testing.T) {
 
 			client := srv.Client()
 			client.Timeout = 5 * time.Second
-			resp, err := client.Get(srv.URL + "/")
+			resp, err := getURL(t.Context(), client, srv.URL+"/")
 			mustNoError(t, err)
 			mustNoError(t, resp.Body.Close())
 			expectEqual(t, http.StatusOK, resp.StatusCode, "another client's status")
@@ -349,7 +349,7 @@ func TestHTTPSRedirectListener_SlowTransfersAreNotCut(t *testing.T) {
 	client := srv.Client()
 	client.Timeout = 10 * time.Second
 
-	resp, err := client.Get(srv.URL + "/download")
+	resp, err := getURL(t.Context(), client, srv.URL+"/download")
 	mustNoError(t, err)
 	body, err := io.ReadAll(resp.Body)
 	mustNoError(t, err)
@@ -366,7 +366,7 @@ func TestHTTPSRedirectListener_SlowTransfersAreNotCut(t *testing.T) {
 		}
 		mustNoError(t, pw.Close())
 	}()
-	resp, err = client.Post(srv.URL+"/upload", "application/octet-stream", pr)
+	resp, err = postURL(t.Context(), client, srv.URL+"/upload", "application/octet-stream", pr)
 	mustNoError(t, err)
 	body, err = io.ReadAll(resp.Body)
 	mustNoError(t, err)
@@ -384,7 +384,7 @@ func TestNewHTTPServerTimeouts(t *testing.T) {
 }
 
 func TestHTTPSRedirectListener_CloseUnblocksAccept(t *testing.T) {
-	inner, err := net.Listen("tcp", "127.0.0.1:0")
+	inner, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	mustNoError(t, err)
 	l, err := newHTTPSRedirectListener(inner, nil, time.Second, time.Second)
 	mustNoError(t, err)

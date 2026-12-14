@@ -15,6 +15,7 @@
 package gowebserver
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -43,7 +44,7 @@ func TestServeAndDie(t *testing.T) {
 	baseURL, closer := serveAsync(t, &Config{Debug: Debug{Shutdown: true}})
 	defer closer()
 
-	if resp, err := http.Get(baseURL + "/diediedie"); err == nil || resp != nil {
+	if resp, err := getURL(t.Context(), http.DefaultClient, baseURL+"/diediedie"); err == nil || resp != nil {
 		t.Errorf("got response when server should be dead., Response: %v, Err: %s", resp, err)
 		if resp != nil {
 			if err := resp.Body.Close(); err != nil {
@@ -52,7 +53,7 @@ func TestServeAndDie(t *testing.T) {
 		}
 	}
 
-	if resp, err := http.Get(baseURL); err == nil || resp != nil {
+	if resp, err := getURL(t.Context(), http.DefaultClient, baseURL); err == nil || resp != nil {
 		t.Errorf("got response when server should be dead., Response: %v, Err: %s", resp, err)
 		if resp != nil {
 			if err := resp.Body.Close(); err != nil {
@@ -66,13 +67,13 @@ func TestDieDieDieDisabled(t *testing.T) {
 	baseURL, closer := serveAsync(t, &Config{})
 	defer closer()
 
-	resp, err := http.Get(baseURL + "/diediedie")
+	resp, err := getURL(t.Context(), http.DefaultClient, baseURL+"/diediedie")
 	if resp.StatusCode != http.StatusOK || err != nil {
 		t.Errorf("got error response, Response: %v, Err: %s", resp, err)
 	}
 	defer closeLogged(t, resp.Body)
 
-	resp, err = http.Get(baseURL)
+	resp, err = getURL(t.Context(), http.DefaultClient, baseURL)
 	if resp.StatusCode != http.StatusOK || err != nil {
 		t.Errorf("server should still be alive, Response: %v, Err: %s", resp, err)
 	}
@@ -150,7 +151,7 @@ func TestWebServer_Serve_Multi(t *testing.T) {
 	for _, tc := range testCases {
 		tc := tc
 		t.Run(tc.url, func(t *testing.T) {
-			resp, err := http.Get(tc.url)
+			resp, err := getURL(t.Context(), http.DefaultClient, tc.url)
 			if err != nil {
 				t.Error(err)
 			} else {
@@ -184,7 +185,7 @@ func TestWebServer_Serve_Multi(t *testing.T) {
 	for _, tc := range listCases {
 		tc := tc
 		t.Run(tc.url, func(t *testing.T) {
-			resp, err := http.Get(tc.url)
+			resp, err := getURL(t.Context(), http.DefaultClient, tc.url)
 			if err != nil {
 				t.Error(err)
 				return
@@ -316,7 +317,7 @@ func TestWebServer_Serve(t *testing.T) {
 			defer closer()
 
 			for _, path := range tc.paths {
-				resp, err := http.Get(baseURL + path)
+				resp, err := getURL(t.Context(), http.DefaultClient, baseURL+path)
 				if err != nil {
 					t.Error(err)
 					continue
@@ -365,7 +366,7 @@ func gitMountSource(t *testing.T) string {
 	git := func(dir string, args ...string) {
 		// An identity of its own rather than whatever the machine running the
 		// test has configured.
-		cmd := exec.Command("git", append([]string{"-c", "user.name=gowebserver test", "-c", "user.email=gowebserver@example.com"}, args...)...)
+		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-c", "user.name=gowebserver test", "-c", "user.email=gowebserver@example.com"}, args...)...)
 		cmd.Dir = dir
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %s: %s\n%s", strings.Join(args, " "), err, out)
@@ -406,7 +407,7 @@ func serveAsync(tb testing.TB, cfg *Config) (string, func()) {
 	}
 
 	baseURL := fmt.Sprintf("http://localhost:%d", httpPort)
-	if err := waitAvailable(baseURL); err != nil {
+	if err := waitAvailable(tb.Context(), baseURL); err != nil {
 		tb.Error(err)
 	}
 
@@ -417,9 +418,9 @@ func serveAsync(tb testing.TB, cfg *Config) (string, func()) {
 	}
 }
 
-func waitAvailable(url string) error {
+func waitAvailable(ctx context.Context, url string) error {
 	for range 10 {
-		resp, err := http.Get(url)
+		resp, err := getURL(ctx, http.DefaultClient, url)
 		if err != nil {
 			time.Sleep(time.Millisecond * 100)
 			continue
@@ -512,7 +513,7 @@ func TestServeWriteNoRoot(t *testing.T) {
 	a := postWrite(t, http.MethodPost, baseURL+"/e/?write", "application/json", deleteBody(t, "site.js"), nil)
 	assert.Equal(t, http.StatusForbidden, a.status, a.body)
 	assert.Equal(t, map[string]string{"error": "read-only", "reason": "archive"}, writeError(t, a))
-	resp, err := http.Get(baseURL + "/e/site.js")
+	resp, err := getURL(t.Context(), http.DefaultClient, baseURL+"/e/site.js")
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 	assert.Equal(t, http.StatusOK, resp.StatusCode)

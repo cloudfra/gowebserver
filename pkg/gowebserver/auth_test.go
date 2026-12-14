@@ -72,7 +72,7 @@ func TestAuthHandler(t *testing.T) {
 			if target == "" {
 				target = "/"
 			}
-			req := httptest.NewRequest(http.MethodGet, target, nil)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
 			if tc.key != "" {
 				req.Header.Set(apiKeyHeader, tc.key)
 			}
@@ -120,7 +120,7 @@ func TestServePreflightAheadOfAuth(t *testing.T) {
 	})
 	defer closer()
 
-	pre, err := http.NewRequest(http.MethodOptions, baseURL+"/", nil)
+	pre, err := http.NewRequestWithContext(t.Context(), http.MethodOptions, baseURL+"/", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestServePreflightAheadOfAuth(t *testing.T) {
 		{target: "/", cred: true, want: http.StatusOK},
 		{target: authTestMetricsPath, want: http.StatusOK},
 	} {
-		req, err := http.NewRequest(http.MethodGet, baseURL+tc.target, nil)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+tc.target, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

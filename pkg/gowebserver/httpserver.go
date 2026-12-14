@@ -15,6 +15,7 @@
 package gowebserver
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net"
@@ -243,7 +244,12 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		serverMux.Handle("/"+diagEndpoint, diagHandler)
 	}
 
-	httpSocket, err := net.Listen("tcp", ws.httpAddr)
+	// Serve's public API takes no context of its own, so the sockets are
+	// opened with a listen that has nothing to cancel against.
+	listenCtx := context.Background()
+	var listenConfig net.ListenConfig
+
+	httpSocket, err := listenConfig.Listen(listenCtx, "tcp", ws.httpAddr)
 	if err != nil {
 		return err
 	}
@@ -254,7 +260,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		}
 	}()
 
-	httpsSocket, err := net.Listen("tcp", ws.httpsAddr)
+	httpsSocket, err := listenConfig.Listen(listenCtx, "tcp", ws.httpsAddr)
 	if err != nil {
 		return err
 	}
