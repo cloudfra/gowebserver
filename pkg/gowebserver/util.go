@@ -21,6 +21,7 @@ import (
 	"io"
 	"log/slog"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -43,8 +44,10 @@ func isBenignSyncError(err error) bool {
 	return errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.ENOTTY)
 }
 
+// checkError reports err, except for the errors a server returns once it has
+// been closed, which is how Serve ends rather than going wrong.
 func checkError(err error) {
-	if err != nil {
+	if err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
 		slog.Error("error", "error", err)
 		if syncErr := zap.S().Sync(); syncErr != nil && !isBenignSyncError(syncErr) {
 			slog.Error("failed to sync logger after reporting error", "error", syncErr)
