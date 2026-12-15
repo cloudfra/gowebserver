@@ -73,10 +73,13 @@ func (h *writeHandler) renameItems(ctx context.Context, dir string, names []stri
 		}
 		return results
 	}
-	// Config.validate accepted the zone at startup.
-	loc, err := time.LoadLocation(h.ws.cfg.Rename.Zone)
-	if err != nil {
-		loc = time.Local
+	// An empty zone is the machine's own, which time.LoadLocation("") is
+	// not: that one is UTC. Config.validate accepted the name at startup.
+	loc := time.Local
+	if zone := h.ws.cfg.Rename.Zone; zone != "" {
+		if z, err := time.LoadLocation(zone); err == nil {
+			loc = z
+		}
 	}
 	// The folder's file names, read once: they say which names are in
 	// use and which files are sidecars.
@@ -158,7 +161,7 @@ func (h *writeHandler) renamePlan(ctx context.Context, dir, name string, files m
 	}
 	ext := path.Ext(name)
 	stem := name[:len(name)-len(ext)]
-	year, month, day, clock := renameTaken(miTaken(mi), info, loc)
+	year, month, day, clock := renameTaken(takenWhen(mi), info, loc)
 	v := renameValues{
 		year: year, month: month, day: day,
 		original: renameOriginal(tokens, stem),
@@ -186,9 +189,9 @@ func (h *writeHandler) renamePlan(ctx context.Context, dir, name string, files m
 	return plan
 }
 
-// miTaken is a document's date and time, "" for a file whose metadata
+// takenWhen is a document's date and time, "" for a file whose metadata
 // couldn't be read or says nothing.
-func miTaken(mi *mediaInfo) string {
+func takenWhen(mi *mediaInfo) string {
 	if mi == nil {
 		return ""
 	}

@@ -176,7 +176,10 @@ func renderTokens(tokens []renameToken, v renameValues) (string, int) {
 		}
 		s := v.date(t.kind)
 		if t.kind == 'v' {
-			s = v.value(t.name)
+			// Sanitized as it goes in: a value the file said is the one
+			// thing in a name that can hold a character a name can't, and
+			// a two byte rune made one byte moves where the date ends.
+			s = renameSanitizeValue(v.value(t.name))
 		}
 		if s == "" {
 			sep.Reset()
@@ -361,19 +364,30 @@ func renameTrack(value string) string {
 	return fmt.Sprintf("%02d", n)
 }
 
+// renameSanitizeValue is a value the file said (its name, what its
+// metadata holds) with what a file name can't hold replaced by "-".
+// Rendering sanitizes each value as it goes in, so where renderRename
+// says a date ends stays a place in the name that is stored.
+func renameSanitizeValue(s string) string {
+	return strings.Map(renameSanitizeRune, s)
+}
+
+// renameSanitizeRune is renameSanitized's character by character half.
+func renameSanitizeRune(r rune) rune {
+	switch {
+	case r == '/' || r == '\\':
+		return '-'
+	case unicode.IsControl(r) || strings.ContainsRune(`<>:"|?*`, r):
+		return '-'
+	}
+	return r
+}
+
 // renameSanitized is a name value with what a file name can't hold
 // replaced by "-": path separators, control characters, the rare
 // characters Windows refuses, and trailing dots and spaces.
 func renameSanitized(s string) string {
-	return strings.TrimRight(strings.Map(func(r rune) rune {
-		switch {
-		case r == '/' || r == '\\':
-			return '-'
-		case unicode.IsControl(r) || strings.ContainsRune(`<>:"|?*`, r):
-			return '-'
-		}
-		return r
-	}, s), ". ")
+	return strings.TrimRight(renameSanitizeValue(s), ". ")
 }
 
 // renameKinds are the rule kinds beside mediaKind's name of one.

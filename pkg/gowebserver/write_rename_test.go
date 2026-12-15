@@ -366,6 +366,23 @@ func TestRenamePatternValues(t *testing.T) {
 	assert.Equal(t, "2024-05-01", name)
 }
 
+// TestRenamePatternValueSanitized checks a value the file said is
+// cleaned before it goes into the name, so where renderRename says a
+// date ends is still a place in the name that gets stored.
+func TestRenamePatternValueSanitized(t *testing.T) {
+	tokens, err := parseRenamePattern("$original YYYY-MM-DD")
+	require.NoError(t, err)
+	// NEL: two bytes in UTF-8, a control character, and one thing a
+	// file name can't hold; it becomes the "-" of the name.
+	name, timeAt := renderRename(tokens, renameValues{original: "a\u0085b", year: "2024", month: "05", day: "01"})
+	assert.Equal(t, "a-b 2024-05-01", name)
+
+	// The offset is used to slice the stored base, so a name cleaned
+	// after rendering would put it past the end.
+	plan := renamePlan{base: renameSanitized(name), ext: ".txt", timeAt: timeAt}
+	assert.True(t, renameHasTimed(map[string]bool{"a-b 2024-05-01_18-45-10.txt": true}, nil, plan))
+}
+
 func TestRenameOriginal(t *testing.T) {
 	tokens, err := parseRenamePattern("YYYY-MM-DD $original")
 	require.NoError(t, err)
