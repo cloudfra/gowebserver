@@ -15,7 +15,8 @@
 // the front. Two fingers pinch it between the same size bounds, and
 // pinching past the maximum grows it toward the whole screen: let go
 // past half that far over, or flick it outward, and it goes full
-// screen. A video plays on, muted, with play/pause, a sound button
+// screen; a pinch the browser takes away mid-gesture does not, it
+// springs back. A video plays on, muted, with play/pause, a sound button
 // (with the option on, the front video alone is audible), close and
 // full screen, and Escape in it closes it. Full screen hands
 // the item to the slideshow (its bar button, a double click on the PIP,
@@ -330,14 +331,15 @@ function pips() {
     });
   }
 
-  // The fingers let go: past half, or flicked outward past the
-  // maximum, p goes full screen from where it stands; otherwise it
-  // springs back to the pinch's own size and what's left of the
-  // fingers goes on dragging it.
-  function finishPinch(p) {
+  // The fingers let go (cancel is the browser taking the gesture
+  // away, which is nobody's decision to go full screen): past half, or
+  // flicked outward past the maximum, p goes full screen from where it
+  // stands; otherwise it springs back to the pinch's own size and
+  // what's left of the fingers goes on dragging it.
+  function finishPinch(p, cancel) {
     p.pinch = null;
     p.el.classList.remove('dragging');
-    if ((p.pinProg >= 0.5 || (p.pinOver && p.pinVel > PIP_FLICK)) && !p.gone && !slideshow.isOpen()) {
+    if (!cancel && (p.pinProg >= 0.5 || (p.pinOver && p.pinVel > PIP_FLICK)) && !p.gone && !slideshow.isOpen()) {
       others(p, 0);
       full(p);
       return;
@@ -350,7 +352,7 @@ function pips() {
       setTimeout(function () { p.el.classList.remove('pinch-back'); }, PIP_SNAP_MS);
     }
     fit(p);
-    if (p.pts.size === 1) {
+    if (!cancel && p.pts.size === 1) {
       var id = Array.from(p.pts.keys())[0], pt = p.pts.get(id);
       start(p, { pointerId: id, clientX: pt.x, clientY: pt.y }, 'move');
     }
@@ -526,20 +528,22 @@ function pips() {
       }
       fit(p);
     });
-    function end(ev) {
+    function end(ev, cancel) {
       var pinching = p.pinch && p.pinch.ids.indexOf(ev.pointerId) >= 0;
       p.pts.delete(ev.pointerId);
       try { el.releasePointerCapture(ev.pointerId); } catch (err) { }
       if (pinching) {
-        finishPinch(p);
+        finishPinch(p, cancel);
         return;
       }
       if (!p.drag || ev.pointerId !== p.drag.id) return;
       p.drag = null;
       el.classList.remove('dragging');
     }
-    el.addEventListener('pointerup', end);
-    el.addEventListener('pointercancel', end);
+    el.addEventListener('pointerup', function (ev) { end(ev, false); });
+    // The browser took the gesture (a system edge, a scroll it kept):
+    // that says nothing about how big the PIP should be.
+    el.addEventListener('pointercancel', function (ev) { end(ev, true); });
     el.addEventListener('dblclick', function (ev) {
       if (ev.target && ev.target.closest && (ev.target.closest('.pip-btn') || ev.target.closest('.pip-resize') || ev.target.closest('.pip-h'))) return;
       full(p);

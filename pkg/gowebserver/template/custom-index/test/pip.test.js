@@ -835,3 +835,23 @@ test('an outward flick past the maximum commits it, however little past', async 
   b.fire('pointerup', spread(0.4));
   assert.equal(g.hands.length, 1, 'the flick commits it');
 });
+
+test('a pinch the browser takes away mid-overshoot springs back rather than going full screen', async () => {
+  const g = setup();
+  await g.arrive();
+  g.tile('p3.jpg').fire('keydown', { key: 'p' });
+  const b = g.pips()[0];
+  const w0 = parseFloat(b.style.width), ratio = w0 / parseFloat(b.style.height);
+  const maxW = Math.min(1280 / 2, (800 / 2) * ratio);
+  const cx = parseFloat(b.style.left) + w0 / 2, cy = parseFloat(b.style.top) + w0 / 2;
+  const over = (f) => finger(2, cx + (maxW * (1 + 0.35 * f) / w0) * 60, cy);
+  b.fire('pointerdown', finger(1, cx - 30, cy));
+  b.fire('pointerdown', finger(2, cx + 30, cy));
+  b.fire('pointermove', over(0.8));   // far past the half way to full screen
+  // A system gesture wins: both fingers' pointercancel, not a release.
+  b.fire('pointercancel', finger(1, cx - 30, cy));
+  b.fire('pointercancel', over(0.8));
+  assert.equal(g.hands.length, 0, 'nobody let go, so nothing commits');
+  assert.ok(b.isConnected, 'the PIP is still there');
+  assert.ok(Math.abs(parseFloat(b.style.width) - maxW) < 1.5, 'sprung back to the maximum: ' + b.style.width);
+});
