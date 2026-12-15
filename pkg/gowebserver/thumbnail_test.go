@@ -106,7 +106,7 @@ func withOrientation(jpg []byte, o byte) []byte {
 	}
 	payload := append([]byte("Exif\x00\x00"), tiff...)
 	seg := make([]byte, 0, 4+len(payload))
-	seg = append(seg, 0xFF, 0xE1, byte((len(payload)+2)>>8), byte(len(payload)+2)) // #nosec G115 -- fixture data, far below the limit
+	seg = append(seg, 0xFF, 0xE1, sz8((len(payload)+2)>>8), sz8(len(payload)+2))
 	seg = append(seg, payload...)
 	out := append([]byte{}, jpg[:2]...)
 	out = append(out, seg...)
