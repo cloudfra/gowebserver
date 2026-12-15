@@ -171,6 +171,19 @@ func TestUploadCollision(t *testing.T) {
 	assert.Equal(t, "new", string(b))
 }
 
+// TestUploadCopyKeepsAFileThatGotThereFirst checks the copy a
+// filesystem that takes no hard links uses keeps the promise the hard
+// link path makes: a name that appeared after the look is not replaced.
+func TestUploadCopyKeepsAFileThatGotThereFirst(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	staged, final := filepath.Join(dir, "staged.dat"), filepath.Join(dir, "final.dat")
+	writeFile(t, staged, "new")
+	writeFile(t, final, "old")
+	assert.ErrorIs(t, copyStagedFile(staged, final), os.ErrExist)
+	assert.Equal(t, "old", string(mustFile(t, final)))
+	assert.Equal(t, []string{"final.dat", "staged.dat"}, folderNames(t, dir), "the half-written copy is left behind")
+}
+
 func TestUploadToSubfolder(t *testing.T) {
 	dir, _ := writeTestDir(t)
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "pics"), 0o0750))

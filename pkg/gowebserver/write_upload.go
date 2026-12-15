@@ -291,6 +291,13 @@ func copyStagedFile(from, to string) error {
 		dropTmp(tmp.Name())
 		return err
 	}
+	// os.Rename would take the copy for the file it is replacing, which
+	// is what the hard link above refuses to do; the window between the
+	// look and the move is as small as a linkless filesystem allows.
+	if _, err := os.Lstat(to); err == nil {
+		dropTmp(tmp.Name())
+		return os.ErrExist
+	}
 	if err := os.Rename(tmp.Name(), to); err != nil {
 		dropTmp(tmp.Name())
 		return err

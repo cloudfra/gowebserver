@@ -364,6 +364,9 @@ func (s *uploadStore) moveInto(it *uploadItem) (string, string, error) {
 			return "", "io", err
 		}
 		if err := moveStagedFile(it.staged, to); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				continue // it appeared after the look: the next counter
+			}
 			return "", "io", err
 		}
 		s.dropStaged(it)
