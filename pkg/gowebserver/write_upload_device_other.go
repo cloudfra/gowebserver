@@ -16,7 +16,9 @@
 
 package gowebserver
 
-// sameDevice says nothing about Windows and friends' mounts, so an
-// upload's staging stays under the mount root and its commit may come
-// to a copy instead of a link.
-func sameDevice(_, _ string) bool { return false }
+// sameDevice says nothing about Windows and friends' mounts, so it says
+// yes: the staging stays under the mount root, and a commit that turns
+// out to cross a volume comes to a copy instead of a link. Saying no
+// would leave a staging area in every folder, where the scan for what
+// a restart left behind wouldn't find it.
+func sameDevice(_, _ string) bool { return true }
