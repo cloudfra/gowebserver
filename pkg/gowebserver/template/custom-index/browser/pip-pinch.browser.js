@@ -22,9 +22,21 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { serve, open, png } = require('../../browser.js');
 
+// With SHOT_DIR set to a folder, the test also saves what it looks like
+// at each step; unset, as the plain run is, it saves nothing.
+const SHOTS = process.env.SHOT_DIR || '';
+
 let srv, b;
+
+async function shot(p, name) {
+  if (!SHOTS) return;
+  fs.mkdirSync(SHOTS, { recursive: true });
+  await p.screenshot({ path: path.join(SHOTS, (b.name === 'chromium' ? '' : b.name + '-') + name + '.png') });
+}
 
 test.before(async () => {
   const files = {};
@@ -80,7 +92,7 @@ test('a pinch out lifts the tile, keeps pinching its PIP, and past the largest s
     const half = await p.evaluate(() => Math.min(innerWidth / 2, innerHeight / 2 * (document.querySelector('.pip').getBoundingClientRect().width / document.querySelector('.pip').getBoundingClientRect().height)));
     pip = await box(p, '.pip');
     assert.ok(Math.abs(pip.w - half) < 2, 'the largest size, a quarter of the window: ' + pip.w);
-    await p.screenshot({ path: process.env.SHOT_DIR + '/pip-pinch-max.png' });
+    await shot(p, 'pip-pinch-max');
     // Further still: the preview of the full screen, the PIP still one.
     await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchMove',
@@ -90,12 +102,12 @@ test('a pinch out lifts the tile, keeps pinching its PIP, and past the largest s
     const big = await box(p, '.pip');
     assert.ok(big.w > pip.w + 100, 'the overshoot previews it: ' + big.w);
     assert.equal(await p.locator('#ss').count(), 0, 'not yet');
-    await p.screenshot({ path: process.env.SHOT_DIR + '/pip-pinch-over.png' });
+    await shot(p, 'pip-pinch-over');
     // Let go: the whole screen, from this picture.
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await p.waitForSelector('#ss-stage img');
     assert.equal(await p.locator('.pip').count(), 0, 'the PIP is gone, not put back');
-    await p.screenshot({ path: process.env.SHOT_DIR + '/pip-pinch-full.png' });
+    await shot(p, 'pip-pinch-full');
   } finally {
     await ctx.close();
   }
