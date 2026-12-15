@@ -243,7 +243,9 @@ var diagCSS = regexp.MustCompile(`^(none|block|flex|grid|inline|inline-block|inl
 // "Alice beach" is made of ordinary ones. Numbers and true/false are
 // always fine; a field missing here can't be text.
 var diagClientText = map[string]func(string) bool{
-	"kind":    diagEnum("grid", "strip"),
+	"kind": diagEnum("grid", "strip"),
+	// A picture in picture opening, going full screen or closing.
+	"state":   diagEnum("open", "full", "close"),
 	"phase":   diagEnum("metadata", "frame"),
 	"cache":   diagEnum("hit", "net"),
 	"why":     diagEnum("no thumbnails", "no metadata in 10s"),
@@ -265,7 +267,7 @@ var diagClientFields = map[string]bool{
 	"thumbs": true, "videoThumbs": true, "vw": true, "vh": true, "dpr": true, "proto": true, "loading": true,
 	"queued": true, "rect": true, "display": true, "opacity": true, "children": true, "ready": true,
 	"err": true, "plain": true, "tiles": true, "why": true, "size": true, "bytes": true, "cache": true,
-	"timing": true, "line": true, "col": true, "name": true, "stack": true,
+	"timing": true, "line": true, "col": true, "name": true, "stack": true, "state": true,
 }
 
 // diagClean is field k's value v when it's safe to write: a number, a

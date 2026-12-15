@@ -24,7 +24,12 @@ var folderPreviews = (function () {
 
   // A preview's item it, of the folder at url, as the grid has its items.
   function itemOf(url, it) {
-    return { url: url + it.file.split('/').map(encodeURIComponent).join('/'), video: !!it.video };
+    var file = it.file;
+    return {
+      url: url + file.split('/').map(encodeURIComponent).join('/'),
+      video: !!it.video,
+      name: decodeURIComponent(file.slice(file.lastIndexOf('/') + 1)),
+    };
   }
 
   function next() {
@@ -510,12 +515,18 @@ function stripBubble(slides) {
   }
 
   // The bubble b, dragged: no longer the hover panel's, it's a picture in
-  // picture, its video playing on and the pointer still holding it.
+  // picture, its video playing on and the pointer still holding it. Its
+  // full screen opens the slideshow over the strip's own list.
   function detach(b, press, e) {
     bubble = null;
     hp.close();
     sync();
-    pip.add({ el: b.el, img: b.img, video: b.video, name: b.name, kind: 'strip' }, press, e);
+    var strip = b.pic.closest('.row-strip'), all = strip && strip.all;
+    var pos = all ? all.indexOf(b.pic._item) : -1;
+    pip.add({
+      el: b.el, img: b.img, video: b.video, name: b.name, kind: 'strip',
+      item: pos >= 0 ? { list: all, pos: pos } : null,
+    }, press, e);
   }
 
   function shut() {
