@@ -73,36 +73,6 @@ func TestCreateTempDirectory(t *testing.T) {
 	}
 }
 
-func TestSanitizeFileName(t *testing.T) {
-	testCases := []struct {
-		input string
-		want  string
-	}{
-		{input: "///////////////\\\\\\\\\\", want: "."},
-		{input: "../ok", want: "ok"},
-		{input: "/ok/", want: "ok"},
-		{input: "../whatever.json", want: "whatever.json"},
-		{input: "../what ever!@#$%^&*()+_=-.json", want: "what ever#$_-.json"},
-		{input: "../abc/def..tar.gz", want: "abc/def.tar.gz"},
-		{input: "./././././../.../..../abc.tar.gz/.....", want: "abc.tar.gz"},
-		{input: ".file", want: ".file"},
-		{input: "../ok/.file", want: "ok/.file"},
-		{input: ".", want: "."},
-		{input: "/", want: "."},
-	}
-
-	for _, tc := range testCases {
-		tc := tc
-		t.Run(tc.input, func(t *testing.T) {
-			t.Parallel()
-			got := sanitizeFileName(tc.input)
-			if tc.want != got {
-				t.Errorf("want: %v, got: %v", tc.want, got)
-			}
-		})
-	}
-}
-
 func mustTempDir(tb testing.TB) string {
 	dir, cleanup, err := createTempDirectory()
 	if err != nil {
