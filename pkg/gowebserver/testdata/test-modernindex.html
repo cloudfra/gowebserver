@@ -8704,6 +8704,7 @@
       
       
       
+      
 
       
       
@@ -9004,10 +9005,11 @@
         
         
         
-        function finishPinch(p) {
+        
+        function finishPinch(p, cancel) {
           p.pinch = null;
           p.el.classList.remove('dragging');
-          if ((p.pinProg >= 0.5 || (p.pinOver && p.pinVel > PIP_FLICK)) && !p.gone && !slideshow.isOpen()) {
+          if (!cancel && (p.pinProg >= 0.5 || (p.pinOver && p.pinVel > PIP_FLICK)) && !p.gone && !slideshow.isOpen()) {
             others(p, 0);
             full(p);
             return;
@@ -9020,7 +9022,7 @@
             setTimeout(function () { p.el.classList.remove('pinch-back'); }, PIP_SNAP_MS);
           }
           fit(p);
-          if (p.pts.size === 1) {
+          if (!cancel && p.pts.size === 1) {
             var id = Array.from(p.pts.keys())[0], pt = p.pts.get(id);
             start(p, { pointerId: id, clientX: pt.x, clientY: pt.y }, 'move');
           }
@@ -9196,20 +9198,22 @@
             }
             fit(p);
           });
-          function end(ev) {
+          function end(ev, cancel) {
             var pinching = p.pinch && p.pinch.ids.indexOf(ev.pointerId) >= 0;
             p.pts.delete(ev.pointerId);
             try { el.releasePointerCapture(ev.pointerId); } catch (err) { }
             if (pinching) {
-              finishPinch(p);
+              finishPinch(p, cancel);
               return;
             }
             if (!p.drag || ev.pointerId !== p.drag.id) return;
             p.drag = null;
             el.classList.remove('dragging');
           }
-          el.addEventListener('pointerup', end);
-          el.addEventListener('pointercancel', end);
+          el.addEventListener('pointerup', function (ev) { end(ev, false); });
+          
+          
+          el.addEventListener('pointercancel', function (ev) { end(ev, true); });
           el.addEventListener('dblclick', function (ev) {
             if (ev.target && ev.target.closest && (ev.target.closest('.pip-btn') || ev.target.closest('.pip-resize') || ev.target.closest('.pip-h'))) return;
             full(p);
