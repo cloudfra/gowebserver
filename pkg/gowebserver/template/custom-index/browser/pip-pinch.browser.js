@@ -74,7 +74,7 @@ test('a pinch out lifts the tile, keeps pinching its PIP, and past the largest s
   const cdp = await ctx.newCDPSession(p);
   try {
     await p.goto(srv.url);
-    await p.waitForFunction(() => document.querySelectorAll('.tile img.ready').length >= 6);
+    await p.waitForFunction(() => document.querySelectorAll('.tile.ready').length >= 6);
     const tile = await box(p, '.tile');
     const c = [tile.x + tile.w / 2, tile.y + tile.h / 2];
     // Apart, past the tear: a PIP, and both fingers still on it.
@@ -119,7 +119,7 @@ test('a pinch that only just overshoots is let go back to a PIP, and the other f
   const cdp = await ctx.newCDPSession(p);
   try {
     await p.goto(srv.url);
-    await p.waitForFunction(() => document.querySelectorAll('.tile img.ready').length >= 6);
+    await p.waitForFunction(() => document.querySelectorAll('.tile.ready').length >= 6);
     const tile = await box(p, '.tile');
     const c = [tile.x + tile.w / 2, tile.y + tile.h / 2];
     const pts = await pinch(cdp, [c[0] - 40, c[1]], [c[0] + 40, c[1]], [[4, 0], [4, 0], [6, 0], [6, 0]]);
