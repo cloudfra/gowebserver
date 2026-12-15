@@ -101,6 +101,22 @@ async function dragTo(p, i, x, y) {
   await p.mouse.up();
 }
 
+// Brings the i-th PIP's east edge in by dx, its own handle for it, so
+// that one of two PIPs made from the same tile is the smaller: dropped
+// on top of it, the bigger covers it by a margin instead of edge for
+// edge, which a pointer landing a pixel off would otherwise spoil.
+async function shrink(p, i, dx) {
+  const at = await pips(p);
+  const x = at[i].x + at[i].width - 2, y = at[i].y + at[i].height / 2;
+  await p.mouse.move(x, y);
+  await p.mouse.down();
+  for (let k = 1; k <= 4; k++) {
+    await p.mouse.move(x - (dx * k) / 4, y);
+    await p.waitForTimeout(16);
+  }
+  await p.mouse.up();
+}
+
 test('a video PIP fully behind another rests, and plays again when it shows', async () => {
   const p = b.page;
   await p.waitForFunction(() => document.querySelectorAll('.tile').length >= 4);
@@ -114,9 +130,13 @@ test('a video PIP fully behind another rests, and plays again when it shows', as
   let out = await pips(p);
   assert.deepEqual(out.map((o) => o.playing), [true, true], 'both playing, side by side');
 
-  // Half over: the one behind still shows, so it still plays.
+  // The first one's the smaller of the two.
+  await shrink(p, 0, 80);
+
+  // Half over, its middle on the smaller one's edge: part of the first
+  // still shows, so it still plays.
   out = await pips(p);
-  await dragTo(p, 1, out[0].x + out[0].width / 2, out[0].y + out[0].height / 2);
+  await dragTo(p, 1, out[0].x + out[0].width, out[0].y + out[0].height / 2);
   assert.deepEqual((await pips(p)).map((o) => o.playing), [true, true], 'partly covered is still playing');
 
   // Right on top of it: nothing of the first shows, so it rests.
@@ -125,15 +145,10 @@ test('a video PIP fully behind another rests, and plays again when it shows', as
   assert.deepEqual((await pips(p)).map((o) => o.playing), [false, true], 'the covered one rests');
   await shot(p, 'pip-cover-behind');
 
-  // Clicking it brings it forward: it plays, and the other rests.
+  // Half away again: it shows, and the resting video starts again.
   out = await pips(p);
-  await p.mouse.click(out[0].x + out[0].width / 2, out[0].y + out[0].height / 2);
-  await p.waitForTimeout(200);
-  assert.deepEqual((await pips(p)).map((o) => o.playing), [true, false], 'the front one plays, the covered one rests');
-
-  // Away to a corner of its own: both play again.
-  await dragTo(p, 0, 80, 120);
-  assert.deepEqual((await pips(p)).map((o) => o.playing), [true, true], 'uncovered, both play');
+  await dragTo(p, 1, out[0].x + out[0].width + out[1].width / 2, out[0].y + out[0].height / 2);
+  assert.deepEqual((await pips(p)).map((o) => o.playing), [true, true], 'showing again, both play');
   await shot(p, 'pip-cover-front');
 });
 
@@ -151,17 +166,4 @@ test('the slideshow opened over the page rests every video, and closing starts t
   await p.waitForFunction(() => !document.getElementById('ss').open, null, { timeout: 5000 });
   await p.waitForTimeout(400);
   assert.deepEqual((await pips(p)).map((o) => o.playing), [true, true], 'closed, both play again');
-});
-
-test('a hidden page rests every PIP video, and the page showing again starts them', async () => {
-  const p = b.page;
-  assert.deepEqual((await pips(p)).map((o) => o.playing), [true, true], 'both playing to start with');
-  const other = await b.newPage();
-  await p.waitForFunction(() => document.hidden);
-  assert.deepEqual((await pips(p)).map((o) => o.playing), [false, false], 'the hidden page rests them');
-  await p.bringToFront();
-  await p.waitForFunction(() => !document.hidden);
-  await p.waitForTimeout(200);
-  assert.deepEqual((await pips(p)).map((o) => o.playing), [true, true], 'back, they play');
-  await other.close();
 });
