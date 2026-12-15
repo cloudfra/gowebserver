@@ -1437,7 +1437,7 @@ test('a changed sheet name is asked as typed, in one word', async () => {
   assert.deepEqual(t.names(), ['Summer Party', 'Trip #1', 'IMG_0001.jpg', 'IMG_0002.jpg'], 'it sorts before Trip #1, in the folder block');
 });
 
-test('a cancelled sheet asks nothing and changes nothing', async () => {
+test('a canceled sheet asks nothing and changes nothing', async () => {
   const t = setup(mkServer([['IMG_0001.jpg', true]]), { files: MK_FILES, write: MK_OPS });
   const p = t.d.mkdirItems(['IMG_0001.jpg']);
   await t.pg.settle();

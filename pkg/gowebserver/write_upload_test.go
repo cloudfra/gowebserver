@@ -270,10 +270,10 @@ func TestUploadUndoCancelsStaged(t *testing.T) {
 
 	body, err := json.Marshal(writeRequest{Op: "undo", IDs: []string{id}})
 	require.NoError(t, err)
-	ans := postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", string(body), nil)
-	require.Equal(t, http.StatusOK, ans.status)
+	answer := postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", string(body), nil)
+	require.Equal(t, http.StatusOK, answer.status)
 	var pr pendingResponse
-	require.NoError(t, json.Unmarshal([]byte(ans.body), &pr), ans.body)
+	require.NoError(t, json.Unmarshal([]byte(answer.body), &pr), answer.body)
 	require.Len(t, pr.Results, 1)
 	assert.Equal(t, pendingStateCanceled, pr.Results[0].State)
 
@@ -301,9 +301,9 @@ func TestUploadUndoAfterCommitSaysCommitted(t *testing.T) {
 
 	body, err := json.Marshal(writeRequest{Op: "undo", IDs: []string{id}})
 	require.NoError(t, err)
-	ans := postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", string(body), nil)
+	answer := postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", string(body), nil)
 	var pr pendingResponse
-	require.NoError(t, json.Unmarshal([]byte(ans.body), &pr), ans.body)
+	require.NoError(t, json.Unmarshal([]byte(answer.body), &pr), answer.body)
 	require.Len(t, pr.Results, 1)
 	assert.Equal(t, pendingStateCommitted, pr.Results[0].State)
 }
