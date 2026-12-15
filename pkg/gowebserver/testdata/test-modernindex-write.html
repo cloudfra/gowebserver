@@ -9877,7 +9877,9 @@
 
         
         
+        
         function covered(p) {
+          if (slideshow.isOpen()) return true;
           var left = [{ x: p.x, y: p.y, w: p.w, h: p.h }];
           for (var i = list.indexOf(p) + 1; i < list.length && left.length; i++) {
             var q = list[i], keep = [];
@@ -9918,6 +9920,14 @@
 
         doc.addEventListener('visibilitychange', function () {
           hidden = !!doc.hidden;
+          list.forEach(rest);
+        }, { passive: true });
+
+        
+        
+        
+        var dlg = doc.getElementById('ss');
+        if (dlg) dlg.addEventListener('toggle', function () {
           list.forEach(rest);
         }, { passive: true });
 
