@@ -484,7 +484,8 @@ function createGrid(el) {
     pinching = null;
     p.ids.forEach(function (id) { touches.delete(id); lifted.add(id); });
     var at = { id: p.ids[0], x: p1.x, y: p1.y };
-    p.pull.free(at, { clientX: p1.x, clientY: p1.y }, { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 });
+    p.pull.free(at, { clientX: p1.x, clientY: p1.y }, { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 },
+      { id: p.ids[1], x: p2.x, y: p2.y });
   }
 
   // Heard on the document: a finger may be lifted over a PIP that took

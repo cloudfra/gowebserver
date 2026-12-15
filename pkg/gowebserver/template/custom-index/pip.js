@@ -12,7 +12,10 @@
 // hovers, the visible corner grip where it doesn't — from MIN on its
 // long side up to a quarter of the
 // window (half its width and half its height); the one touched comes to
-// the front. A video plays on, muted, with play/pause, a sound button
+// the front. Two fingers pinch it between the same size bounds, and
+// pinching past the maximum grows it toward the whole screen: let go
+// past half that far over, or flick it outward, and it goes full
+// screen. A video plays on, muted, with play/pause, a sound button
 // (with the option on, the front video alone is audible), close and
 // full screen, and Escape in it closes it. Full screen hands
 // the item to the slideshow (its bar button, a double click on the PIP,
@@ -41,6 +44,10 @@ var PIP_FALL_MS = 180;
 // The edges and corners a picture in picture resizes from: the grip in
 // that corner, or the invisible handle along it.
 var PIP_EDGES = ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw'];
+// A pinch past the largest size: FULL_PINCH times the maximum's width
+// beyond it is all it takes to reach full screen, and a pinch opening
+// faster than PIP_FLICK maximum widths a second commits on its own.
+var FULL_PINCH = 0.35, PIP_FLICK = 1.5;
 // Whether a PIP's videos play with sound (the toolbar's PIP sound
 // button, a video PIP's sound button); off until said otherwise. With
 // it on only the front video is audible, so several never talk over
@@ -243,6 +250,112 @@ function pips() {
     try { p.el.setPointerCapture(ev.pointerId); } catch (err) { }
   }
 
+  // The largest and least width p's ratio allows in the window, the
+  // same bounds fit() keeps it inside.
+  function bounds(p) {
+    var v = view();
+    var maxW = Math.max(1, Math.min(v.w / 2, (v.h / 2) * p.ratio));
+    return { v: v, maxW: maxW, minW: Math.min(maxW, p.ratio >= 1 ? MIN : MIN * p.ratio) };
+  }
+
+  // The two fingers on p start pinching it: p.pinch keeps their ids,
+  // their distance and p's width when they began, and the last
+  // sample, for a release's flick.
+  function startPinch(p) {
+    var ids = [], a = null;
+    p.pts.forEach(function (pt, id) { ids.push(id); });
+    a = p.pts.get(ids[0]);
+    var b = p.pts.get(ids[1]);
+    p.pinch = {
+      ids: ids, d0: Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)) || 1,
+      w0: p.w, w: p.w, t: performance.now(),
+    };
+    p.pinProg = 0; p.pinOver = false; p.pinVel = 0;
+    p.drag = null;
+    p.el.classList.add('dragging');
+    ids.forEach(function (id) { try { p.el.setPointerCapture(id); } catch (err) { } });
+  }
+
+  // The pinch: its scale is the fingers' distance over what it was,
+  // the middle of them where the picture goes. Up to the maximum that
+  // is all of it; past it the overshoot is the full screen's
+  // progress: p grows toward the window's own rect, the others dim
+  // and start to tip, and a release commits past half or on a flick.
+  function pinchMove(p, ev) {
+    var pt = p.pts.get(ev.pointerId);
+    if (pt) { pt.x = ev.clientX; pt.y = ev.clientY; }
+    var a = p.pts.get(p.pinch.ids[0]), b = p.pts.get(p.pinch.ids[1]);
+    if (!a || !b) return;
+    var d = Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+    var bd = bounds(p);
+    var wanted = p.pinch.w0 * d / p.pinch.d0;
+    var now = performance.now(), dt = now - p.pinch.t;
+    if (dt >= 16) {
+      p.pinVel = (wanted - p.pinch.w) / dt * 1000 / bd.maxW;
+      p.pinch.w = wanted; p.pinch.t = now;
+    }
+    var mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    if (wanted <= bd.maxW) {
+      p.w = Math.max(bd.minW, wanted);
+      p.x = mid.x - p.w / 2;
+      p.y = mid.y - p.w / p.ratio / 2;
+      p.pinProg = 0; p.pinOver = false;
+      others(p, 0);
+      fit(p);
+      return;
+    }
+    var prog = Math.min(1, (wanted / bd.maxW - 1) / FULL_PINCH);
+    p.pinProg = prog; p.pinOver = true;
+    p.w = bd.maxW;
+    p.x = mid.x - p.w / 2;
+    p.y = mid.y - p.w / p.ratio / 2;
+    fit(p);
+    // Grown toward the window's rect, in the style only: p's own
+    // numbers stop at the maximum, so a spring back is one fit.
+    var st = p.el.style, w = p.w + (bd.v.w - p.w) * prog, h = p.w / p.ratio + (bd.v.h - p.w / p.ratio) * prog;
+    st.left = Math.round(p.x + (mid.x - w / 2 - p.x) * prog) + 'px';
+    st.top = Math.round(p.y + (mid.y - h / 2 - p.y) * prog) + 'px';
+    st.width = Math.round(w) + 'px';
+    st.height = Math.round(h) + 'px';
+    others(p, prog);
+  }
+
+  // The PIPs around p as a pinch overshoots: at prog 0 back to plain,
+  // dimming and tipping as it grows.
+  function others(p, prog) {
+    list.forEach(function (q, k) {
+      if (q === p) return;
+      q.el.style.opacity = prog ? String(1 - prog) : '';
+      q.el.style.transform = prog ? 'rotate(' + ((k % 2 ? 8 : -8) * prog).toFixed(2) + 'deg)' : '';
+    });
+  }
+
+  // The fingers let go: past half, or flicked outward past the
+  // maximum, p goes full screen from where it stands; otherwise it
+  // springs back to the pinch's own size and what's left of the
+  // fingers goes on dragging it.
+  function finishPinch(p) {
+    p.pinch = null;
+    p.el.classList.remove('dragging');
+    if ((p.pinProg >= 0.5 || (p.pinOver && p.pinVel > PIP_FLICK)) && !p.gone && !slideshow.isOpen()) {
+      others(p, 0);
+      full(p);
+      return;
+    }
+    var over = p.pinOver;
+    p.pinProg = 0; p.pinOver = false; p.pinVel = 0;
+    others(p, 0);
+    if (over && !reducedMotion.matches) {
+      p.el.classList.add('pinch-back');
+      setTimeout(function () { p.el.classList.remove('pinch-back'); }, PIP_SNAP_MS);
+    }
+    fit(p);
+    if (p.pts.size === 1) {
+      var id = Array.from(p.pts.keys())[0], pt = p.pts.get(id);
+      start(p, { pointerId: id, clientX: pt.x, clientY: pt.y }, 'move');
+    }
+  }
+
   // A copy of an item for a picture in picture of its own (source as
   // add takes it): its thumbnail (low) at once, and for a video the
   // video, muted and looping, from source.at seconds.
@@ -295,7 +408,9 @@ function pips() {
   }
 
   // Makes a picture in picture of source, and returns it; the pointer
-  // that pulled it, pressed at press and now at e, drags it on. A source
+  // that pulled it, pressed at press and now at e, drags it on — or,
+  // when more names a second finger still down (the pair that pinched
+  // a tile out), the two go on pinching it. A source
   // is {el, img, video} already made (a strip's bubble, a tile's pulled
   // copy) or what to make a copy from, and:
   //   name   what it is, for its label
@@ -308,10 +423,10 @@ function pips() {
   //   center where its middle goes, if not the rect's
   //   from   the transform it was drawn with over rect (a stretch),
   //          which it springs back from
-  function add(source, press, e) {
+  function add(source, press, e, more) {
     var made = source.el ? source : copy(source);
     var el = made.el, was = el.isConnected;
-    var p = { el: el, img: made.img, video: made.video, drag: null, kind: source.kind || 'strip', item: source.item || null, url: source.url || '', name: source.name || '' };
+    var p = { el: el, img: made.img, video: made.video, drag: null, pts: new Map(), pinch: null, pinProg: 0, pinOver: false, pinVel: 0, kind: source.kind || 'strip', item: source.item || null, url: source.url || '', name: source.name || '' };
     var r = source.rect;
     if (!r) {
       var b = el.getBoundingClientRect();
@@ -374,11 +489,23 @@ function pips() {
       front(p);
       var t = ev.target;
       if (ev.button || (t.closest && t.closest('.pip-btn'))) return;
+      var seen = p.pts.has(ev.pointerId);
+      p.pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      ev.preventDefault();
+      if (p.pinch || (!seen && p.pts.size > 1)) {
+        // a second finger: no matter where the first one was holding,
+        // this is a pinch now. A third one just rides along.
+        if (!p.pinch) startPinch(p);
+        return;
+      }
       var h = t.closest && t.closest('.pip-h');
       start(p, ev, h ? 'size:' + h.dataset.edge : t.closest && t.closest('.pip-resize') ? 'size:se' : 'move');
-      ev.preventDefault();
     });
     el.addEventListener('pointermove', function (ev) {
+      if (p.pinch && p.pinch.ids.indexOf(ev.pointerId) >= 0) {
+        pinchMove(p, ev);
+        return;
+      }
       var d = p.drag;
       if (!d || ev.pointerId !== d.id) return;
       var dx = ev.clientX - d.x, dy = ev.clientY - d.y;
@@ -400,10 +527,16 @@ function pips() {
       fit(p);
     });
     function end(ev) {
+      var pinching = p.pinch && p.pinch.ids.indexOf(ev.pointerId) >= 0;
+      p.pts.delete(ev.pointerId);
+      try { el.releasePointerCapture(ev.pointerId); } catch (err) { }
+      if (pinching) {
+        finishPinch(p);
+        return;
+      }
       if (!p.drag || ev.pointerId !== p.drag.id) return;
       p.drag = null;
       el.classList.remove('dragging');
-      try { el.releasePointerCapture(ev.pointerId); } catch (err) { }
     }
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
@@ -426,10 +559,18 @@ function pips() {
     list.push(p);
     front(p);
     if (press) {
-      // The drag that pulled it out goes on.
-      start(p, { pointerId: press.id, clientX: press.x, clientY: press.y }, 'move');
-      p.x += e.clientX - press.x;
-      p.y += e.clientY - press.y;
+      // The drag that pulled it out goes on; with a second finger
+      // still down — the pair that pinched a tile out — they go on
+      // pinching this one instead, in its own pointer map.
+      p.pts.set(press.id, { x: e.clientX, y: e.clientY });
+      if (more) {
+        p.pts.set(more.id, { x: more.x, y: more.y });
+        startPinch(p);
+      } else {
+        start(p, { pointerId: press.id, clientX: press.x, clientY: press.y }, 'move');
+        p.x += e.clientX - press.x;
+        p.y += e.clientY - press.y;
+      }
     }
     fit(p);
     if (!was) doc.body.appendChild(el);
@@ -475,11 +616,11 @@ function pips() {
         from = pipStretch(source.rect.width, source.rect.height, dx, dy, both);
         made.el.style.transform = from;
       },
-      free: function (press, e, center) {
+      free: function (press, e, center, more) {
         var s = Object.assign({}, source, { center: center || source.center, from: from });
         if (made) { s.el = made.el; s.img = made.img; s.video = made.video; }
         made = null;
-        return add(s, press, e);
+        return add(s, press, e, more);
       },
       back: function () {
         var m = made;

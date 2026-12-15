@@ -1471,6 +1471,11 @@
       pointer-events: none;
     }
 
+     
+    .pip.pinch-back {
+      transition: left 0.14s cubic-bezier(.34, 1.56, .64, 1), top 0.14s cubic-bezier(.34, 1.56, .64, 1), width 0.14s cubic-bezier(.34, 1.56, .64, 1), height 0.14s cubic-bezier(.34, 1.56, .64, 1);
+    }
+
     .pip:focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
@@ -9766,6 +9771,9 @@
       
       
       
+      
+      
+      
 
       
       
@@ -9776,6 +9784,10 @@
       
       
       var PIP_EDGES = ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw'];
+      
+      
+      
+      var FULL_PINCH = 0.35, PIP_FLICK = 1.5;
       
       
       
@@ -9980,6 +9992,112 @@
 
         
         
+        function bounds(p) {
+          var v = view();
+          var maxW = Math.max(1, Math.min(v.w / 2, (v.h / 2) * p.ratio));
+          return { v: v, maxW: maxW, minW: Math.min(maxW, p.ratio >= 1 ? MIN : MIN * p.ratio) };
+        }
+
+        
+        
+        
+        function startPinch(p) {
+          var ids = [], a = null;
+          p.pts.forEach(function (pt, id) { ids.push(id); });
+          a = p.pts.get(ids[0]);
+          var b = p.pts.get(ids[1]);
+          p.pinch = {
+            ids: ids, d0: Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)) || 1,
+            w0: p.w, w: p.w, t: performance.now(),
+          };
+          p.pinProg = 0; p.pinOver = false; p.pinVel = 0;
+          p.drag = null;
+          p.el.classList.add('dragging');
+          ids.forEach(function (id) { try { p.el.setPointerCapture(id); } catch (err) { } });
+        }
+
+        
+        
+        
+        
+        
+        function pinchMove(p, ev) {
+          var pt = p.pts.get(ev.pointerId);
+          if (pt) { pt.x = ev.clientX; pt.y = ev.clientY; }
+          var a = p.pts.get(p.pinch.ids[0]), b = p.pts.get(p.pinch.ids[1]);
+          if (!a || !b) return;
+          var d = Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+          var bd = bounds(p);
+          var wanted = p.pinch.w0 * d / p.pinch.d0;
+          var now = performance.now(), dt = now - p.pinch.t;
+          if (dt >= 16) {
+            p.pinVel = (wanted - p.pinch.w) / dt * 1000 / bd.maxW;
+            p.pinch.w = wanted; p.pinch.t = now;
+          }
+          var mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+          if (wanted <= bd.maxW) {
+            p.w = Math.max(bd.minW, wanted);
+            p.x = mid.x - p.w / 2;
+            p.y = mid.y - p.w / p.ratio / 2;
+            p.pinProg = 0; p.pinOver = false;
+            others(p, 0);
+            fit(p);
+            return;
+          }
+          var prog = Math.min(1, (wanted / bd.maxW - 1) / FULL_PINCH);
+          p.pinProg = prog; p.pinOver = true;
+          p.w = bd.maxW;
+          p.x = mid.x - p.w / 2;
+          p.y = mid.y - p.w / p.ratio / 2;
+          fit(p);
+          
+          
+          var st = p.el.style, w = p.w + (bd.v.w - p.w) * prog, h = p.w / p.ratio + (bd.v.h - p.w / p.ratio) * prog;
+          st.left = Math.round(p.x + (mid.x - w / 2 - p.x) * prog) + 'px';
+          st.top = Math.round(p.y + (mid.y - h / 2 - p.y) * prog) + 'px';
+          st.width = Math.round(w) + 'px';
+          st.height = Math.round(h) + 'px';
+          others(p, prog);
+        }
+
+        
+        
+        function others(p, prog) {
+          list.forEach(function (q, k) {
+            if (q === p) return;
+            q.el.style.opacity = prog ? String(1 - prog) : '';
+            q.el.style.transform = prog ? 'rotate(' + ((k % 2 ? 8 : -8) * prog).toFixed(2) + 'deg)' : '';
+          });
+        }
+
+        
+        
+        
+        
+        function finishPinch(p) {
+          p.pinch = null;
+          p.el.classList.remove('dragging');
+          if ((p.pinProg >= 0.5 || (p.pinOver && p.pinVel > PIP_FLICK)) && !p.gone && !slideshow.isOpen()) {
+            others(p, 0);
+            full(p);
+            return;
+          }
+          var over = p.pinOver;
+          p.pinProg = 0; p.pinOver = false; p.pinVel = 0;
+          others(p, 0);
+          if (over && !reducedMotion.matches) {
+            p.el.classList.add('pinch-back');
+            setTimeout(function () { p.el.classList.remove('pinch-back'); }, PIP_SNAP_MS);
+          }
+          fit(p);
+          if (p.pts.size === 1) {
+            var id = Array.from(p.pts.keys())[0], pt = p.pts.get(id);
+            start(p, { pointerId: id, clientX: pt.x, clientY: pt.y }, 'move');
+          }
+        }
+
+        
+        
         
         function copy(source) {
           var el = doc.createElement('div');
@@ -10043,10 +10161,12 @@
         
         
         
-        function add(source, press, e) {
+        
+        
+        function add(source, press, e, more) {
           var made = source.el ? source : copy(source);
           var el = made.el, was = el.isConnected;
-          var p = { el: el, img: made.img, video: made.video, drag: null, kind: source.kind || 'strip', item: source.item || null, url: source.url || '', name: source.name || '' };
+          var p = { el: el, img: made.img, video: made.video, drag: null, pts: new Map(), pinch: null, pinProg: 0, pinOver: false, pinVel: 0, kind: source.kind || 'strip', item: source.item || null, url: source.url || '', name: source.name || '' };
           var r = source.rect;
           if (!r) {
             var b = el.getBoundingClientRect();
@@ -10109,11 +10229,23 @@
             front(p);
             var t = ev.target;
             if (ev.button || (t.closest && t.closest('.pip-btn'))) return;
+            var seen = p.pts.has(ev.pointerId);
+            p.pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+            ev.preventDefault();
+            if (p.pinch || (!seen && p.pts.size > 1)) {
+              
+              
+              if (!p.pinch) startPinch(p);
+              return;
+            }
             var h = t.closest && t.closest('.pip-h');
             start(p, ev, h ? 'size:' + h.dataset.edge : t.closest && t.closest('.pip-resize') ? 'size:se' : 'move');
-            ev.preventDefault();
           });
           el.addEventListener('pointermove', function (ev) {
+            if (p.pinch && p.pinch.ids.indexOf(ev.pointerId) >= 0) {
+              pinchMove(p, ev);
+              return;
+            }
             var d = p.drag;
             if (!d || ev.pointerId !== d.id) return;
             var dx = ev.clientX - d.x, dy = ev.clientY - d.y;
@@ -10135,10 +10267,16 @@
             fit(p);
           });
           function end(ev) {
+            var pinching = p.pinch && p.pinch.ids.indexOf(ev.pointerId) >= 0;
+            p.pts.delete(ev.pointerId);
+            try { el.releasePointerCapture(ev.pointerId); } catch (err) { }
+            if (pinching) {
+              finishPinch(p);
+              return;
+            }
             if (!p.drag || ev.pointerId !== p.drag.id) return;
             p.drag = null;
             el.classList.remove('dragging');
-            try { el.releasePointerCapture(ev.pointerId); } catch (err) { }
           }
           el.addEventListener('pointerup', end);
           el.addEventListener('pointercancel', end);
@@ -10162,9 +10300,17 @@
           front(p);
           if (press) {
             
-            start(p, { pointerId: press.id, clientX: press.x, clientY: press.y }, 'move');
-            p.x += e.clientX - press.x;
-            p.y += e.clientY - press.y;
+            
+            
+            p.pts.set(press.id, { x: e.clientX, y: e.clientY });
+            if (more) {
+              p.pts.set(more.id, { x: more.x, y: more.y });
+              startPinch(p);
+            } else {
+              start(p, { pointerId: press.id, clientX: press.x, clientY: press.y }, 'move');
+              p.x += e.clientX - press.x;
+              p.y += e.clientY - press.y;
+            }
           }
           fit(p);
           if (!was) doc.body.appendChild(el);
@@ -10210,11 +10356,11 @@
               from = pipStretch(source.rect.width, source.rect.height, dx, dy, both);
               made.el.style.transform = from;
             },
-            free: function (press, e, center) {
+            free: function (press, e, center, more) {
               var s = Object.assign({}, source, { center: center || source.center, from: from });
               if (made) { s.el = made.el; s.img = made.img; s.video = made.video; }
               made = null;
-              return add(s, press, e);
+              return add(s, press, e, more);
             },
             back: function () {
               var m = made;
@@ -11867,7 +12013,8 @@
           pinching = null;
           p.ids.forEach(function (id) { touches.delete(id); lifted.add(id); });
           var at = { id: p.ids[0], x: p1.x, y: p1.y };
-          p.pull.free(at, { clientX: p1.x, clientY: p1.y }, { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 });
+          p.pull.free(at, { clientX: p1.x, clientY: p1.y }, { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 },
+            { id: p.ids[1], x: p2.x, y: p2.y });
         }
 
         

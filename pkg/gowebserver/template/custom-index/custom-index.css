@@ -731,6 +731,12 @@ main {
   pointer-events: none;
 }
 
+/* A pinch that overshot the maximum and was let go short of full
+   screen (pip.js's finishPinch) springs back to it. */
+.pip.pinch-back {
+  transition: left 0.14s cubic-bezier(.34, 1.56, .64, 1), top 0.14s cubic-bezier(.34, 1.56, .64, 1), width 0.14s cubic-bezier(.34, 1.56, .64, 1), height 0.14s cubic-bezier(.34, 1.56, .64, 1);
+}
+
 .pip:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

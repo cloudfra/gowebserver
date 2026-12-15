@@ -318,7 +318,7 @@ test('two fingers spreading on a tile lift it out, centered on them; one finger 
   // 200 square, centered on (200, 300).
   assert.equal(p[0].style.left, '100px');
   assert.equal(p[0].style.top, '200px');
-  assert.equal(p[0].captured, 1, 'the first finger drags it on');
+  assert.equal(p[0].captured, 2, 'both fingers carry onto the PIP');
   img.fire('pointerup', finger(1, 150, 300));
   img.fire('pointerup', finger(2, 250, 300));
 });
@@ -507,13 +507,15 @@ test('the page doesn\'t scroll under a pinch, nor under the fingers dragging wha
   img.fire('pointermove', finger(2, 260, 300));
   img.fire('pointermove', finger(1, 140, 300));
   assert.equal(g.pips().length, 1);
-  assert.equal(tm(), true, 'dragging the PIP');
-  // A vertical drag of the first finger moves the PIP.
+  assert.equal(tm(), true, 'the PIP has the fingers, not the page');
+  // Both fingers carry onto the PIP and pinch it; let one go and the
+  // other drags it on.
   const pip = g.pips()[0], top = parseFloat(pip.style.top);
+  assert.equal(pip.captured, 2, 'both');
+  pip.fire('pointerup', finger(2, 260, 300));
   pip.fire('pointermove', finger(1, 140, 420));
-  assert.equal(parseFloat(pip.style.top), top + 120);
+  assert.equal(parseFloat(pip.style.top), top + 120, 'the finger left drags it');
   pip.fire('pointerup', finger(1, 140, 420));
-  img.fire('pointerup', finger(2, 260, 300));
   assert.equal(tm(), false, 'all up: scrolling again');
 });
 
@@ -684,6 +686,7 @@ test('with the option on, the front video is the audible one; the others wait', 
 function dragBy(h, dx, dy, id) {
   h.fire('pointerdown', { pointerType: 'mouse', pointerId: id, button: 0, clientX: 500, clientY: 300 });
   h.fire('pointermove', { pointerType: 'mouse', pointerId: id, buttons: 1, clientX: 500 + dx, clientY: 300 + dy });
+  h.fire('pointerup', { pointerType: 'mouse', pointerId: id, clientX: 500 + dx, clientY: 300 + dy });
 }
 const style = (b) => ['left', 'top', 'width', 'height'].reduce((o, k) => (o[k] = parseFloat(b.style[k]), o), {});
 
@@ -746,4 +749,89 @@ test('on a touch-only page the grip is still what grabs; a handle is not a doubl
   assert.equal(g.hands.length, 0, 'the handle is for grabbing, not for full screen');
   b.fire('dblclick', {});
   assert.equal(g.hands.length, 1, 'the picture itself still is');
+});
+
+// ---------- A pinch ----------
+
+// ---------- A pinch ----------
+
+test('two fingers pinch a PIP: at its ratio, centred on them, up to a quarter of the window', async () => {
+  const g = setup();
+  await g.arrive();
+  g.tile('p3.jpg').fire('keydown', { key: 'p' });
+  const b = g.pips()[0];
+  const w0 = parseFloat(b.style.width), ratio = w0 / parseFloat(b.style.height);
+  const cx = parseFloat(b.style.left) + w0 / 2, cy = parseFloat(b.style.top) + w0 / 2;
+  b.fire('pointerdown', finger(1, cx - 30, cy));
+  b.fire('pointerdown', finger(2, cx + 30, cy));
+  assert.equal(b.captured, 2, 'both fingers, on the PIP');
+  b.fire('pointermove', finger(2, cx + 60, cy)); // 90 / 60
+  let box = style(b);
+  assert.ok(Math.abs(box.width - w0 * 1.5) < 1.5, 'the pinch sizes it: ' + box.width);
+  assert.ok(Math.abs(box.height - w0 * 1.5 / ratio) < 1.5, 'at its ratio');
+  assert.ok(Math.abs(cx + 15 - (box.left + box.width / 2)) < 1.5, 'centred on the fingers');
+  // In again, past its least: the least holds, as always.
+  b.fire('pointermove', finger(2, cx - 30 + 2, cy));
+  box = style(b);
+  assert.ok(Math.abs(box.width - Math.min(w0 * 1.5, Math.max(w0 * (32 / 60), 160))) < 1.5, 'pinched in: ' + box.width);
+  b.fire('pointerup', finger(1, cx - 30, cy));
+  b.fire('pointerup', finger(2, cx - 28, cy));
+  assert.equal(g.hands.length, 0, 'a pinch in never goes full screen');
+});
+
+test('pinching past the largest size previews the full screen; let go past half and it commits', async () => {
+  const g = setup();
+  await g.arrive();
+  g.tile('p3.jpg').fire('keydown', { key: 'p' });
+  g.tile('p3.jpg').fire('keydown', { key: 'p' });
+  const [q, b] = [g.pips()[0], g.pips()[1]];
+  const w0 = parseFloat(b.style.width), ratio = w0 / parseFloat(b.style.height);
+  const maxW = Math.min(1280 / 2, (800 / 2) * ratio);
+  const cx = parseFloat(b.style.left) + w0 / 2, cy = parseFloat(b.style.top) + w0 / 2;
+  const over = (f) => finger(2, cx + 30 + (maxW * (1 + 0.35 * f) / w0) * 60 - 60, cy);
+  b.fire('pointerdown', finger(1, cx - 30, cy));
+  b.fire('pointerdown', finger(2, cx + 30, cy));
+  b.fire('pointermove', over(0.2));   // a fifth of the way to full screen
+  assert.equal(g.hands.length, 0, 'a preview, not yet');
+  assert.ok(parseFloat(b.style.width) > maxW, 'grown past the maximum it keeps: ' + b.style.width);
+  assert.ok(parseFloat(q.style.opacity) < 1, 'the other PIP dims with it');
+  assert.ok(q.style.transform, 'and starts to tip');
+  // Short of half: let go, and it is a PIP again, at its maximum,
+  // the finger left dragging it on.
+  b.fire('pointerup', finger(2, cx + 30 + (maxW * 1.1 / w0) * 60 - 60, cy));
+  assert.equal(g.hands.length, 0, 'not past half');
+  assert.equal(g.pips().length, 2);
+  assert.ok(!q.style.opacity, 'the other back to plain');
+  const lft = parseFloat(b.style.left);
+  assert.ok(Math.abs(parseFloat(b.style.width) - maxW) < 1.5, 'back at the maximum: ' + b.style.width);
+  b.fire('pointermove', finger(1, cx - 30 + 50, cy));
+  assert.ok(Math.abs(parseFloat(b.style.left) - (lft + 50)) < 1.5, 'the finger left drags it: ' + b.style.left);
+  // On past half: a release hands the item to the slideshow, and the
+  // PIP does not come back.
+  b.fire('pointerdown', finger(2, cx + 30, cy));
+  b.fire('pointermove', over(0.8));
+  b.fire('pointerup', finger(2, cx + 30 + (maxW * 1.28 / w0) * 60 - 60, cy));
+  assert.equal(g.hands.length, 1, 'full screen');
+  assert.equal(g.hands[0].tile, b, 'growing from the PIP');
+  assert.equal(g.pips().length, 1, 'this one is gone');
+  assert.ok(!b.isConnected);
+});
+
+test('an outward flick past the maximum commits it, however little past', async () => {
+  const g = setup();
+  await g.arrive();
+  g.tile('p3.jpg').fire('keydown', { key: 'p' });
+  const b = g.pips()[0];
+  const w0 = parseFloat(b.style.width), ratio = w0 / parseFloat(b.style.height);
+  const maxW = Math.min(1280 / 2, (800 / 2) * ratio);
+  const cx = parseFloat(b.style.left) + w0 / 2, cy = parseFloat(b.style.top) + w0 / 2;
+  const spread = (f) => finger(2, cx + (maxW * (1 + 0.35 * f) / w0) * 60, cy);
+  b.fire('pointerdown', finger(1, cx - 30, cy));
+  b.fire('pointerdown', finger(2, cx + 30, cy));
+  b.fire('pointermove', spread(0.02)); // barely over, and slowly
+  g.pg.tick(40);
+  b.fire('pointermove', spread(0.4));  // well short of half, but fast
+  assert.equal(g.hands.length, 0, 'still holding');
+  b.fire('pointerup', spread(0.4));
+  assert.equal(g.hands.length, 1, 'the flick commits it');
 });
