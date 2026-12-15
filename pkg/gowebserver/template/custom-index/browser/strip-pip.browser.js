@@ -159,6 +159,25 @@ test('a picture in picture resizes from its corner, at its ratio, to a quarter o
   assert.ok(Math.abs(Math.max(small.width, small.height) - 160) < 1.5, 'its least: ' + small.width + 'x' + small.height);
 });
 
+test('every edge answers with its cursor and resizes; the quarter still bounds it', async () => {
+  const p = b.page;
+  const pip = pips().first();
+  await dragTo(pip, center(await pip.boundingBox()), 0, 0); // to the corner, for room
+  const cursors = { n: 'ns-resize', w: 'ew-resize', s: 'ns-resize', e: 'ew-resize', nw: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', se: 'nwse-resize' };
+  for (const [edge, cursor] of Object.entries(cursors)) {
+    const got = await pip.locator(`.pip-h[data-edge="${edge}"]`).evaluate((e) => getComputedStyle(e).cursor);
+    assert.equal(got, cursor, edge);
+  }
+  const was = await pip.boundingBox();
+  await dragTo(pip, center(await pip.locator('.pip-h[data-edge="w"]').boundingBox()), -1279, 0);
+  const box = await pip.boundingBox();
+  assert.ok(box.x >= 8 && box.x + box.width <= 1272, 'still in the window: ' + JSON.stringify(box));
+  assert.ok(box.width <= 640.5 && box.height <= 400.5, 'at most half the width and height');
+  assert.ok(box.width > was.width, 'the west edge grew it, its left edge moving');
+  assert.ok(Math.abs(box.width / box.height - was.width / was.height) < 0.03, 'at its ratio');
+  assert.deepEqual(b.problems, []);
+});
+
 test('another picture bubbles out as usual, leaving the first be; two at once, the one touched in front', async () => {
   const first = pips().first();
   const was = await first.boundingBox();
