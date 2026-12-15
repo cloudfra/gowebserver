@@ -113,6 +113,9 @@ function pips() {
     st.top = Math.round(p.y) + 'px';
     st.width = Math.round(p.w) + 'px';
     st.height = Math.round(p.h) + 'px';
+    // Every move or size is also a new covering: what hides behind
+    // rests, what shows again does not.
+    list.forEach(rest);
   }
 
   // p goes over the others.
@@ -121,9 +124,62 @@ function pips() {
     if (i < 0) return;
     list.splice(i, 1);
     list.push(p);
+    // With more PIPs than ZMAX - Z, the newest share the top slot; they
+    // were the ones touched last, so that is the one worth sharing.
     list.forEach(function (q, k) { q.el.style.zIndex = String(Math.min(ZMAX, Z + k)); });
     applySound();
+    list.forEach(rest);
   }
+
+  // Whether the page is hidden (visibilitychange): whatever covers
+  // what, every video rests then.
+  var hidden = !!doc.hidden;
+
+  // Whether the PIPs in front of p cover all of it: p's rect, cut up by
+  // each of theirs, leaves nothing.
+  function covered(p) {
+    var left = [{ x: p.x, y: p.y, w: p.w, h: p.h }];
+    for (var i = list.indexOf(p) + 1; i < list.length && left.length; i++) {
+      var q = list[i], keep = [];
+      left.forEach(function (r) {
+        var x2 = r.x + r.w, y2 = r.y + r.h, qx2 = q.x + q.w, qy2 = q.y + q.h;
+        if (qx2 <= r.x || q.x >= x2 || qy2 <= r.y || q.y >= y2) { keep.push(r); return; }
+        if (q.x > r.x) keep.push({ x: r.x, y: r.y, w: q.x - r.x, h: r.h });
+        if (qx2 < x2) keep.push({ x: qx2, y: r.y, w: x2 - qx2, h: r.h });
+        var lx = Math.max(r.x, q.x), rx = Math.min(x2, qx2);
+        if (q.y > r.y) keep.push({ x: lx, y: r.y, w: rx - lx, h: q.y - r.y });
+        if (qy2 < y2) keep.push({ x: lx, y: qy2, w: rx - lx, h: y2 - qy2 });
+      });
+      left = keep;
+    }
+    return !left.length;
+  }
+
+  // Rests p's video while nothing of it shows, and starts it again when
+  // it does: several videos decode in parallel otherwise. One the person
+  // paused themselves stays paused.
+  function rest(p) {
+    if (!p.video) return;
+    if (hidden || covered(p)) {
+      if (!p.video.paused) p.resting = true;
+      p.video.pause();
+    } else if (p.resting) {
+      p.resting = false;
+      var pr = p.video.play();
+      if (pr && pr.catch) pr.catch(function () { });
+    }
+  }
+
+  // One PIP's going, for the server's diagnostics: its state, where it
+  // came from, and how many are open now. Never its name.
+  function say(state, p) {
+    diag('pip', { state: state, kind: p.kind === 'strip' ? 'strip' : 'grid', count: list.length });
+  }
+
+  doc.addEventListener('visibilitychange', function () {
+    hidden = !!doc.hidden;
+    list.forEach(rest);
+  }, { passive: true });
 
   // The front video is the audible one: with the option on it plays
   // with sound and the others are muted, with it off all are. The
@@ -165,6 +221,8 @@ function pips() {
     release(p);
     p.el.remove();
     applySound();
+    list.forEach(rest);
+    say('close', p);
   }
 
   // Takes the one that goes full screen into the slideshow, and the rest
@@ -177,6 +235,7 @@ function pips() {
     p.gone = true;
     list.splice(list.indexOf(p), 1);
     fallAway();
+    say('full', p);
     var at = p.video && p.video.currentTime > 0 ? p.video.currentTime : undefined;
     var wasPaused = p.video && p.video.paused;
     p.el.classList.add('ready');
@@ -562,6 +621,7 @@ function pips() {
 
     list.push(p);
     front(p);
+    say('open', p);
     if (press) {
       // The drag that pulled it out goes on; with a second finger
       // still down — the pair that pinched a tile out — they go on

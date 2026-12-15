@@ -46,13 +46,20 @@ function setup(opts) {
   const hands = [];
   // What the slideshow's dock says its slide shows, for a hand-over.
   const slide = { tagName: 'VIDEO', paused: false, pause() { this.paused = true; } };
+  // With opts.diag, what the page sends to the server, batch by batch.
+  const sent = [];
   const pg = page('<header class="hero" id="hero"><nav id="crumbs"></nav><h1 class="title" id="title">Trip</h1><p id="summary"></p></header>' +
     '<p id="no-match" hidden></p><div class="toolbar" id="toolbar"><span class="tb-title" id="tb-title">Trip</span><input id="filter">' +
     '<button id="theme"></button><button id="pip-sound" type="button" aria-pressed="false"></button></div><div id="files-body"></div><div id="media"></div>', {
     media: Object.assign({ [FINE]: opts.mouse !== false, [HOVER]: opts.mouse !== false, [REDUCE]: !!opts.reduce }),
     stored: opts.stored,
+    navigator: opts.diag ? {
+      sendBeacon(url, blob) { sent.push({ url, events: blob.parts.join('').split('\n').map((l) => JSON.parse(l)) }); return true; },
+    } : undefined,
     globals: {
-      GOWS: Object.assign({ sort: 'name', thumbs: true, videoThumbs: true, files: [], media: folder() }, opts.write ? { write: { ops: { delete: true }, readOnly: false } } : {}),
+      GOWS: Object.assign({ sort: 'name', thumbs: true, videoThumbs: true, files: [], media: folder(), diag: opts.diag || '' }, opts.write ? { write: { ops: { delete: true }, readOnly: false } } : {}),
+      Blob: class { constructor(parts) { this.parts = parts; } },
+      setInterval() { return 0; },
       IntersectionObserver: class { observe() { } unobserve() { } },
       CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
       fetch: () => new Promise(() => { }),
@@ -87,7 +94,7 @@ function setup(opts) {
     return a;
   };
   return Object.assign(g, {
-    pg, el, doc, opened, hands, slide, tile,
+    pg, el, doc, opened, hands, slide, tile, sent,
     // Answers every thumbnail request, batch after batch, until all
     // the tiles show.
     async arrive() {
@@ -751,7 +758,58 @@ test('on a touch-only page the grip is still what grabs; a handle is not a doubl
   assert.equal(g.hands.length, 1, 'the picture itself still is');
 });
 
-// ---------- A pinch ----------
+// ---------- Covered, and hidden =====
+
+test('a video rests while another covers it, and plays again when it shows', async () => {
+  const g = setup();
+  await g.arrive();
+  g.tile('v0.mp4').fire('keydown', { key: 'p' });
+  g.tile('v1.mp4').fire('keydown', { key: 'p' });
+  const p = g.pips();
+  const back = p[0].querySelector('video'), top = p[1].querySelector('video');
+  assert.equal(top.paused, false, 'the one in front plays');
+  assert.equal(back.paused, true, 'the one under it rests');
+  // Half over: not all of it is covered, so it plays.
+  p[1].fire('pointerdown', mouse(200, 300));
+  p[1].fire('pointermove', drag(100, 300));
+  assert.equal(back.paused, false, 'covered less than all: playing');
+  // Fully away: now it is the front one that rests.
+  p[1].fire('pointermove', drag(1000, 300));
+  assert.equal(back.paused, false);
+  p[1].fire('pointerup', drag(1000, 300));
+  p[0].fire('pointerdown', mouse(200, 300));
+  p[0].fire('pointermove', drag(1000, 300));
+  assert.equal(top.paused, true, 'the one underneath: resting');
+  p[0].fire('pointerup', drag(1000, 300));
+});
+
+test('a pause of their own holds, and a hidden page rests every video out', async () => {
+  const g = setup();
+  await g.arrive();
+  g.tile('v0.mp4').fire('keydown', { key: 'p' });
+  g.tile('v1.mp4').fire('keydown', { key: 'p' });
+  const p = g.pips(), a = p[0].querySelector('video'), b = p[1].querySelector('video');
+  const move = (pip, from, to) => {
+    pip.fire('pointerdown', mouse(from, 300));
+    pip.fire('pointermove', drag(to, 300));
+    pip.fire('pointerup', drag(to, 300));
+  };
+  move(p[1], 200, 1100);
+  assert.equal(a.paused, false, 'showing, so playing');
+  p[0].querySelector('.pip-play').click();
+  assert.equal(a.paused, true, 'paused by hand');
+  move(p[1], 1100, 200);
+  assert.equal(a.paused, true, 'covered');
+  move(p[1], 200, 1100);
+  assert.equal(a.paused, true, 'uncovered, still its own pause');
+  g.doc.hidden = true;
+  g.doc.fire('visibilitychange');
+  assert.equal(b.paused, true, 'the page hidden rests what was playing');
+  g.doc.hidden = false;
+  g.doc.fire('visibilitychange');
+  assert.equal(b.paused, false, 'back, it plays');
+  assert.equal(a.paused, true, 'and its own pause still holds');
+});
 
 // ---------- A pinch ----------
 
@@ -854,4 +912,34 @@ test('a pinch the browser takes away mid-overshoot springs back rather than goin
   assert.equal(g.hands.length, 0, 'nobody let go, so nothing commits');
   assert.ok(b.isConnected, 'the PIP is still there');
   assert.ok(Math.abs(parseFloat(b.style.width) - maxW) < 1.5, 'sprung back to the maximum: ' + b.style.width);
+});
+
+// ---------- Diagnostics ----------
+
+test('the page tells the server when a PIP opens, goes full screen and closes', async () => {
+  const g = setup({ diag: './../__diag' });
+  await g.arrive();
+  g.tile('p3.jpg').fire('keydown', { key: 'p' });
+  g.pips()[0].querySelector('.pip-full').click();
+  g.tile('v0.mp4').fire('keydown', { key: 'p' });
+  g.pips()[0].querySelector('.pip-close').click();
+  g.pg.tick(2000);
+  const pip = g.sent.flatMap((b) => b.events).filter((e) => e.ev === 'pip');
+  assert.deepEqual(pip.map((e) => [e.state, e.kind, e.count]),
+    [['open', 'grid', 1], ['full', 'grid', 0], ['open', 'grid', 1], ['close', 'grid', 0]],
+    'each with where it came from and how many are open');
+  assert.ok(pip.every((e) => !('name' in e) && !('url' in e)), 'never its name');
+});
+
+test('the PIPs that fall away with a full screen do not each say close', async () => {
+  const g = setup({ diag: './../__diag' });
+  await g.arrive();
+  g.tile('p3.jpg').fire('keydown', { key: 'p' });
+  g.tile('p4.jpg').fire('keydown', { key: 'p' });
+  g.pips()[1].querySelector('.pip-full').click();
+  g.pg.tick(2000);
+  const pip = g.sent.flatMap((b) => b.events).filter((e) => e.ev === 'pip');
+  assert.deepEqual(pip.map((e) => [e.state, e.kind, e.count]),
+    [['open', 'grid', 1], ['open', 'grid', 2], ['full', 'grid', 0]],
+    'the two that fell away with it ride in the one full event');
 });
