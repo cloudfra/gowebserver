@@ -16,6 +16,7 @@ package gowebserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -61,6 +62,10 @@ type webServerImpl struct {
 	webdav              WebDAV
 	qrCode              bool
 	certificateHosts    string
+	// exitFunc ends the process when /diediedie fires. It is os.Exit in the
+	// server; a test that wants to watch Serve unwind swaps in a panic,
+	// because a test cannot end the process it is running in.
+	exitFunc func(int)
 
 	httpListenPort  int
 	httpsListenPort int
@@ -117,14 +122,29 @@ func (ws *webServerImpl) getPorts() (int, int) {
 	return httpPort, httpsPort
 }
 
+// killHTTPServerHandler is the /diediedie endpoint: it stops
+// [webServerImpl.Serve] and then ends the process, which is what asking a
+// server for its shutdown endpoint means.
 type killHTTPServerHandler struct {
+	// killFunc closes the listener sockets and releases Serve's wait.
 	killFunc func()
+	// exitFunc ends the process: os.Exit in the server, a panic in the test
+	// that watches Serve unwind.
+	exitFunc func(int)
 }
 
 func (k *killHTTPServerHandler) ServeHTTP(http.ResponseWriter, *http.Request) {
-	if k.killFunc != nil {
-		k.killFunc()
-		os.Exit(0)
+	k.killFunc()
+	// Nothing is written: the process goes away under the request.
+	k.exitFunc(0)
+}
+
+// closeListenerSocket closes a listener socket and reports the failure unless
+// the socket was already closed, which is what happens when /diediedie got
+// there before Serve returned.
+func closeListenerSocket(socket net.Listener, addr string) {
+	if err := socket.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		slog.Error("failed to close listener socket", "addr", addr, "error", err)
 	}
 }
 
@@ -267,45 +287,41 @@ func (ws *webServerImpl) Serve(wait func()) error {
 	listenCtx := context.Background()
 	var listenConfig net.ListenConfig
 
+	// stopCh releases the wait at the bottom of Serve, which is how
+	// /diediedie stops the server from a request goroutine.
+	stopCh := make(chan struct{})
+	releaseWait := sync.OnceFunc(func() { close(stopCh) })
+
 	httpSocket, err := listenConfig.Listen(listenCtx, "tcp", ws.httpAddr)
 	if err != nil {
 		return err
 	}
 
-	defer func() {
-		if err := httpSocket.Close(); err != nil {
-			slog.Error("failed to close HTTP listener socket", "addr", ws.httpAddr, "error", err)
-		}
-	}()
+	// Each socket is closed once, whether /diediedie got there first or
+	// Serve is returning on its own.
+	closeHTTPSocket := sync.OnceFunc(func() { closeListenerSocket(httpSocket, ws.httpAddr) })
+
+	defer closeHTTPSocket()
 
 	httpsSocket, err := listenConfig.Listen(listenCtx, "tcp", ws.httpsAddr)
 	if err != nil {
 		return err
 	}
 
+	closeHTTPSSocket := sync.OnceFunc(func() { closeListenerSocket(httpsSocket, ws.httpsAddr) })
+
 	if ws.enableDebugMethods {
 		killFunc := func() {
-			if httpsSocket != nil {
-				if err := httpsSocket.Close(); err != nil {
-					slog.Error("failed to close HTTPS listener socket from /diediedie handler", "addr", ws.httpsAddr, "error", err)
-				}
-			}
-			if httpSocket != nil {
-				if err := httpSocket.Close(); err != nil {
-					slog.Error("failed to close HTTP listener socket from /diediedie handler", "addr", ws.httpAddr, "error", err)
-				}
-			}
+			closeHTTPSSocket()
+			closeHTTPSocket()
+			releaseWait()
 		}
 
 		slog.Info("Endpoint", "http", "/diediedie")
-		ws.addHandler(serverMux, "/diediedie", &killHTTPServerHandler{killFunc: killFunc}, handlerDebug)
+		ws.addHandler(serverMux, "/diediedie", &killHTTPServerHandler{killFunc: killFunc, exitFunc: ws.exitFunc}, handlerDebug)
 	}
 
-	defer func() {
-		if err := httpsSocket.Close(); err != nil {
-			slog.Error("failed to close HTTPS listener socket", "addr", ws.httpsAddr, "error", err)
-		}
-	}()
+	defer closeHTTPSSocket()
 
 	// Auth is inside CORS: a preflight OPTIONS carries no credentials, and
 	// cors answers it without calling the wrapped handler, so cross-origin
@@ -331,21 +347,48 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		}
 	}
 
+	// Closing the servers on the way out is what keeps an accepted
+	// connection from outliving Serve.
+	servers := []*http.Server{}
+	defer func() {
+		for _, server := range servers {
+			if err := server.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+				slog.Error("failed to close HTTP server", "error", err)
+			}
+		}
+	}()
+
 	if ws.certificateFilePath != "" {
 		// A plain HTTP request to the HTTPS port is redirected to https://.
 		httpsListener, err := newHTTPSRedirectListener(httpsSocket, ws.monitoringCtx, httpsFirstByteTimeout, httpsRedirectTimeout)
 		if err != nil {
 			return err
 		}
+		httpsServer := newHTTPServer(httpHandler)
+		servers = append(servers, httpsServer)
 		go func() {
-			checkError(newHTTPServer(httpHandler).ServeTLS(httpsListener, ws.certificateFilePath, ws.privateKeyFilePath))
+			checkError(httpsServer.ServeTLS(httpsListener, ws.certificateFilePath, ws.privateKeyFilePath))
 		}()
 	}
+	httpServer := newHTTPServer(httpHandler)
+	servers = append(servers, httpServer)
 	go func() {
-		checkError(newHTTPServer(httpHandler).Serve(httpSocket))
+		checkError(httpServer.Serve(httpSocket))
 	}()
 
-	wait()
+	// The wait returns when the caller stops the server; stopCh closes when
+	// /diediedie does. Either way Serve returns and runs its cleanups. The
+	// wait goroutine is left blocked when /diediedie wins, since nothing
+	// outside gomain can release its wait, and the process ends next.
+	waitDone := make(chan struct{})
+	go func() {
+		defer close(waitDone)
+		wait()
+	}()
+	select {
+	case <-waitDone:
+	case <-stopCh:
+	}
 	// What's queued is committed now, while the filesystems it trashes
 	// through are still open: the cleanups close them.
 	if setup != nil {
@@ -431,6 +474,7 @@ func New(conf *Config) (WebServer, error) {
 		certificateFilePath: conf.HTTPS.Certificate.CertificateFilePath,
 		privateKeyFilePath:  conf.HTTPS.Certificate.PrivateKeyFilePath,
 		enableDebugMethods:  conf.Debug.Shutdown,
+		exitFunc:            os.Exit,
 		diagnosticsPath:     conf.Debug.Diagnostics,
 		thumbnails:          conf.Thumbnails,
 		uploadPath:          uploadPath,

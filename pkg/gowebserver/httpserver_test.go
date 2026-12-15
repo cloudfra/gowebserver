@@ -63,6 +63,72 @@ func TestServeAndDie(t *testing.T) {
 	}
 }
 
+// TestServeAndDieStopsServe asks /diediedie to stop a Serve whose wait is
+// never released, and checks Serve returns on its own: the request gets no
+// response, the sockets stop answering, and the cleanups run.
+func TestServeAndDieStopsServe(t *testing.T) {
+	ws, err := New(&Config{Debug: Debug{Shutdown: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wsi, ok := ws.(*webServerImpl)
+	if !ok {
+		t.Fatalf("WebServer is not of type *webServerImpl, %+v", ws)
+	}
+
+	// A test cannot end the process it runs in, so it hooks a panic in the
+	// place of os.Exit, which is what net/http recovers in the handler.
+	var exitCode int
+	wsi.exitFunc = func(code int) {
+		exitCode = code
+		panic("diediedie")
+	}
+
+	serveErr := make(chan error, 1)
+	go func() {
+		serveErr <- wsi.Serve(func() { <-make(chan struct{}) })
+	}()
+
+	baseURL, err := waitPort(t, wsi)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if resp, err := getURL(t.Context(), http.DefaultClient, baseURL+"/diediedie"); err == nil || resp != nil {
+		t.Errorf("got response when the endpoint answers nothing, Response: %v, Err: %s", resp, err)
+		if resp != nil {
+			if err := resp.Body.Close(); err != nil {
+				t.Errorf("failed to close response body, %s", err)
+			}
+		}
+	}
+
+	select {
+	case err := <-serveErr:
+		if err != nil {
+			t.Errorf("Serve returned %v, want nil after /diediedie", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Serve did not return after /diediedie")
+	}
+
+	if exitCode != 0 {
+		t.Errorf("the exit hook ran with %d, want 0", exitCode)
+	}
+
+	// The listener sockets are closed on the way out, so nothing is left
+	// answering on the port Serve was using.
+	if resp, err := getURL(t.Context(), http.DefaultClient, baseURL); err == nil || resp != nil {
+		t.Errorf("got response from a stopped server, Response: %v, Err: %s", resp, err)
+		if resp != nil {
+			if err := resp.Body.Close(); err != nil {
+				t.Errorf("failed to close response body, %s", err)
+			}
+		}
+	}
+}
+
 func TestDieDieDieDisabled(t *testing.T) {
 	baseURL, closer := serveAsync(t, &Config{})
 	defer closer()
@@ -394,19 +460,10 @@ func serveAsync(tb testing.TB, cfg *Config) (string, func()) {
 
 	closer := gomainTesting.Main(wsi.Serve)
 
-	var httpPort int
-	for i := range 600 {
-		httpPort, _ = wsi.getPorts()
-		if httpPort != 0 {
-			break
-		}
-		if i%10 == 0 && i != 0 {
-			tb.Logf("waited %d seconds", i*100)
-		}
-		time.Sleep(time.Millisecond * 100)
+	baseURL, err := waitPort(tb, wsi)
+	if err != nil {
+		tb.Fatal(err)
 	}
-
-	baseURL := fmt.Sprintf("http://localhost:%d", httpPort)
 	if err := waitAvailable(tb.Context(), baseURL); err != nil {
 		tb.Error(err)
 	}
@@ -416,6 +473,22 @@ func serveAsync(tb testing.TB, cfg *Config) (string, func()) {
 			tb.Errorf("closer() failed: %s", err)
 		}
 	}
+}
+
+// waitPort waits for Serve to report the port it listens on and returns the
+// base URL of the HTTP server on that port.
+func waitPort(tb testing.TB, wsi *webServerImpl) (string, error) {
+	for i := range 600 {
+		httpPort, _ := wsi.getPorts()
+		if httpPort != 0 {
+			return fmt.Sprintf("http://localhost:%d", httpPort), nil
+		}
+		if i%10 == 0 && i != 0 {
+			tb.Logf("waited %dms for the HTTP port", i*100)
+		}
+		time.Sleep(time.Millisecond * 100)
+	}
+	return "", fmt.Errorf("no HTTP port after %s", 60*time.Second)
 }
 
 func waitAvailable(ctx context.Context, url string) error {
