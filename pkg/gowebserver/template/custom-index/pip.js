@@ -136,8 +136,10 @@ function pips() {
   var hidden = !!doc.hidden;
 
   // Whether the PIPs in front of p cover all of it: p's rect, cut up by
-  // each of theirs, leaves nothing.
+  // each of theirs, leaves nothing. The slideshow's dialog sits in the
+  // top layer, so while it is open there is nothing to cut up.
   function covered(p) {
+    if (slideshow.isOpen()) return true;
     var left = [{ x: p.x, y: p.y, w: p.w, h: p.h }];
     for (var i = list.indexOf(p) + 1; i < list.length && left.length; i++) {
       var q = list[i], keep = [];
@@ -178,6 +180,14 @@ function pips() {
 
   doc.addEventListener('visibilitychange', function () {
     hidden = !!doc.hidden;
+    list.forEach(rest);
+  }, { passive: true });
+
+  // The same rest for the slideshow, which covers the page from the top
+  // layer without a thing moving: the dialog's toggle event, fired when
+  // it opens and when it closes, is the only word that it happened.
+  var dlg = doc.getElementById('ss');
+  if (dlg) dlg.addEventListener('toggle', function () {
     list.forEach(rest);
   }, { passive: true });
 

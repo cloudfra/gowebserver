@@ -20,9 +20,21 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { serve, open } = require('../../browser.js');
 
+// With SHOT_DIR set to a folder, the test also saves what it looks like
+// at each step; unset, as the plain run is, it saves nothing.
+const SHOTS = process.env.SHOT_DIR || '';
+
 let srv, b;
+
+async function shot(p, name) {
+  if (!SHOTS) return;
+  fs.mkdirSync(SHOTS, { recursive: true });
+  await p.screenshot({ path: path.join(SHOTS, (b.name === 'chromium' ? '' : b.name + '-') + name + '.png') });
+}
 
 // A second of WebM, recorded by the browser itself, as in
 // pip-sound.browser.js: no ffmpeg, plays everywhere.
@@ -111,7 +123,7 @@ test('a video PIP fully behind another rests, and plays again when it shows', as
   out = await pips(p);
   await dragTo(p, 1, out[0].x + out[0].width / 2, out[0].y + out[0].height / 2);
   assert.deepEqual((await pips(p)).map((o) => o.playing), [false, true], 'the covered one rests');
-  await p.screenshot({ path: 'pip-cover-behind.png' });
+  await shot(p, 'pip-cover-behind');
 
   // Clicking it brings it forward: it plays, and the other rests.
   out = await pips(p);
@@ -122,7 +134,23 @@ test('a video PIP fully behind another rests, and plays again when it shows', as
   // Away to a corner of its own: both play again.
   await dragTo(p, 0, 80, 120);
   assert.deepEqual((await pips(p)).map((o) => o.playing), [true, true], 'uncovered, both play');
-  await p.screenshot({ path: 'pip-cover-front.png' });
+  await shot(p, 'pip-cover-front');
+});
+
+test('the slideshow opened over the page rests every video, and closing starts them', async () => {
+  const p = b.page;
+  assert.deepEqual((await pips(p)).map((o) => o.playing), [true, true], 'both playing to start with');
+  // A tile's click, not a PIP going full screen: the dialog simply
+  // lands on top of everything, and the PIPs stay where they are.
+  await p.locator('.tile').filter({ has: p.locator('img') }).first().click();
+  await p.waitForFunction(() => document.getElementById('ss').open, null, { timeout: 5000 });
+  await p.waitForTimeout(400);
+  assert.deepEqual((await pips(p)).map((o) => o.playing), [false, false], 'under the dialog they rest');
+  await shot(p, 'pip-cover-slideshow');
+  await p.keyboard.press('Escape');
+  await p.waitForFunction(() => !document.getElementById('ss').open, null, { timeout: 5000 });
+  await p.waitForTimeout(400);
+  assert.deepEqual((await pips(p)).map((o) => o.playing), [true, true], 'closed, both play again');
 });
 
 test('a hidden page rests every PIP video, and the page showing again starts them', async () => {

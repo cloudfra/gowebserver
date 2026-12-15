@@ -44,13 +44,15 @@ function setup(opts) {
   opts = opts || {};
   const opened = [];
   const hands = [];
+  // Whether the slideshow's dialog stands open over the page.
+  let ssOpen = false;
   // What the slideshow's dock says its slide shows, for a hand-over.
   const slide = { tagName: 'VIDEO', paused: false, pause() { this.paused = true; } };
   // With opts.diag, what the page sends to the server, batch by batch.
   const sent = [];
   const pg = page('<header class="hero" id="hero"><nav id="crumbs"></nav><h1 class="title" id="title">Trip</h1><p id="summary"></p></header>' +
     '<p id="no-match" hidden></p><div class="toolbar" id="toolbar"><span class="tb-title" id="tb-title">Trip</span><input id="filter">' +
-    '<button id="theme"></button><button id="pip-sound" type="button" aria-pressed="false"></button></div><div id="files-body"></div><div id="media"></div>', {
+    '<button id="theme"></button><button id="pip-sound" type="button" aria-pressed="false"></button></div><div id="files-body"></div><div id="media"></div><dialog id="ss"></dialog>', {
     media: Object.assign({ [FINE]: opts.mouse !== false, [HOVER]: opts.mouse !== false, [REDUCE]: !!opts.reduce }),
     stored: opts.stored,
     navigator: opts.diag ? {
@@ -72,7 +74,7 @@ function setup(opts) {
           // A PIP handing its item over (full()), in full.
           if (tile && tile.classList.contains('pip')) hands.push({ list, pos, tile, autoplay, at });
         },
-        isOpen: () => false,
+        isOpen: () => ssOpen,
         dock: { current: () => slide },
       },
     },
@@ -95,6 +97,8 @@ function setup(opts) {
   };
   return Object.assign(g, {
     pg, el, doc, opened, hands, slide, tile, sent,
+    ss: doc.getElementById('ss'),
+    ssOpen: function (v) { ssOpen = v; },
     // Answers every thumbnail request, batch after batch, until all
     // the tiles show.
     async arrive() {
@@ -809,6 +813,29 @@ test('a pause of their own holds, and a hidden page rests every video out', asyn
   g.doc.fire('visibilitychange');
   assert.equal(b.paused, false, 'back, it plays');
   assert.equal(a.paused, true, 'and its own pause still holds');
+});
+
+test('the slideshow, opened over the page by a tile, rests every video out', async () => {
+  const g = setup();
+  await g.arrive();
+  g.tile('v0.mp4').fire('keydown', { key: 'p' });
+  g.tile('v1.mp4').fire('keydown', { key: 'p' });
+  const p = g.pips(), a = p[0].querySelector('video'), b = p[1].querySelector('video');
+  // Apart, so neither is under the other and both play.
+  p[1].fire('pointerdown', mouse(200, 300));
+  p[1].fire('pointermove', drag(1100, 300));
+  p[1].fire('pointerup', drag(1100, 300));
+  assert.equal(a.paused, false, 'showing, so playing');
+  assert.equal(b.paused, false, 'the front one too');
+  // A tile's click, and the dialog is over everything, PIPs included.
+  g.ssOpen(true);
+  g.ss.fire('toggle', {});
+  assert.equal(a.paused, true, 'under the slideshow: resting');
+  assert.equal(b.paused, true, 'the front one as well, unheard');
+  g.ssOpen(false);
+  g.ss.fire('toggle', {});
+  assert.equal(a.paused, false, 'closed, and both play again');
+  assert.equal(b.paused, false, 'the front one too');
 });
 
 // ---------- A pinch ----------
