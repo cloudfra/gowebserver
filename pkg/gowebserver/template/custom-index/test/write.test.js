@@ -73,7 +73,7 @@ function setup(answer, opts) {
   const d = load(pg, ['custom-index/util.js', 'custom-index/data.js', 'custom-index/pip.js', 'custom-index/folders.js', 'custom-index/list.js', 'custom-index/write.js'],
     ['all', 'listEntries', 'vis', 'applyFilter', 'fileList', 'writeRequest', 'dropEntries', 'toast', 'shake', 'trashItems',
       'tombstone', 'tombstones', 'undoDelete', 'undoLatest', 'undoAll', 'writeStats', 'UNDO_MARGIN_MS', 'SHAKE_G', 'SHAKE_WINDOW_MS',
-      'renameCovers', 'renameable', 'renameItems']);
+      'renameCovers', 'renameable', 'renameItems', 'renameTo']);
   d.applyFilter(filter.value);
   const rowOf = (name) => d.fileList.rows().find((r) => r._file.name === name) || null;
   const doc = pg.document;
@@ -1370,4 +1370,34 @@ test('several renames patch every row where it stands, in its order', async () =
   assert.deepEqual(t.names(), files.map((f, i) => '2024-05-0' + i + '.jpg'), 'the same places, the new names');
   assert.ok(rows.every((r, i) => t.rowOf('2024-05-0' + i + '.jpg') === r), 'the same rows');
   assert.equal(t.toastText(), 'Renamed 5 items');
+});
+
+// A name typed in the info panel's Name row (info.js): it needs no rule,
+// and it's one file's, so the answer is one row.
+test('a typed name renames the one file it was typed for, rule or none', async () => {
+  const t = setup(renameAnswer([['a b.txt', true, 'Shopping list.txt']]), { files: RFILES, write: RENAME_OPS });
+  const row = t.rowOf('a b.txt');
+  await t.d.renameTo('a b.txt', 'Shopping list.txt');
+  assert.deepEqual(t.posts(), [{ op: 'rename', paths: ['a b.txt'], to: 'Shopping list.txt' }], 'what was typed, for one file');
+  assert.ok(t.rowOf('Shopping list.txt') === row, 'the same row, patched');
+  assert.equal(t.rowOf('a b.txt'), null, 'the old name is gone');
+  assert.match(t.toastText(), /Renamed to Shopping list\.txt/);
+});
+
+test('a typed name the folder has is refused, and the row keeps its own', async () => {
+  const t = setup(renameAnswer([['a b.txt', false, 'Something with that name is already there.']]),
+    { files: RFILES, write: RENAME_OPS });
+  const row = t.rowOf('a b.txt');
+  await t.d.renameTo('a b.txt', 'notes');
+  assert.ok(row.classList.contains('shake'));
+  assert.equal(t.rowOf('a b.txt'), row, 'the file is where it was');
+  assert.equal(t.toastText(), "Couldn't rename a b.txt: Something with that name is already there.");
+});
+
+test('nothing typed, or the name it already has, asks for nothing', async () => {
+  const t = setup(OK([]), { files: RFILES, write: RENAME_OPS });
+  await t.d.renameTo('a b.txt', '');
+  await t.d.renameTo('a b.txt', 'a b.txt');
+  assert.deepEqual(t.posts(), []);
+  assert.equal(t.toastText(), '', 'and says nothing either');
 });

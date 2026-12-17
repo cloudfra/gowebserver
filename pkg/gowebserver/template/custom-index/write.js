@@ -1182,11 +1182,12 @@ function onMotion(e) {
 
 // ===== Renaming =====
 // Rename gives each file the name its own metadata makes (rename.go):
-// there's nothing to type and nothing to choose. ops.rename says what
-// the rules cover, so the menu and the bar offer it only where it would
+// nothing to type and nothing to choose. ops.rename says what the
+// rules cover, so the menu and the bar offer it only where it would
 // do something: an extension (".xlsx"), or a kind as the list's icon
 // names it, with the plural a rule uses (images for image, videos for
-// video, audio for audio).
+// video, audio for audio). The info panel's Name is editable (info.js):
+// there renameTo takes the typed name instead, for any file.
 function renameCovers(e) {
   var ops = (CFG.write && CFG.write.ops) || {};
   var toks = ops.rename || [];
@@ -1237,6 +1238,21 @@ function renameItems(names) {
   });
 }
 
+// Renames the one item named to the name typed in the info panel: the
+// name is what the person wrote, not what a rule makes, and a name the
+// folder already has comes back refused. The same patching as a
+// rule's rename, for one item.
+function renameTo(name, to) {
+  if (!to || to === name) return Promise.resolve();
+  return writePost({ op: 'rename', paths: [name], to: to }).then(function (body) {
+    return { results: Array.isArray(body.results) ? body.results : [] };
+  }, function (err) {
+    return { names: [name], err: err || {} };
+  }).then(function (answer) {
+    quietly(function () { renamed([name], [answer]); });
+  });
+}
+
 // What the server said to a Rename (names, those sent, and answers, one
 // for each request: {results} or {names, err}).
 function renamed(names, answers) {
@@ -1266,6 +1282,7 @@ function renamed(names, answers) {
   if (!moved.length) return;
   // The selection and the slideshow know the items by name too.
   if (typeof modeRenamed === 'function') moved.forEach(function (r) { modeRenamed(r.path, r.to); });
+  if (typeof slideshow === 'object') moved.forEach(function (r) { slideshow.renamed(r.path, r.to); });
   // The filter matches names, so what shows is worked out again; the
   // rows and tiles that stay are the patched ones.
   lastQuery = null;

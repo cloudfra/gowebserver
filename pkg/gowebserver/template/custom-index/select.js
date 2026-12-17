@@ -95,8 +95,9 @@ function itemActions(name) {
   var ops = (CFG.write && CFG.write.ops) || {}, out = [];
   if (ops.delete) out.push({ icon: 'ui-trash', label: 'Move to trash', short: 'Trash', run: function () { trashItems([name]); } });
   // Rename only where a rule covers the file (write.js), so the menu
-  // never offers a rename the server would refuse.
-  if (renameable([name]).length) out.push({ icon: 'ui-rename', label: 'Rename', short: 'Rename', run: function () { renameItems([name]); } });
+  // never offers a rename the server would refuse. It isn't a deletion:
+  // it wears the accent, not the danger (write.css).
+  if (renameable([name]).length) out.push({ icon: 'ui-rename', label: 'Rename', short: 'Rename', ren: true, run: function () { renameItems([name]); } });
   return out;
 }
 
@@ -138,7 +139,7 @@ function openItemMenu(el, name, x, y) {
   // Select: the select mode (mode.js), with this item in it.
   if (!inMode() && writeAnyOn()) actions.push({ icon: 'ui-select', label: 'Select', plain: true, run: function () { enterMode(name); } });
   menu.innerHTML = actions.map(function (a) {
-    return '<button type="button" class="item-menu-item' + (a.plain ? ' plain' : '') + '" role="menuitem" tabindex="-1">' +
+    return '<button type="button" class="item-menu-item' + (a.plain ? ' plain' : '') + (a.ren ? ' ren' : '') + '" role="menuitem" tabindex="-1">' +
       svgUse(a.icon) + '<span>' + escapeHTML(a.label) + '</span></button>';
   }).join('');
   doc.body.appendChild(menu);
@@ -296,7 +297,7 @@ function swipeMount(el, name, kind) {
     var actions = itemActions(name);
     panel.setAttribute('role', 'group');
     panel.innerHTML = actions.map(function (a) {
-      return '<button type="button" class="swipe-action">' + svgUse(a.icon) + '<span>' + escapeHTML(a.short) + '</span></button>';
+      return '<button type="button" class="swipe-action' + (a.ren ? ' ren' : '') + '">' + svgUse(a.icon) + '<span>' + escapeHTML(a.short) + '</span></button>';
     }).join('');
     panel.querySelectorAll('button').forEach(function (b, i) {
       b.addEventListener('click', function () {
