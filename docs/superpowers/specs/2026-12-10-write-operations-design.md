@@ -48,7 +48,8 @@ write request is checked for same origin (as `upload.go`'s
 - Opt-in writes, off by default, gated globally and per operation, in
   YAML, CLI flags and `gowebserver.Config`.
 - Trash and rename for single items and batches through one code path,
-  with a result per item, and continuing past failures.
+  with a result per item, and continuing past failures. Rename gives the
+  name a rule makes, or one typed in the slide's details panel.
 - **Undo is critical** (PR #533 review): a delete is queued on the
   server for 15 seconds before it's committed, and can be undone until
   then, from the page that asked or from any page showing the folder,
@@ -66,7 +67,8 @@ write request is checked for same origin (as `upload.go`'s
 
 - Authentication, users, ACLs, per-user trash.
 - WebDAV or mounting the server as a drive.
-- Free-text rename. (A new folder's name may be edited; see
+- Rename to a name typed anywhere but the slide's details panel: nothing
+  else asks for text. (A new folder's name may be edited; see
   [New folder](#new-folder-from-a-selection).)
 - Move between folders, copy, tag editing, restore from trash: listed as
   follow-ups in the issue. The design leaves room for them (one
@@ -294,6 +296,7 @@ needs the first):
 {"op": "delete" | "rename" | "mkdir" | "undo",
  "paths": ["IMG_0001.jpg", "Clips"],
  "dryRun": false,
+ "to": "optional, rename only: one name's typed new name",
  "name": "optional, mkdir only",
  "ids": ["optional, undo only"]}
 ```

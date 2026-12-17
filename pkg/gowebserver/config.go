@@ -90,6 +90,8 @@ var (
 	writeAllowedOriginsFlag = flag.String("write.allowedorigins", "", "Comma-separated origins (scheme://host[:port]) besides the server's own that may make write requests.")
 	writeDeleteEnabledFlag  = flag.Bool("write.delete.enabled", false, "Allow moving files and folders to the trash. Requires -write.enabled.")
 	writeDeleteUndoFlag     = flag.Duration("write.delete.undo", defaultDeleteUndo, "How long a delete waits, undoable, before it goes to the trash; 0: at once.")
+	writeRenameEnabledFlag  = flag.Bool("write.rename.enabled", false, "Allow renaming files to a name taken from their metadata. Requires -write.enabled.")
+	writeRenameZoneFlag     = flag.String("write.rename.zone", "", "Time zone (an IANA name, Europe/Paris) for the dates files store as UTC only; empty: the server's zone.")
 )
 
 // HTTP holds the configuration for HTTP serving.
@@ -233,6 +235,51 @@ type Write struct {
 	AllowedOrigins []string `yaml:"allowedOrigins"`
 	// Delete configures moving files and folders to the trash.
 	Delete WriteDelete `yaml:"delete"`
+	// Rename configures renaming files to a name taken from their
+	// metadata.
+	Rename WriteRename `yaml:"rename"`
+}
+
+// WriteRename configures renaming files to a name taken from their
+// metadata.
+type WriteRename struct {
+	Enabled bool `yaml:"enabled"`
+	// Zone is an IANA time zone name (Europe/Paris) used for the dates
+	// files store as UTC only; empty is the server's zone.
+	Zone string `yaml:"zone"`
+	// Rules give each kind of file its name pattern, first match wins;
+	// empty is the built-in rules. YAML only: a list doesn't fit a flag.
+	Rules []RenameRule `yaml:"rules"`
+}
+
+// RenameRule is the name pattern for a kind of file or a list of
+// extensions.
+type RenameRule struct {
+	// File is "images", "videos" or "audio", or extensions (".xlsx",
+	// case-insensitive); in YAML one string or a list.
+	File RenameFiles `yaml:"file"`
+	// Pattern is the new name without its extension: literal text,
+	// the date tokens YYYY, MM and DD, and the $ names of a rename.
+	Pattern string `yaml:"pattern"`
+}
+
+// RenameFiles is what a rule covers: a kind or extension, or a list of
+// them, as YAML allows either.
+type RenameFiles []string
+
+// UnmarshalYAML reads a rule's file as one string or a list.
+func (f *RenameFiles) UnmarshalYAML(node *yaml.Node) error {
+	var one string
+	if err := node.Decode(&one); err == nil {
+		*f = RenameFiles{one}
+		return nil
+	}
+	var list []string
+	if err := node.Decode(&list); err != nil {
+		return err
+	}
+	*f = list
+	return nil
 }
 
 // WriteDelete configures deleting to the trash.
@@ -251,6 +298,9 @@ func (c *Config) validate() error {
 	if c.Write.Delete.Undo < 0 {
 		return fmt.Errorf("write.delete.undo is %v, but can't be negative", c.Write.Delete.Undo)
 	}
+	if err := validateRename(c.Write.Rename); err != nil {
+		return err
+	}
 	if err := c.Auth.validate(); err != nil {
 		return err
 	}
@@ -262,10 +312,15 @@ func (w Write) DeleteOn() bool {
 	return w.Enabled && w.Delete.Enabled
 }
 
+// RenameOn is whether renaming is allowed: Enabled and Rename.Enabled.
+func (w Write) RenameOn() bool {
+	return w.Enabled && w.Rename.Enabled
+}
+
 // AnyOn is whether any operation is allowed: what the select mode, and so
 // FOLDER/?details, is for.
 func (w Write) AnyOn() bool {
-	return w.DeleteOn()
+	return w.DeleteOn() || w.RenameOn()
 }
 
 // FFmpeg configures the ffmpeg binary used for video features.
@@ -481,6 +536,7 @@ func loadFromFlags() (*Config, error) {
 			Enabled:        *writeEnabledFlag,
 			AllowedOrigins: splitList(*writeAllowedOriginsFlag),
 			Delete:         WriteDelete{Enabled: *writeDeleteEnabledFlag, Undo: *writeDeleteUndoFlag},
+			Rename:         WriteRename{Enabled: *writeRenameEnabledFlag, Zone: *writeRenameZoneFlag},
 		},
 		Auth: Auth{
 			Username: *authUsernameFlag,

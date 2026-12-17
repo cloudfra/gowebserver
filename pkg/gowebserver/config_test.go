@@ -94,6 +94,14 @@ func TestPopulatedConfig(t *testing.T) {
 			Enabled:        true,
 			AllowedOrigins: []string{"https://files.example.com"},
 			Delete:         WriteDelete{Enabled: true},
+			Rename: WriteRename{
+				Enabled: true,
+				Zone:    "Europe/Paris",
+				Rules: []RenameRule{
+					{File: RenameFiles{"images"}, Pattern: "YYYY-MM-DD $original"},
+					{File: RenameFiles{".xlsx", ".docx"}, Pattern: "$original"},
+				},
+			},
 		},
 		WebDAV: WebDAV{
 			Enabled:  true,
@@ -231,6 +239,14 @@ func TestPopulatedYamlConfig(t *testing.T) {
 			Enabled:        true,
 			AllowedOrigins: []string{"https://files.example.com"},
 			Delete:         WriteDelete{Enabled: true},
+			Rename: WriteRename{
+				Enabled: true,
+				Zone:    "Europe/Paris",
+				Rules: []RenameRule{
+					{File: RenameFiles{"images"}, Pattern: "YYYY-MM-DD $original"},
+					{File: RenameFiles{".xlsx", ".docx"}, Pattern: "$original"},
+				},
+			},
 		},
 		WebDAV: WebDAV{
 			Enabled:  true,

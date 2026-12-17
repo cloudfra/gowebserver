@@ -62,7 +62,7 @@ func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer,
 		if err == nil && ws != nil {
 			// Its mount's reason is "proxy": writes are refused here, not
 			// passed on.
-			handler = newWriteHandler(handler, nil, ws, mc)
+			handler = newWriteHandler(handler, nil, ws, nil, mc)
 		}
 		return handler, nilFuncWithError, err
 	}
@@ -91,7 +91,7 @@ func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer,
 		if ws.cfg.AnyOn() {
 			h = newDetailsHandler(h, nFS, ws, mi)
 		}
-		h = newWriteHandler(h, nFS, ws, mc)
+		h = newWriteHandler(h, nFS, ws, mi, mc)
 	}
 	return h, nFS.Close, nil
 }
@@ -275,6 +275,10 @@ type pageWrite struct {
 
 type pageWriteOps struct {
 	Delete bool `json:"delete"`
+	// Rename lists what the rename rules cover: kinds (images, videos,
+	// audio) and extensions, so the menu offers Rename only where it
+	// would do something.
+	Rename []string `json:"rename,omitempty"`
 }
 
 type customIndexHandler struct {
@@ -474,7 +478,7 @@ func (c *customIndexHandler) serveListing(w http.ResponseWriter, r *http.Request
 		// the cache (back, forward) would offer an Undo too late.
 		w.Header().Set("Cache-Control", "no-store")
 		params.Write = &pageWrite{
-			Ops:      pageWriteOps{Delete: c.ws.cfg.DeleteOn()},
+			Ops:      pageWriteOps{Delete: c.ws.cfg.DeleteOn(), Rename: c.ws.cfg.RenameTokens()},
 			Undo:     c.ws.cfg.Delete.Undo.Milliseconds(),
 			Pending:  []pendingStatus{},
 			ReadOnly: false,
