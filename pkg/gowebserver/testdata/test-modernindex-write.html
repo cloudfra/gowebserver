@@ -7885,6 +7885,38 @@
         transition: none;
       }
     }
+
+     
+    .name-edit {
+      width: 100%;
+      min-width: 5em;
+      padding: 1px 6px;
+      border: 1px solid var(--line-strong);
+      border-radius: 7px;
+      background: var(--bg);
+      color: var(--ink);
+      font: inherit;
+    }
+
+    .name-edit:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+     
+    .row.renaming .meta {
+      display: none;
+    }
+
+    .row.renaming .name {
+      flex: 1 1 auto;
+    }
+
+     
+    .ghost.swoop-ghost {
+      z-index: 60;
+      box-shadow: 0 6px 18px rgb(0 0 0 / 18%);
+    }
   </style>
 </head>
 
@@ -8292,6 +8324,11 @@
           <path d="M6 20l.42-3.39 8.35-8.35 2.97 2.97-8.35 8.35z" />
           <path d="M14.77 8.26l.92-.92a1.1 1.1 0 011.55 0l1.42 1.42a1.1 1.1 0 010 1.55l-.92.92-2.97-2.97z" />
         </g>
+      </symbol>
+      
+      <symbol id="ui-mkdir" viewBox="0 0 24 24">
+        <path d="M3 7.2A2.2 2.2 0 015.2 5h3.1l2 2.5h8.5A2.2 2.2 0 0121 9.7v6.9a2.2 2.2 0 01-2.2 2.4H5.2A2.2 2.2 0 013 16.6z" />
+        <path d="M12 11.4v5.2M9.4 14h5.2" />
       </symbol>
       
       <symbol id="ui-select" viewBox="0 0 24 24">
@@ -10313,6 +10350,12 @@
             if (i >= 0) waiting.splice(i, 1);
             if (f.row === row) f.row = null;
             row.querySelectorAll('.row-strip img').forEach(thumbLoader.cancel);
+          },
+          
+          
+          
+          previewNow: function (row, f) {
+            if (f.kind === 2 && f.preview && f.row === row) show(row, f);
           },
           
           
@@ -18121,6 +18164,7 @@
       
       
       
+      
       function renameCovers(e) {
         var ops = (CFG.write && CFG.write.ops) || {};
         var toks = ops.rename || [];
@@ -18149,6 +18193,16 @@
           var e = entryNamed(n);
           return !!e && renameCovers(e);
         });
+      }
+
+      
+      
+      
+      
+      function nameable(name) {
+        var ops = (CFG.write && CFG.write.ops) || {};
+        var e = entryNamed(name);
+        return !!ops.renameOn && !CFG.write.readOnly && !!e && !!e.dir;
       }
 
       
@@ -18285,6 +18339,185 @@
             { opacity: 1, transform: 'none' }
           ], { duration: NAME_SWAP_MS, easing: LAND_EASE });
         };
+      }
+
+      
+
+      var SWOOP_MS = 620, STRIP_POP_MS = 260;
+
+      
+      
+      
+      
+      
+      
+      function mkdirItems(names) {
+        if (!names.length) return Promise.resolve();
+        return writePost({ op: 'mkdir', paths: names }).then(function (body) {
+          quietly(function () { mkdired(names, body); });
+        }, function (err) {
+          names.forEach(function (n) { elementsFor(n).forEach(shake); });
+          toast(refusalWords(err || {}), 'error');
+        });
+      }
+
+      
+      
+      
+      
+      
+      
+      function renameInline(name) {
+        if (!nameable(name)) return Promise.resolve(null);
+        var row = elementsFor(name)[0];
+        if (!row) return Promise.resolve(null);
+        return new Promise(function (resolve) {
+          var nameEl = row.querySelector('.name');
+          if (!nameEl || nameEl.querySelector('input')) { resolve(null); return; }
+          var input = doc.createElement('input');
+          input.type = 'text';
+          input.className = 'name-edit';
+          input.value = name;
+          input.setAttribute('aria-label', 'New name');
+          
+          
+          nameEl.textContent = '';
+          nameEl.appendChild(input);
+          row.classList.add('renaming');
+          var settled = false;
+          function finish(to) {
+            if (settled) return;
+            settled = true;
+            row.classList.remove('renaming');
+            input.remove();
+            nameEl.textContent = name;
+            
+            
+            resolve(to && to !== name ? renameTo(name, to) : null);
+          }
+          input.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); finish(String(input.value).trim()); }
+            else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); finish(''); }
+          });
+          
+          input.addEventListener('blur', function () { finish(''); });
+          
+          
+          input.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); });
+          ['pointerdown', 'mousedown'].forEach(function (type) {
+            input.addEventListener(type, function (ev) { ev.stopPropagation(); });
+          });
+          if (input.focus) input.focus();
+          
+          if (input.setSelectionRange) input.setSelectionRange(0, String(name).length);
+        });
+      }
+
+      
+      
+      
+      
+      function mkdired(names, body) {
+        var results = Array.isArray(body.results) ? body.results : [];
+        var folder = body.folder || null;
+        var where = folder ? folder.name : 'the new folder';
+        var moved = [], failed = [];
+        results.forEach(function (r) { (r.ok ? moved : failed).push(r); });
+        failed.forEach(function (r) { elementsFor(r.path).forEach(shake); });
+        var words = [];
+        if (moved.length === 1) words.push('Moved ' + moved[0].path + ' into ' + where);
+        else if (moved.length) words.push('Moved ' + numFmt.format(moved.length) + ' items into ' + where);
+        if (failed.length && names.length === 1) words.push("Couldn't move " + failed[0].path + ': ' + (failed[0].message || failed[0].error));
+        else if (failed.length) words.push(numFmt.format(failed.length) + " couldn't be moved: " + itemWords(failed[0]));
+        if (words.length) toast(words.join(' · '), failed.length && !moved.length ? 'error' : 'ok');
+        if (!moved.length || !folder) return;
+        
+        
+        var lag = stagger();
+        var ghosts = [];
+        moved.forEach(function (r) {
+          elementsFor(r.path).forEach(function (el) {
+            var wait = lag(r.path);
+            if (wait < 0) return;
+            var g = ghostOf(el, 'swoop-ghost');
+            ghosts.push({ el: g.el, rect: g.rect, lag: wait, at: ghosts.length });
+          });
+        });
+        moved.forEach(function (r) {
+          if (typeof modeForget === 'function') modeForget(r.path);
+        });
+        var e = folderEntry(folder);
+        
+        
+        
+        if (folder.previews && Array.isArray(folder.previews.items) && folder.previews.items.length) e.preview = folder.previews;
+        mkdirInsert(e);
+        dropEntries(moved.map(function (r) { return r.path; }));
+        
+        var row = elementsFor(folder.name)[0];
+        if (row && folderPreviews) folderPreviews.previewNow(row, e);
+        var strip = row && row.querySelector('.row-strip');
+        var chip = row && row.querySelector('.chip');
+        ghosts.forEach(function (g) {
+          if (reducedMotion.matches || !row) {
+            playThenRemove(g.el, [{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, fill: 'forwards' });
+            return;
+          }
+          
+          
+          var cell = strip && strip.children.length ? strip.children[g.at % strip.children.length] : chip || row;
+          var to = cell.getBoundingClientRect();
+          var x0 = g.rect.left + g.rect.width / 2, y0 = g.rect.top + g.rect.height / 2;
+          var tx = to.left + to.width / 2, ty = to.top + to.height / 2;
+          playThenRemove(g.el, [
+            { transform: 'translate(0px, 0px) scale(1)', opacity: 1, easing: 'cubic-bezier(.3,.4,.4,1)' },
+            { transform: 'translate(' + Math.round((tx - x0) * 0.6) + 'px, ' + Math.round(Math.min(y0, ty) - 26 - y0) + 'px) scale(0.55)', opacity: 0.85, offset: 0.5, easing: 'cubic-bezier(.5,0,.7,.6)' },
+            { transform: 'translate(' + Math.round(tx - x0) + 'px, ' + Math.round(ty - y0) + 'px) scale(0.2)', opacity: 0.4 }
+          ], { duration: SWOOP_MS, delay: g.lag, fill: 'forwards' });
+        });
+        
+        
+        if (row && row.animate) {
+          row.animate(reducedMotion.matches ? [{ opacity: 0 }, { opacity: 1 }] : [
+            { transform: 'scale(0.9)', opacity: 0 },
+            { transform: 'scale(1.05)', opacity: 1, offset: 0.6 },
+            { transform: 'scale(1)', opacity: 1 }
+          ], { duration: reducedMotion.matches ? FADE_MS : 380, easing: LAND_EASE });
+        }
+        
+        if (strip && !reducedMotion.matches) {
+          setTimeout(function () {
+            Array.prototype.forEach.call(strip.children, function (img, i) {
+              if (!img.animate) return;
+              img.animate([
+                { transform: 'scale(0.6)', opacity: 0.3 },
+                { transform: 'none', opacity: 1 }
+              ], { duration: STRIP_POP_MS, delay: i * 45, easing: LAND_EASE });
+            });
+          }, Math.round(SWOOP_MS * 0.75));
+        }
+        
+        renameInline(folder.name);
+      }
+
+      
+      
+      function folderEntry(folder) {
+        var f = Array.isArray(folder.entry) ? folder.entry : [2, folder.name, folder.name, 'folder', 0, ''];
+        return { kind: f[0], dir: true, url: f[1], name: f[2], icon: f[3], size: f[4], date: f[5], lower: f[2].toLowerCase(), pos: -1 };
+      }
+
+      
+      
+      
+      function mkdirInsert(e) {
+        var i = 0;
+        if (CFG.sort === 'name') {
+          while (i < listEntries.length && listEntries[i].dir &&
+            listEntries[i].name.localeCompare(e.name, undefined, { numeric: true, sensitivity: 'base' }) <= 0) i++;
+        }
+        listEntries.splice(i, 0, e);
+        if (entriesByName) entriesByName.set(e.name, e);
       }
 
       
@@ -18440,6 +18673,11 @@
         
         
         if (renameable([name]).length) out.push({ icon: 'ui-rename', label: 'Rename', short: 'Rename', ren: true, run: function () { renameItems([name]); } });
+        else if (nameable(name)) out.push({
+          
+          
+          icon: 'ui-rename', label: 'Rename', short: 'Rename', ren: true, run: function () { renameInline(name); }
+        });
         return out;
       }
 
@@ -19263,11 +19501,15 @@
       
       
       
+      
+      
+      
       var modeActions = {
         all: function () { selectAll(); },
         clear: function () { clearSelection(); },
         trash: function () { if (selected.size) trashItems(Array.from(selected)); },
         rename: function () { if (selected.size) renameItems(Array.from(selected)); },
+        mkdir: function () { if (selected.size) mkdirItems(Array.from(selected)); },
         done: function () { leaveMode(); }
       };
       
@@ -19651,6 +19893,7 @@
         { act: 'clear', label: 'Clear', svg: '<circle cx="12" cy="12" r="8.5" /><path d="M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6" />' },
         { act: 'trash', label: 'Trash', svg: '<use href="#ui-trash" />', op: 'delete' },
         { act: 'rename', label: 'Rename', svg: '<use href="#ui-rename" />', op: 'rename' },
+        { act: 'mkdir', label: 'New folder', svg: '<use href="#ui-mkdir" />', op: 'mkdir' },
         { act: 'done', label: 'Done', svg: '<path d="M5.5 12.5l4.2 4.2 8.8-9.4" />' }
       ];
 
@@ -19714,6 +19957,8 @@
           modeAble(bar.acts.rename, renames > 0, renames ?
             'Rename ' + plural(renames, 'item', 'items') + ' to what their own details say' :
             'Nothing selected has a name its details give it');
+          modeAble(bar.acts.mkdir, n > 0, n ?
+            'Move ' + plural(n, 'item', 'items') + ' into a new folder' : 'Select items to put in a new folder');
           modeAble(bar.acts.done, true, 'Done selecting (Esc)');
         });
         modeShown = n;
@@ -19829,6 +20074,7 @@
         
         function onClick(e) {
           if (!modeOn) return;
+          if (e.target.tagName === 'INPUT') return; 
           var el = itemElement(e.target);
           if (el && tombstones.has(itemName(el))) return;
           if (!el && !(e.target.closest && e.target.closest('[data-play]'))) return;
@@ -19842,6 +20088,7 @@
 
         function onKey(e) {
           if (!modeOn || (e.key !== ' ' && e.key !== 'Spacebar')) return;
+          if (e.target.tagName === 'INPUT') return; 
           var el = itemElement(e.target);
           if (!el || tombstones.has(itemName(el))) return;
           e.preventDefault();

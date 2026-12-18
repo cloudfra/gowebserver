@@ -206,13 +206,13 @@ func (h *writeHandler) renamePlan(ctx context.Context, dir, name string, files m
 	return plan
 }
 
-// renameManualPlan is the plan for the name a person typed in the info
-// panel instead of what the rules make. The typed name is kept as it
-// was typed but for what a file name can't hold, and the file's own
-// suffix when the typed name has none, so the item keeps being the
-// kind of file it is. A name the folder already has fails as it is:
-// nothing moves aside and no counter is added. files is the folder's
-// file names, read by the caller.
+// renameManualPlan is the plan for the name a person typed (the info
+// panel's Name, or a row's inline rename) instead of what the rules
+// make. The typed name is kept as it was typed but for what a file name
+// can't hold, and the file's own suffix when the typed name has none,
+// so the item keeps being the kind of file it is. A name the folder
+// already has fails as it is: nothing moves aside and no counter is
+// added. files is the folder's file names, read by the caller.
 func (h *writeHandler) renameManualPlan(dir, name, to string, files map[string]bool) renamePlan {
 	plan := renamePlan{from: name, timeAt: -1, manual: true}
 	info, code, err := h.checkItem(dir, name)
@@ -220,10 +220,21 @@ func (h *writeHandler) renameManualPlan(dir, name, to string, files map[string]b
 		plan.code, plan.err = code, err
 		return plan
 	}
-	// A folder's name is the URL of everything under it: it moves with
-	// its own rules elsewhere, not here.
+	// A folder takes the typed name as it is: it has no suffix to keep
+	// and no sidecars to follow. (An archive listed as a folder is a
+	// file here, so it keeps the file's rules and its own suffix.)
 	if info.IsDir() {
-		plan.code = "invalid"
+		plan.to = renameSanitized(strings.TrimSpace(to))
+		if !validName(plan.to) {
+			plan.code = "invalid"
+			return plan
+		}
+		if plan.to != name {
+			if _, err := fs.Lstat(h.fsys, path.Join(dir, plan.to)); err == nil {
+				plan.code = "exists"
+				return plan
+			}
+		}
 		return plan
 	}
 	ext := path.Ext(name)

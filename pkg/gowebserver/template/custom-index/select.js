@@ -98,6 +98,11 @@ function itemActions(name) {
   // never offers a rename the server would refuse. It isn't a deletion:
   // it wears the accent, not the danger (write.css).
   if (renameable([name]).length) out.push({ icon: 'ui-rename', label: 'Rename', short: 'Rename', ren: true, run: function () { renameItems([name]); } });
+  else if (nameable(name)) out.push({
+    // A folder's name is no rule's, but it can be typed: the field
+    // opens in its row, where it stands (write.js's renameInline).
+    icon: 'ui-rename', label: 'Rename', short: 'Rename', ren: true, run: function () { renameInline(name); }
+  });
   return out;
 }
 

@@ -44,6 +44,8 @@ write:
     enabled: false
     zone: ""
     rules: []
+  mkdir:
+    enabled: false
 auth:
   username: ""
   password: ""

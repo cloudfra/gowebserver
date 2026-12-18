@@ -524,6 +524,19 @@ test('the menu offers Rename only where a rule covers the file', async () => {
   assert.deepEqual(t.paths(), [['IMG_0001.jpg']]);
 });
 
+test('a folder gets a Rename of its own when renaming is on, and it opens in the row', () => {
+  const files = FILES.concat([[0, 'IMG_0001.jpg', 'IMG_0001.jpg', 'image', 9, '2024-01-03']]);
+  const t = setup({ write: { ops: { delete: true, renameOn: true }, readOnly: false }, files });
+  rightClick(t.rowOf('Trip #1').querySelector('.name'));
+  const item = t.menu().querySelectorAll('[role=menuitem]')[1];
+  assert.equal(item.textContent, 'Rename');
+  item.click();
+  const field = t.rowOf('Trip #1').querySelector('.name-edit');
+  assert.ok(field, 'the field stands in the folder\'s row');
+  assert.equal(field.value, 'Trip #1');
+  assert.equal(t.rowOf('IMG_0001.jpg').querySelector('.name-edit'), null, 'and only there');
+});
+
 test('the Rename a swipe offers wears the accent too', () => {
   const files = FILES.concat([[0, 'IMG_0001.jpg', 'IMG_0001.jpg', 'image', 9, '2024-01-03']]);
   const t = setup({ write: { ops: { delete: true, rename: ['images'] }, readOnly: false }, files });

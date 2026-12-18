@@ -9144,6 +9144,12 @@
           
           
           
+          previewNow: function (row, f) {
+            if (f.kind === 2 && f.preview && f.row === row) show(row, f);
+          },
+          
+          
+          
           restrip: function (rows) {
             if (slides && slides.isOpen()) slides.close();
             rows.forEach(function (row) {
