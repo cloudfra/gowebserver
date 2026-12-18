@@ -1365,23 +1365,11 @@
     .hover-panel.strip-bubble.hp-open.grab {
       translate: 0 -3px;
       box-shadow: 0 0 0 2px var(--accent), var(--shadow-pop);
-      animation: bubble-jiggle 0.6s var(--ease-out);
-    }
-
-     
-    @keyframes bubble-jiggle {
-      0% { rotate: 0deg; }
-      18% { rotate: -2.5deg; }
-      36% { rotate: 2deg; }
-      54% { rotate: -1.2deg; }
-      72% { rotate: 0.6deg; }
-      100% { rotate: 0deg; }
     }
 
     @media (prefers-reduced-motion: reduce) {
       .hover-panel.strip-bubble.hp-open.grab {
         translate: none;
-        animation: none;
       }
     }
 
