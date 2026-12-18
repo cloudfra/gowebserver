@@ -29,10 +29,7 @@ import (
 // readArgs is what a script stood in for ffmpeg was run with.
 func readArgs(t *testing.T, argsFile string) []byte {
 	t.Helper()
-	args, err := os.ReadFile(argsFile) // #nosec G304 -- a path the test itself chose
-	if err != nil {
-		t.Fatal(err)
-	}
+	args := readAt(t, argsFile)
 	return args
 }
 

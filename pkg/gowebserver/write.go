@@ -38,6 +38,8 @@ import (
 const (
 	writeOpDelete  = "delete"
 	writeOpUndo    = "undo"
+	writeOpRename  = "rename"
+	writeOpMkdir   = "mkdir"
 	writeOpUnknown = "unknown" // the op label of a request refused before its op was known
 )
 
@@ -59,15 +61,19 @@ const (
 // writeMessages is the human message for each error code. They are fixed
 // so that no message carries a path on the server's disk.
 var writeMessages = map[string]string{
-	"not-found":  "It isn't there any more.",
-	"exists":     "Something with that name is already there.",
-	"permission": "The server isn't allowed to change it.",
-	"locked":     "Another program is using it.",
-	"no-trash":   "There's no trash for it here, so it was left where it is.",
-	"read-only":  "It can't be changed from here.",
-	"invalid":    "That isn't a name in this folder.",
-	"io":         "It couldn't be moved to the trash.",
-	"stopping":   "The server is stopping; try again in a moment.",
+	"not-found":   "It isn't there any more.",
+	"exists":      "Something with that name is already there.",
+	"permission":  "The server isn't allowed to change it.",
+	"locked":      "Another program is using it.",
+	"no-trash":    "There's no trash for it here, so it was left where it is.",
+	"no-rename":   "This folder can't change names.",
+	"no-mkdir":    "This folder can't create folders.",
+	"read-only":   "It can't be changed from here.",
+	"invalid":     "That isn't a name in this folder.",
+	"io":          "It couldn't be moved.",
+	"stopping":    "The server is stopping; try again in a moment.",
+	"no-metadata": "There's no rule for it, or nothing in it to name it from.",
+	"pending":     "It's on its way to the trash; take it back first.",
 }
 
 type writeRequest struct {
@@ -75,6 +81,15 @@ type writeRequest struct {
 	Paths []string `json:"paths"`
 	// IDs are the queued items an undo cancels.
 	IDs []string `json:"ids"`
+	// DryRun answers the names a rename would give, moving nothing.
+	DryRun bool `json:"dryRun"`
+	// To is a rename's name as the person typed it (the info panel's
+	// Name), instead of the one the rules make. One name of the batch
+	// may have it, since a typed name is one file's.
+	To string `json:"to"`
+	// Name is a mkdir's folder name, empty when the selection is to
+	// suggest it.
+	Name string `json:"name"`
 }
 
 type writeResult struct {
@@ -86,10 +101,32 @@ type writeResult struct {
 	// is how long it can still be undone, in ms.
 	ID        string `json:"id,omitempty"`
 	Remaining int64  `json:"remaining,omitempty"`
+	// To is a rename's new name, the same name when the file already
+	// had the name its metadata gives it.
+	To string `json:"to,omitempty"`
+	// Entry is the item as it is now, in the form the page's lists take
+	// it (DirEntry.ListJS), so it patches them instead of loading the
+	// folder again. Absent when the item can't be looked at again.
+	Entry json.RawMessage `json:"entry,omitempty"`
 }
 
 type writeResponse struct {
 	Results []writeResult `json:"results"`
+	// Folder is the new folder of a mkdir, its name even in a dry run
+	// that creates nothing.
+	Folder *writeFolder `json:"folder,omitempty"`
+}
+
+// writeFolder is a mkdir answer's new folder: what it's called, and,
+// once created, its place in the folder as the page's lists take an
+// item.
+type writeFolder struct {
+	Name  string          `json:"name"`
+	Entry json.RawMessage `json:"entry,omitempty"`
+	// Previews are the folder's moved photos and videos, in a folder
+	// preview's shape (folderpreview.go), so the page fills the new
+	// row's filmstrip with them instead of waiting for its ?preview.
+	Previews *folderPreview `json:"previews,omitempty"`
 }
 
 // pendingResponse is the answer to undo and to GET FOLDER/?write&ids=.
@@ -123,11 +160,11 @@ func newWriteMetrics(mc *monitoringContext) (*writeMetrics, error) {
 	wm := &writeMetrics{tracer: mc.getTraceProvider().Tracer("write")}
 	var err, errs error
 	if wm.operations, err = m.Int64Counter("write_operations_total",
-		metric.WithDescription("Write requests (POST FOLDER/?write), by op (delete, undo, or unknown when refused before it was read) and result (ok, partial, failed, rejected).")); err != nil {
+		metric.WithDescription("Write requests (POST FOLDER/?write), by op (delete, undo, rename, or unknown when refused before it was read) and result (ok, partial, failed, rejected).")); err != nil {
 		wm.operations, errs = noop.Int64Counter{}, errors.Join(errs, err)
 	}
 	if wm.items, err = m.Int64Counter("write_items_total",
-		metric.WithDescription("Items of write requests, by op and result (ok, or the error code: not-found, exists, permission, locked, no-trash, read-only, invalid, io).")); err != nil {
+		metric.WithDescription("Items of write requests, by op and result (ok, or the error code: not-found, exists, permission, locked, no-trash, read-only, invalid, no-rename, no-mkdir, no-metadata, pending, io).")); err != nil {
 		wm.items, errs = noop.Int64Counter{}, errors.Join(errs, err)
 	}
 	if wm.duration, err = m.Float64Histogram("write_operation_duration_seconds",
@@ -144,17 +181,20 @@ type writeHandler struct {
 	fsys    fs.FS
 	ws      *writeSetup
 	metrics *writeMetrics
+	// info reads the metadata a rename names a file from; nil when
+	// there is none to read (a proxy's mount).
+	info *mediaInfoHandler
 }
 
 // newWriteHandler answers POST FOLDER/?write for fsys, as set up by ws,
-// and passes everything else to base.
-func newWriteHandler(base http.Handler, fsys fs.FS, ws *writeSetup, mc *monitoringContext) http.Handler {
+// naming files from info's metadata, and passes everything else to base.
+func newWriteHandler(base http.Handler, fsys fs.FS, ws *writeSetup, info *mediaInfoHandler, mc *monitoringContext) http.Handler {
 	metrics, err := newWriteMetrics(mc)
 	if err != nil {
 		// Writes still work; what failed isn't counted.
 		slog.Warn("write metrics", "error", err)
 	}
-	return &writeHandler{base: base, fsys: fsys, ws: ws, metrics: metrics}
+	return &writeHandler{base: base, fsys: fsys, ws: ws, metrics: metrics, info: info}
 }
 
 // writeRefusal is a request refused as a whole.
@@ -297,6 +337,21 @@ func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http
 		if !h.ws.cfg.DeleteOn() {
 			return &writeRefusal{status: http.StatusForbidden, code: "disabled"}
 		}
+	case writeOpRename:
+		*op = req.Op
+		if !h.ws.cfg.RenameOn() {
+			return &writeRefusal{status: http.StatusForbidden, code: "disabled"}
+		}
+	case writeOpMkdir:
+		*op = req.Op
+		if !h.ws.cfg.MkdirOn() {
+			return &writeRefusal{status: http.StatusForbidden, code: "disabled"}
+		}
+		// A folder from no selection is a mistake, not a request for
+		// one called "New folder".
+		if len(req.Paths) == 0 || len(req.Paths) > maxWritePaths {
+			return &writeRefusal{status: http.StatusBadRequest, code: "invalid"}
+		}
 	case writeOpUndo:
 		*op = req.Op
 		if !h.ws.cfg.DeleteOn() {
@@ -328,14 +383,27 @@ func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http
 	if len(req.Paths) > maxWritePaths {
 		return &writeRefusal{status: http.StatusBadRequest, code: "invalid"}
 	}
+	// A typed name belongs to a rename alone.
+	if req.To != "" && req.Op != writeOpRename {
+		return &writeRefusal{status: http.StatusBadRequest, code: "invalid"}
+	}
 	// Once the server is stopping, a delete that would wait out its
 	// window is refused whole: nothing is queued to be lost, nor trashed
 	// without its window.
-	if h.ws.cfg.Delete.Undo > 0 && h.ws.queue != nil && h.ws.queue.Stopping() {
+	if req.Op == writeOpDelete && h.ws.cfg.Delete.Undo > 0 && h.ws.queue != nil && h.ws.queue.Stopping() {
 		return &writeRefusal{status: http.StatusServiceUnavailable, code: "stopping"}
 	}
-	results := h.deleteItems(ctx, dir, req.Paths)
-	*out = writeOutcome{answer: writeResponse{Results: results}, result: operationResult(results), items: len(results)}
+	var results []writeResult
+	var folder *writeFolder
+	switch req.Op {
+	case writeOpRename:
+		results = h.renameItems(ctx, dir, req.Paths, req.To, req.DryRun)
+	case writeOpMkdir:
+		results, folder = h.mkdirItems(ctx, dir, req.Paths, req.Name, req.DryRun)
+	default:
+		results = h.deleteItems(ctx, dir, req.Paths)
+	}
+	*out = writeOutcome{answer: writeResponse{Results: results, Folder: folder}, result: operationResult(results), items: len(results)}
 	return nil
 }
 
