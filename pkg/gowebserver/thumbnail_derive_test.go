@@ -268,8 +268,8 @@ func noisyFrame(w, h int) *image.RGBA {
 	r := rand.New(rand.NewPCG(1, 2)) // #nosec G404 -- the pattern of a test image, not anything secret
 	for y := range h {
 		for x := range w {
-			n := uint8(r.IntN(32))                                                                                                 // #nosec G115 -- a color component of a test image
-			img.SetRGBA(x, y, color.RGBA{R: uint8(x*255/w) ^ n, G: uint8(y*255/h) + n, B: uint8((x + y) * 255 / (w + h)), A: 255}) // #nosec G115 -- a color component of a test image
+			n := sz8(r.IntN(32))
+			img.SetRGBA(x, y, color.RGBA{R: sz8(x*255/w) ^ n, G: sz8(y*255/h) + n, B: sz8((x + y) * 255 / (w + h)), A: 255})
 		}
 	}
 	return img

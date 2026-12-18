@@ -198,6 +198,12 @@ var folderPreviews = (function () {
       if (f.row === row) f.row = null;
       row.querySelectorAll('.row-strip img').forEach(thumbLoader.cancel);
     },
+    // The strip of the row built for f now, its answer already in hand
+    // (write.js's new folder carries its previews), without waiting for
+    // it to come near the screen.
+    previewNow: function (row, f) {
+      if (f.kind === 2 && f.preview && f.row === row) show(row, f);
+    },
     // The density changed (density.js): a strip's thumbnails are another
     // size, so as many fit as did no longer. Each strip in the page is
     // made again from the answer it has, at the new size.

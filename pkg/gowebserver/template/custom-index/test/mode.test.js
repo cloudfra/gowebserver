@@ -837,3 +837,102 @@ test('what goes at once (no undo window) leaves the selection too', async () => 
   await t.pg.settle();
   assert.equal(t.writes.length, 1, 'not sent again');
 });
+
+test('the bar offers Rename for what the rules cover, and the selection follows the new name', async () => {
+  const to = '2024-05-01_18-45-10.jpg';
+  const t = setup({
+    write: { ops: { delete: true, rename: ['images'] }, readOnly: false },
+    server: () => ({
+      status: 200,
+      body: { results: [{ path: 'p.jpg', ok: true, to, entry: [0, to, to, 'image', 3984588, '2024-05-01'] }] },
+    }),
+  });
+  t.d.enterMode();
+  for (const bar of bars(t)) {
+    assert.deepEqual(acts(bar), ['all', 'clear', 'trash', 'rename', 'done']);
+    assert.deepEqual(bar.querySelectorAll('[data-act] .sel-btn-label').map((l) => l.textContent), ['Select all', 'Clear', 'Trash', 'Rename', 'Done']);
+  }
+  const tile = t.tileFor('p.jpg');
+  t.d.toggle('a b.txt');
+  assert.equal(act(bars(t)[0], 'rename').getAttribute('aria-disabled'), 'true', 'a text file has no rule');
+  assert.match(act(bars(t)[0], 'rename').title, /Nothing selected/);
+  t.d.toggle('p.jpg');
+  assert.equal(act(bars(t)[0], 'rename').getAttribute('aria-disabled'), 'false');
+  assert.equal(act(bars(t)[0], 'rename').title, 'Rename 1 item to what their own details say');
+  click(act(bars(t)[0], 'rename'));
+  await t.pg.settle();
+  assert.deepEqual(t.sel(), ['2024-05-01_18-45-10.jpg', 'a b.txt'], 'the item keeps its place in the selection');
+  assert.equal(countOf(bars(t)[0]), '2 selected', 'and the count is still right');
+  assert.ok(tile.classList.contains('selected'), 'the tile shows it under the new name');
+  assert.equal(t.writes.length, 1);
+  assert.deepEqual(t.writes[0], { op: 'rename', paths: ['p.jpg'] });
+});
+
+test("the bar's New folder makes it at once, and the selection goes with the items", async () => {
+  const folder = 'Trip 2024';
+  const t = setup({
+    write: { ops: { delete: true, mkdir: true, renameOn: true }, readOnly: false },
+    server: (url, init) => {
+      const b = JSON.parse(init.body);
+      return {
+        status: 200,
+        body: {
+          results: ['a b.txt', 'd.txt'].map((p) => ({ path: p, ok: true, to: folder + '/' + p })),
+          folder: { name: folder, entry: [2, encodeURIComponent(folder), folder, 'folder', 0, '2024-06-01'] },
+        },
+      };
+    },
+  });
+  t.d.enterMode();
+  for (const bar of bars(t)) {
+    assert.deepEqual(acts(bar), ['all', 'clear', 'trash', 'mkdir', 'done']);
+    assert.deepEqual(bar.querySelectorAll('[data-act] .sel-btn-label').map((l) => l.textContent), ['Select all', 'Clear', 'Trash', 'New folder', 'Done']);
+  }
+  assert.equal(act(bars(t)[0], 'mkdir').querySelector('use').getAttribute('href'), '#ui-mkdir', 'the folder and its plus');
+  assert.equal(act(bars(t)[0], 'mkdir').getAttribute('aria-disabled'), 'true', 'nothing selected');
+  t.d.toggle('a b.txt');
+  t.d.toggle('d.txt');
+  assert.equal(act(bars(t)[0], 'mkdir').getAttribute('aria-disabled'), 'false');
+  assert.equal(act(bars(t)[0], 'mkdir').title, 'Move 2 items into a new folder');
+  click(act(bars(t)[0], 'mkdir'));
+  await t.pg.settle();
+  assert.equal(t.writes.length, 1, 'the folder, asked for once: nothing to confirm first');
+  assert.deepEqual(t.writes[0], { op: 'mkdir', paths: ['a b.txt', 'd.txt'] });
+  assert.ok(!t.doc.querySelector('.mkdir-sheet'), 'and no sheet over the page');
+  assert.deepEqual(t.sel(), [], "what's gone isn't selected");
+  assert.equal(countOf(bars(t)[0]), '0 selected');
+  assert.match(t.toastText(), /Moved 2 items into Trip 2024/);
+  const row = t.rowOf(folder);
+  assert.ok(row, "its row joins the list under the server's name");
+  const field = row.querySelector('.name-edit');
+  assert.ok(field, 'and its name waits in the row, to be typed again');
+  assert.equal(field.value, folder);
+});
+
+test("typing a new folder's name in select mode is typing, not the mode", async () => {
+  const folder = 'Trip 2024';
+  const t = setup({
+    write: { ops: { delete: true, mkdir: true, renameOn: true }, readOnly: false },
+    server: (url, init) => ({
+      status: 200,
+      body: {
+        results: [{ path: 'a b.txt', ok: true, to: folder + '/a b.txt' }],
+        folder: { name: folder, entry: [2, encodeURIComponent(folder), folder, 'folder', 0, '2024-06-01'] },
+      },
+    }),
+  });
+  t.d.enterMode();
+  t.d.toggle('a b.txt');
+  click(act(bars(t)[0], 'mkdir'));
+  await t.pg.settle();
+  const field = t.rowOf(folder).querySelector('.name-edit');
+  assert.ok(field, 'the name is open for typing, in the row');
+  // Space in the field puts a space, it doesn't pick the row out.
+  field.fire('keydown', { key: ' ', cancelable: true });
+  assert.deepEqual(t.sel(), [], 'the mode keeps its hands off the field');
+  // Esc leaves the name as it was, and the mode with it.
+  field.fire('keydown', { key: 'Escape', cancelable: true });
+  assert.ok(t.d.inMode(), 'the mode is still up');
+  assert.ok(!t.rowOf(folder).querySelector('.name-edit'), 'the field is done');
+  assert.equal(t.rowOf(folder).querySelector('.name').textContent, folder, 'named as the server named it');
+});
