@@ -95,6 +95,8 @@ function InfoPanel(opts) {
   btn.addEventListener('click', toggle);
   $('ss-panel-close').addEventListener('click', function () { close(); });
   body.addEventListener('click', function (e) {
+    var ed = e.target.closest && e.target.closest('.ssi-edit');
+    if (ed) { editName(ed); return; }
     var all = e.target.closest && e.target.closest('.ssi-all');
     if (all) { openAll(all); return; }
     var z = e.target.closest && e.target.closest('[data-zoom]');
@@ -103,6 +105,40 @@ function InfoPanel(opts) {
     var m = body.querySelector('.ssi-map');
     if (m && m._loc) drawMap(m, m._loc, m._country);
   });
+
+  // The Name row's button becomes an input holding the name, its stem
+  // selected: Enter sends the typed name (opts.rename, write.js), Esc or
+  // walking away asks for nothing. Either way the row goes back at once;
+  // a rename that went is redrawn with the new name when the answer
+  // comes, since the entry under the panel is the one that's patched.
+  function editName(edit) {
+    if (!cur || !body.contains(edit)) return;
+    var input = doc.createElement('input');
+    input.type = 'text';
+    input.className = 'ssi-input';
+    input.value = cur.name;
+    input.setAttribute('aria-label', 'New name');
+    var where = edit.parentNode;
+    where.textContent = '';
+    where.appendChild(input);
+    var dot = cur.name.lastIndexOf('.');
+    input.focus();
+    if (dot > 0) input.setSelectionRange(0, dot); else input.select();
+    var settled = false;
+    function finish(to) {
+      if (settled) return;
+      settled = true;
+      if (to && to !== cur.name) opts.rename(cur.name, to);
+      load(cur, true);
+      var back = body.querySelector('.ssi-edit');
+      if (back) back.focus();
+    }
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finish(String(input.value).trim()); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(''); }
+    });
+    input.addEventListener('blur', function () { finish(''); });
+  }
 
   // ---- The current slide ----
   function show(it) {
@@ -193,7 +229,13 @@ function InfoPanel(opts) {
     } else {
       h += row('Modified', escapeHTML(fmtWhen(new Date(it.t * 1000))));
     }
-    h += row('Name', escapeHTML(it.name), '', 'ssi-name');
+    // While rename is on the name is editable where it stands: the
+    // pencil waits at its end, dim until the row is near.
+    var nameHTML = escapeHTML(it.name);
+    if (typeof opts.rename === 'function' && !it.dir)
+      nameHTML = '<button type="button" class="ssi-edit" aria-label="' + escapeHTML('Rename ' + it.name) + '">' +
+        nameHTML + svgUse('ui-rename') + '</button>';
+    h += row('Name', nameHTML, '', 'ssi-name');
     var extra = [];
     if (d && d.width && d.height) {
       extra.push(numFmt.format(d.width) + ' × ' + numFmt.format(d.height));
@@ -424,6 +466,8 @@ function InfoPanel(opts) {
       }
       return true;
     }
+    // Typing in the Name's input is nobody's but the input's.
+    if (on && panel.contains(e.target) && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return true;
     return on && panel.contains(e.target) && /^(Home|End|PageUp|PageDown|ArrowUp|ArrowDown| |Enter)$/.test(e.key);
   }
 

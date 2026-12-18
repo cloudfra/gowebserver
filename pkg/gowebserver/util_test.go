@@ -17,9 +17,11 @@ package gowebserver
 import (
 	"bytes"
 	_ "embed"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -83,11 +85,104 @@ func mustTempDir(tb testing.TB) string {
 }
 
 func mustFile(tb testing.TB, path string) []byte {
-	data, err := os.ReadFile(path) // #nosec G304 -- a path the test itself chose
+	return readAt(tb, path)
+}
+
+// The tests write files in the temp folders they make and read them back by
+// a path they built. gosec reads a path in a variable as a file-inclusion
+// risk and wants the open scoped to a folder, so these helpers do the
+// scoping once: the file is reached through an os.Root of the folder it
+// lives in, so it can only be in that folder. The path is still built with
+// filepath, which is what says which folder and which name. They cover the
+// shapes gosec reports, not every file a test touches: a path made in the
+// call itself is already in the open call beside it. pkg/ffmpeg's
+// testfiles_test.go is the same three helpers, as a test file can't be
+// imported from another package; change both copies together.
+
+// readInRoot reads name from dir.
+func readInRoot(tb testing.TB, dir, name string) []byte {
+	tb.Helper()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		tb.Fatalf("cannot open folder '%s', %s", dir, err)
+	}
+	defer closeInRoot(tb, root, dir)
+	data, err := root.ReadFile(name)
+	if err != nil {
+		tb.Fatalf("cannot read file '%s' in '%s', %s", name, dir, err)
+	}
+	return data
+}
+
+// readAt reads a file by its full path, scoped to the folder it is in.
+func readAt(tb testing.TB, path string) []byte {
+	tb.Helper()
+	data, err := readErrAt(path)
 	if err != nil {
 		tb.Fatalf("cannot read file '%s', %s", path, err)
 	}
 	return data
+}
+
+// readErrAt reads a file by its full path and hands the error back: for the
+// test asking, a file that isn't there is one of the answers.
+func readErrAt(path string) (data []byte, err error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		err = errors.Join(err, root.Close())
+	}()
+	return root.ReadFile(filepath.Base(path))
+}
+
+// writeInRoot writes data to name in dir.
+func writeInRoot(tb testing.TB, dir, name string, data []byte, perm os.FileMode) {
+	tb.Helper()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		tb.Fatalf("cannot open folder '%s', %s", dir, err)
+	}
+	defer closeInRoot(tb, root, dir)
+	if err := root.WriteFile(name, data, perm); err != nil {
+		tb.Fatalf("cannot write file '%s' in '%s', %s", name, dir, err)
+	}
+}
+
+// writeAt writes data to a file by its full path, scoped to the folder it is in.
+func writeAt(tb testing.TB, path string, data []byte, perm os.FileMode) {
+	tb.Helper()
+	writeInRoot(tb, filepath.Dir(path), filepath.Base(path), data, perm)
+}
+
+// openInRoot opens name from dir. The file stays open when the folder is closed.
+func openInRoot(tb testing.TB, dir, name string) *os.File {
+	tb.Helper()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		tb.Fatalf("cannot open folder '%s', %s", dir, err)
+	}
+	defer closeInRoot(tb, root, dir)
+	f, err := root.Open(name)
+	if err != nil {
+		tb.Fatalf("cannot open file '%s' in '%s', %s", name, dir, err)
+	}
+	return f
+}
+
+// openAt opens a file by its full path, scoped to the folder it is in.
+func openAt(tb testing.TB, path string) *os.File {
+	tb.Helper()
+	return openInRoot(tb, filepath.Dir(path), filepath.Base(path))
+}
+
+// closeInRoot closes one of those folders and reports a failure the way a test wants it.
+func closeInRoot(tb testing.TB, root *os.Root, dir string) {
+	tb.Helper()
+	if err := root.Close(); err != nil {
+		tb.Errorf("cannot close folder '%s', %s", dir, err)
+	}
 }
 
 var (

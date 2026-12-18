@@ -52,6 +52,10 @@ type renamePlan struct {
 	to       string
 	code     string
 	err      error
+	// manual marks the plan for a typed name: renameSetNames leaves it
+	// as it is, since only a name out of a pattern has a date to step
+	// aside or a counter to take.
+	manual bool
 }
 
 // renameSidecar is a file that moves with its video: its old name and
@@ -63,13 +67,22 @@ type renameSidecar struct {
 // renameItems renames each of names, in the folder dir, and returns a
 // result for each, in the request's order. Each carries its new name in
 // To, the same name when it already had it. dryRun answers the names
-// without touching the folder.
-func (h *writeHandler) renameItems(ctx context.Context, dir string, names []string, dryRun bool) []writeResult {
+// without touching the folder. to is a name as the person typed it,
+// which takes the place of the rules for the whole request: one name
+// may be given with it, and a name the folder already has is refused
+// instead of moved aside.
+func (h *writeHandler) renameItems(ctx context.Context, dir string, names []string, to string, dryRun bool) []writeResult {
 	rfs, ok := h.fsys.(types.RenameFS)
 	results := make([]writeResult, len(names))
 	if !ok {
 		for i, name := range names {
 			results[i] = writeResult{Path: name, Error: "no-rename", Message: writeMessages["no-rename"]}
+		}
+		return results
+	}
+	if to != "" && len(names) != 1 {
+		for i, name := range names {
+			results[i] = writeResult{Path: name, Error: "invalid", Message: writeMessages["invalid"]}
 		}
 		return results
 	}
@@ -92,6 +105,10 @@ func (h *writeHandler) renameItems(ctx context.Context, dir string, names []stri
 	for i, name := range names {
 		if waiting[name] {
 			plans[i] = renamePlan{from: name, code: "pending", timeAt: -1}
+			continue
+		}
+		if to != "" {
+			plans[i] = h.renameManualPlan(dir, name, to, files)
 			continue
 		}
 		plans[i] = h.renamePlan(ctx, dir, name, files, loc)
@@ -189,6 +206,61 @@ func (h *writeHandler) renamePlan(ctx context.Context, dir, name string, files m
 	return plan
 }
 
+// renameManualPlan is the plan for the name a person typed (the info
+// panel's Name, or a row's inline rename) instead of what the rules
+// make. The typed name is kept as it was typed but for what a file name
+// can't hold, and the file's own suffix when the typed name has none,
+// so the item keeps being the kind of file it is. A name the folder
+// already has fails as it is: nothing moves aside and no counter is
+// added. files is the folder's file names, read by the caller.
+func (h *writeHandler) renameManualPlan(dir, name, to string, files map[string]bool) renamePlan {
+	plan := renamePlan{from: name, timeAt: -1, manual: true}
+	info, code, err := h.checkItem(dir, name)
+	if code != "" {
+		plan.code, plan.err = code, err
+		return plan
+	}
+	// A folder takes the typed name as it is: it has no suffix to keep
+	// and no sidecars to follow. (An archive listed as a folder is a
+	// file here, so it keeps the file's rules and its own suffix.)
+	if info.IsDir() {
+		plan.to = renameSanitized(strings.TrimSpace(to))
+		if !validName(plan.to) {
+			plan.code = "invalid"
+			return plan
+		}
+		if plan.to != name {
+			if _, err := fs.Lstat(h.fsys, path.Join(dir, plan.to)); err == nil {
+				plan.code = "exists"
+				return plan
+			}
+		}
+		return plan
+	}
+	ext := path.Ext(name)
+	typed := renameSanitized(strings.TrimSpace(to))
+	// A typed name that says nothing once the characters a name can't
+	// hold are replaced, or that is the folder itself or above it.
+	if !validName(typed) {
+		plan.code = "invalid"
+		return plan
+	}
+	if path.Ext(typed) == "" {
+		typed += ext
+	}
+	plan.to, plan.ext = typed, path.Ext(typed)
+	if typed != name {
+		if _, err := fs.Lstat(h.fsys, path.Join(dir, typed)); err == nil {
+			plan.code = "exists"
+			return plan
+		}
+	}
+	if isVideo(name) {
+		plan.sidecars = renameSidecars(files, name, name[:len(name)-len(ext)])
+	}
+	return plan
+}
+
 // takenWhen is a document's date and time, "" for a file whose metadata
 // couldn't be read or says nothing.
 func takenWhen(mi *mediaInfo) string {
@@ -254,7 +326,7 @@ func renameSetNames(plans []renamePlan, files map[string]bool) {
 	chosen := make([]string, len(plans))
 	countBase := map[string]int{}
 	for i, p := range plans {
-		if p.code != "" {
+		if p.code != "" || p.manual {
 			continue
 		}
 		order = append(order, i)

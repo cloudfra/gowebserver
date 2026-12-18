@@ -304,8 +304,10 @@ type pageWriteOps struct {
 	Delete bool `json:"delete"`
 	// Rename lists what the rename rules cover: kinds (images, videos,
 	// audio) and extensions, so the menu offers Rename only where it
-	// would do something.
-	Rename []string `json:"rename,omitempty"`
+	// would do something. RenameOn is whether a name may be typed at
+	// all, which a folder's always can: no rule names it.
+	Rename   []string `json:"rename,omitempty"`
+	RenameOn bool     `json:"renameOn,omitempty"`
 	// Mkdir is whether a selection can get a new folder.
 	Mkdir bool `json:"mkdir,omitempty"`
 	// Upload is whether files can be dropped on this folder.
@@ -509,7 +511,7 @@ func (c *customIndexHandler) serveListing(w http.ResponseWriter, r *http.Request
 		// the cache (back, forward) would offer an Undo too late.
 		w.Header().Set("Cache-Control", "no-store")
 		params.Write = &pageWrite{
-			Ops:      pageWriteOps{Delete: c.ws.cfg.DeleteOn(), Rename: c.ws.cfg.RenameTokens(), Mkdir: c.ws.cfg.MkdirOn(), Upload: c.ws.cfg.UploadOn()},
+			Ops:      pageWriteOps{Delete: c.ws.cfg.DeleteOn(), Rename: c.ws.cfg.RenameTokens(), RenameOn: c.ws.cfg.RenameOn(), Mkdir: c.ws.cfg.MkdirOn(), Upload: c.ws.cfg.UploadOn()},
 			Undo:     c.ws.cfg.Delete.Undo.Milliseconds(),
 			Pending:  []pendingStatus{},
 			ReadOnly: false,

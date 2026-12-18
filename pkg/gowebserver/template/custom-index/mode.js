@@ -66,7 +66,9 @@ var modeBarAct = null, modeFollowFrame = 0;
 // The mode stays. Rename gives the selection the names its items'
 // metadata makes (write.js's renameItems): what it renames stays
 // selected, under its new name. New folder puts the selection in a
-// folder (write.js's mkdirItems); it's gone, so the selection is too.
+// folder the server names (write.js's mkdirItems): its row springs in
+// with the name field open, and what moved leaves the selection with
+// its old rows.
 var modeActions = {
   all: function () { selectAll(); },
   clear: function () { clearSelection(); },
@@ -637,6 +639,7 @@ function modeFollowSoon() {
   // the grid's own listeners. A tombstone's clicks are its own.
   function onClick(e) {
     if (!modeOn) return;
+    if (e.target.tagName === 'INPUT') return; // an inline name field (write.js)
     var el = itemElement(e.target);
     if (el && tombstones.has(itemName(el))) return;
     if (!el && !(e.target.closest && e.target.closest('[data-play]'))) return;
@@ -650,6 +653,7 @@ function modeFollowSoon() {
 
   function onKey(e) {
     if (!modeOn || (e.key !== ' ' && e.key !== 'Spacebar')) return;
+    if (e.target.tagName === 'INPUT') return; // typing a name (write.js)
     var el = itemElement(e.target);
     if (!el || tombstones.has(itemName(el))) return;
     e.preventDefault();

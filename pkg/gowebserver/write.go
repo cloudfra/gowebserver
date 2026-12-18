@@ -85,6 +85,10 @@ type writeRequest struct {
 	IDs []string `json:"ids"`
 	// DryRun answers the names a rename would give, moving nothing.
 	DryRun bool `json:"dryRun"`
+	// To is a rename's name as the person typed it (the info panel's
+	// Name), instead of the one the rules make. One name of the batch
+	// may have it, since a typed name is one file's.
+	To string `json:"to"`
 	// Name is a mkdir's folder name, empty when the selection is to
 	// suggest it.
 	Name string `json:"name"`
@@ -121,6 +125,10 @@ type writeResponse struct {
 type writeFolder struct {
 	Name  string          `json:"name"`
 	Entry json.RawMessage `json:"entry,omitempty"`
+	// Previews are the folder's moved photos and videos, in a folder
+	// preview's shape (folderpreview.go), so the page fills the new
+	// row's filmstrip with them instead of waiting for its ?preview.
+	Previews *folderPreview `json:"previews,omitempty"`
 }
 
 // pendingResponse is the answer to undo and to GET FOLDER/?write&ids=.
@@ -437,6 +445,10 @@ func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http
 	if len(req.Paths) > maxWritePaths {
 		return &writeRefusal{status: http.StatusBadRequest, code: "invalid"}
 	}
+	// A typed name belongs to a rename alone.
+	if req.To != "" && req.Op != writeOpRename {
+		return &writeRefusal{status: http.StatusBadRequest, code: "invalid"}
+	}
 	// Once the server is stopping, a delete that would wait out its
 	// window is refused whole: nothing is queued to be lost, nor trashed
 	// without its window.
@@ -447,7 +459,7 @@ func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http
 	var folder *writeFolder
 	switch req.Op {
 	case writeOpRename:
-		results = h.renameItems(ctx, dir, req.Paths, req.DryRun)
+		results = h.renameItems(ctx, dir, req.Paths, req.To, req.DryRun)
 	case writeOpMkdir:
 		results, folder = h.mkdirItems(ctx, dir, req.Paths, req.Name, req.DryRun)
 	default:

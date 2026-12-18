@@ -335,8 +335,7 @@ func TestWriteDiagnostics(t *testing.T) {
 	closed = true
 	require.NoError(t, closeDiag())
 
-	b, err := os.ReadFile(log) // #nosec G304 -- a path the test itself chose
-	require.NoError(t, err)
+	b := readAt(t, log)
 	text := string(b)
 	assert.Contains(t, text, "server write ")
 	assert.Contains(t, text, "server write-item ")
@@ -581,8 +580,7 @@ func TestWriteDiagnosticsCommit(t *testing.T) {
 	closed = true
 	require.NoError(t, closeDiag())
 
-	b, err := os.ReadFile(log) // #nosec G304 -- a path the test itself chose
-	require.NoError(t, err)
+	b := readAt(t, log)
 	text := string(b)
 	assert.Contains(t, text, "server write-commit ")
 	assert.Contains(t, text, "result=not-found")

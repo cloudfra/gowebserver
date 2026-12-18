@@ -18,11 +18,13 @@ import (
 	"context"
 	"io/fs"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"facette.io/natsort"
 	"github.com/cloudfra/ufs/drivers/types"
 )
 
@@ -94,6 +96,7 @@ func (h *writeHandler) mkdirItems(ctx context.Context, dir string, names []strin
 		return results, nil
 	}
 	files := folderFiles(h.fsys, dir)
+	moved := make([]string, 0, len(names))
 	if !dryRun {
 		if err := mfs.Mkdir(path.Join(dir, folder), 0o755); err != nil {
 			code := errCode(err)
@@ -121,14 +124,50 @@ func (h *writeHandler) mkdirItems(ctx context.Context, dir string, names []strin
 		span.End()
 		if code == "" {
 			result.To = folder + "/" + n
+			if !dryRun && !infos[i].IsDir() {
+				moved = append(moved, n)
+			}
 		}
 		results[i] = result
 	}
 	out := &writeFolder{Name: folder}
 	if !dryRun {
 		out.Entry = h.entryJSON(dir, folder)
+		out.Previews = movedPreviews(moved)
 	}
 	return results, out
+}
+
+// movedPreviews are the moved items a folder preview would show, in the
+// order the folder lists them: the page fills the new row's filmstrip
+// with them as the items land.
+func movedPreviews(names []string) *folderPreview {
+	var items []previewItem
+	for _, n := range names {
+		switch {
+		case isImage(n):
+			items = append(items, previewItem{File: n})
+		case isVideo(n):
+			items = append(items, previewItem{File: n, Video: true})
+		}
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	slices.SortFunc(items, func(a, b previewItem) int {
+		switch {
+		case a.File == b.File:
+			return 0
+		case natsort.Compare(a.File, b.File):
+			return -1
+		default:
+			return 1
+		}
+	})
+	if len(items) > folderPreviewItems {
+		items = items[:folderPreviewItems]
+	}
+	return &folderPreview{Items: items}
 }
 
 // mkdirName is the folder's name: the page's when it gave one, else the

@@ -517,8 +517,31 @@ test('the menu offers Rename only where a rule covers the file', async () => {
   rightClick(t.rowOf('IMG_0001.jpg').querySelector('.name'));
   const item = t.menu().querySelectorAll('[role=menuitem]')[1];
   assert.equal(item.querySelector('use').getAttribute('href'), '#ui-rename', 'the pencil');
+  assert.ok(item.classList.contains('ren'), 'wearing the accent, not the danger (write.css)');
   item.click();
   assert.ok(t.menu() === null, 'the menu closes');
   await t.pg.settle();
   assert.deepEqual(t.paths(), [['IMG_0001.jpg']]);
+});
+
+test('a folder gets a Rename of its own when renaming is on, and it opens in the row', () => {
+  const files = FILES.concat([[0, 'IMG_0001.jpg', 'IMG_0001.jpg', 'image', 9, '2024-01-03']]);
+  const t = setup({ write: { ops: { delete: true, renameOn: true }, readOnly: false }, files });
+  rightClick(t.rowOf('Trip #1').querySelector('.name'));
+  const item = t.menu().querySelectorAll('[role=menuitem]')[1];
+  assert.equal(item.textContent, 'Rename');
+  item.click();
+  const field = t.rowOf('Trip #1').querySelector('.name-edit');
+  assert.ok(field, 'the field stands in the folder\'s row');
+  assert.equal(field.value, 'Trip #1');
+  assert.equal(t.rowOf('IMG_0001.jpg').querySelector('.name-edit'), null, 'and only there');
+});
+
+test('the Rename a swipe offers wears the accent too', () => {
+  const files = FILES.concat([[0, 'IMG_0001.jpg', 'IMG_0001.jpg', 'image', 9, '2024-01-03']]);
+  const t = setup({ write: { ops: { delete: true, rename: ['images'] }, readOnly: false }, files });
+  const row = t.rowOf('IMG_0001.jpg');
+  drag(row, 60, 0);
+  const ren = t.panel(row).querySelectorAll('button').find((b) => b.textContent === 'Rename');
+  assert.ok(ren.classList.contains('ren'), 'as in the menu (select.js)');
 });

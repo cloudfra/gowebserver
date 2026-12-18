@@ -148,6 +148,9 @@ func TestMkdirSuggested(t *testing.T) {
 	assert.Equal(t, "IMG%202024-05-01", entry[1]) // the link's path
 	assert.Equal(t, "IMG 2024-05-01", entry[2])   // the shown name
 
+	require.NotNil(t, folder.Previews)
+	assert.Equal(t, []previewItem{{File: "IMG_0001.jpg"}, {File: "IMG_0002.jpg"}}, folder.Previews.Items)
+
 	assert.Equal(t, []string{"IMG 2024-05-01"}, dirNames(t, dir))
 	assert.Equal(t, []string{"IMG_0001.jpg", "IMG_0002.jpg"},
 		dirNames(t, filepath.Join(dir, "IMG 2024-05-01")))
@@ -216,6 +219,9 @@ func TestMkdirDates(t *testing.T) {
 	assert.Equal(t, "2024-05-01 – 2024-10-12", folder.Name)
 	assert.Equal(t, []string{"eiffel-tower.jpg", "night-walk.chapters.vtt", "night-walk.mp4"},
 		dirNames(t, filepath.Join(dir, folder.Name)))
+	require.NotNil(t, folder.Previews)
+	assert.Equal(t, []previewItem{{File: "eiffel-tower.jpg"}, {File: "night-walk.mp4", Video: true}},
+		folder.Previews.Items, "photos and videos, not sidecars")
 }
 
 // TestMkdirDir checks a folder of the selection moves whole.
@@ -229,6 +235,7 @@ func TestMkdirDir(t *testing.T) {
 	a := postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", mkdirBody(t, "Pile", false, "Clips", "lonely.txt"), nil)
 	res, folder := mkdirAnswer(t, a)
 	require.NotNil(t, folder)
+	assert.Nil(t, folder.Previews, "a folder and a text file fill no filmstrip")
 	require.Len(t, res, 2)
 	for _, r := range res {
 		assert.True(t, r.OK, a.body)
