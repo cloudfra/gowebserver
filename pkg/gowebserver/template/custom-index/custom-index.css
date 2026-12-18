@@ -590,10 +590,10 @@ main {
    thumbnail's middle) with a little overshoot, and shrinking back into
    it. The strip's thumbnail shows until the sharper picture (and a
    video, playing) comes in over it. Open, it takes the pointer, which
-   can go onto it from the picture: there it lights up, lifts and
-   wobbles a little (.grab), a thing to pick up and pull off as a
-   picture in picture (.strip-pip, .pip below). Closing, it takes none. Under
-   the global reduced-motion rule it just appears, and doesn't wobble.
+   can go onto it from the picture: there it lights up and lifts
+   (.grab), a thing to pick up and pull off as a picture in picture
+   (.strip-pip, .pip below). Closing, it takes none. Under the global
+   reduced-motion rule it just appears, without the lift.
    Over the pictures in picture (31 to 44), so a new one is never hidden
    behind one. */
 .hover-panel.strip-bubble {
@@ -619,23 +619,11 @@ main {
 .hover-panel.strip-bubble.hp-open.grab {
   translate: 0 -3px;
   box-shadow: 0 0 0 2px var(--accent), var(--shadow-pop);
-  animation: bubble-jiggle 0.6s var(--ease-out);
-}
-
-/* rotate, not transform, so it plays over the growing. */
-@keyframes bubble-jiggle {
-  0% { rotate: 0deg; }
-  18% { rotate: -2.5deg; }
-  36% { rotate: 2deg; }
-  54% { rotate: -1.2deg; }
-  72% { rotate: 0.6deg; }
-  100% { rotate: 0deg; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .hover-panel.strip-bubble.hp-open.grab {
     translate: none;
-    animation: none;
   }
 }
 
