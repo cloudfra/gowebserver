@@ -61,10 +61,7 @@ func TestUpload(t *testing.T) {
 
 	baseURL, closer := serveAsync(t, cfg)
 	defer closer()
-	fp, err := os.Open(zipPath) // #nosec G304 -- a path the test itself chose
-	if err != nil {
-		t.Fatal(err)
-	}
+	fp := openAt(t, zipPath)
 	defer gowsTesting.DeferClose(t, fp)()
 
 	req, err := newUploadFormRequest(ctx, baseURL+"/upload", "test.zip", fp, map[string]string{})
@@ -173,10 +170,7 @@ func TestUpload_ManyFilesInOneRequest(t *testing.T) {
 
 	for i := range count {
 		name := fmt.Sprintf("note-%03d.txt", i)
-		got, err := os.ReadFile(filepath.Join(tmpDir, name)) // #nosec G304 -- a path the test itself chose
-		if err != nil {
-			t.Fatal(err)
-		}
+		got := readInRoot(t, tmpDir, name)
 		want := fmt.Sprintf("contents of note %03d\n", i)
 		if diff := cmp.Diff(want, string(got)); diff != "" {
 			t.Errorf("uploaded %s mismatch (-want +got):\n%s", name, diff)
@@ -208,10 +202,7 @@ func TestUpload_CrossOriginRejected(t *testing.T) {
 
 	baseURL, closer := serveAsync(t, cfg)
 	defer closer()
-	fp, err := os.Open(zipPath) // #nosec G304 -- a path the test itself chose
-	if err != nil {
-		t.Fatal(err)
-	}
+	fp := openAt(t, zipPath)
 	defer gowsTesting.DeferClose(t, fp)()
 
 	req, err := newUploadFormRequest(ctx, baseURL+"/upload", "evil.zip", fp, map[string]string{})
@@ -237,10 +228,7 @@ func TestUpload_CrossOriginRejected(t *testing.T) {
 }
 
 func sha256File(tb testing.TB, localPath string) string {
-	f, err := os.Open(localPath) // #nosec G304 -- a path the test itself chose
-	if err != nil {
-		tb.Fatal(err)
-	}
+	f := openAt(tb, localPath)
 	defer gowsTesting.DeferClose(tb, f)()
 
 	h := sha256.New()
