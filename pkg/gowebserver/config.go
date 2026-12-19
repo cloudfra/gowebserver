@@ -37,10 +37,6 @@ var (
 	verboseFlag    = flag.Bool("verbose", false, "Print out extra information.")
 	qrCodeFlag     = flag.Bool("qrcode", false, "Print a QR code of the LAN address on startup, for a phone to scan.")
 
-	// Upload Flags
-	uploadPathFlag     = flag.String("upload.path", "uploaded-files", "Local filesystem path where uploaded files are placed.")
-	uploadHTTPPathFlag = flag.String("upload.httppath", "/upload.asp", "The URL path for uploading files.")
-
 	// HTTP Flags
 	httpPortFlag *int
 
@@ -90,6 +86,9 @@ var (
 	writeAllowedOriginsFlag = flag.String("write.allowedorigins", "", "Comma-separated origins (scheme://host[:port]) besides the server's own that may make write requests.")
 	writeDeleteEnabledFlag  = flag.Bool("write.delete.enabled", false, "Allow moving files and folders to the trash. Requires -write.enabled.")
 	writeDeleteUndoFlag     = flag.Duration("write.delete.undo", defaultDeleteUndo, "How long a delete waits, undoable, before it goes to the trash; 0: at once.")
+	writeUploadEnabledFlag  = flag.Bool("write.upload.enabled", false, "Allow dropping files on a folder's page to add them to it. Requires -write.enabled.")
+	writeUploadDelayFlag    = flag.Duration("write.upload.delay", defaultUploadDelay, "How long a dropped file waits, cancelable, before it joins the folder; 0: at once.")
+	writeUploadMaxBytesFlag = flag.Int64("write.upload.maxbytes", 0, "Largest single file a drop may upload, in bytes; 0: no limit.")
 	writeRenameEnabledFlag  = flag.Bool("write.rename.enabled", false, "Allow renaming files to a name taken from their metadata. Requires -write.enabled.")
 	writeRenameZoneFlag     = flag.String("write.rename.zone", "", "Time zone (an IANA name, Europe/Paris) for the dates files store as UTC only; empty: the server's zone.")
 	writeMkdirEnabledFlag   = flag.Bool("write.mkdir.enabled", false, "Allow making a new folder from a selection and moving the selection into it. Requires -write.enabled.")
@@ -158,7 +157,6 @@ type Config struct {
 	HTTP       HTTP       `yaml:"http"`
 	HTTPS      HTTPS      `yaml:"https"`
 	Monitoring Monitoring `yaml:"monitoring"`
-	Upload     Serve      `yaml:"upload"`
 	FFmpeg     FFmpeg     `yaml:"ffmpeg"`
 	Thumbnails Thumbnails `yaml:"thumbnails"`
 	Debug      Debug      `yaml:"debug"`
@@ -236,6 +234,9 @@ type Write struct {
 	AllowedOrigins []string `yaml:"allowedOrigins"`
 	// Delete configures moving files and folders to the trash.
 	Delete WriteDelete `yaml:"delete"`
+	// Upload configures dropping files on a folder's page to add them
+	// to it.
+	Upload WriteUpload `yaml:"upload"`
 	// Rename configures renaming files to a name taken from their
 	// metadata.
 	Rename WriteRename `yaml:"rename"`
@@ -301,10 +302,31 @@ type WriteDelete struct {
 // defaultDeleteUndo is WriteDelete.Undo when none is set.
 const defaultDeleteUndo = 15 * time.Second
 
+// WriteUpload configures dropping files on a folder's page to add them
+// to it.
+type WriteUpload struct {
+	Enabled bool `yaml:"enabled"`
+	// Delay is how long a dropped file waits in staging, cancelable,
+	// before it joins the folder. 0 joins at once; negative is an error.
+	Delay time.Duration `yaml:"delay"`
+	// MaxBytes is the largest single file a drop may upload; 0 is no
+	// limit; negative is an error.
+	MaxBytes int64 `yaml:"maxBytes"`
+}
+
+// defaultUploadDelay is WriteUpload.Delay when none is set.
+const defaultUploadDelay = 30 * time.Second
+
 // validate is an error for a setting that can't be used.
 func (c *Config) validate() error {
 	if c.Write.Delete.Undo < 0 {
 		return fmt.Errorf("write.delete.undo is %v, but can't be negative", c.Write.Delete.Undo)
+	}
+	if c.Write.Upload.Delay < 0 {
+		return fmt.Errorf("write.upload.delay is %v, but can't be negative", c.Write.Upload.Delay)
+	}
+	if c.Write.Upload.MaxBytes < 0 {
+		return fmt.Errorf("write.upload.maxbytes is %d, but can't be negative", c.Write.Upload.MaxBytes)
 	}
 	if err := validateRename(c.Write.Rename); err != nil {
 		return err
@@ -329,6 +351,12 @@ func (w Write) RenameOn() bool {
 // Mkdir.Enabled.
 func (w Write) MkdirOn() bool {
 	return w.Enabled && w.Mkdir.Enabled
+}
+
+// UploadOn is whether files can be dropped on a folder: Enabled and
+// Upload.Enabled.
+func (w Write) UploadOn() bool {
+	return w.Enabled && w.Upload.Enabled
 }
 
 // AnyOn is whether any operation is allowed: what the select mode, and so
@@ -455,6 +483,7 @@ func movedSettings(contents []byte) error {
 		Monitoring struct {
 			DebugEndpoint *string `yaml:"debugEndpoint"`
 		} `yaml:"monitoring"`
+		Upload yaml.Node `yaml:"upload"`
 	}
 	if err := yaml.Unmarshal(contents, &old); err != nil {
 		return nil // loading the file says what's wrong with it
@@ -465,6 +494,9 @@ func movedSettings(contents []byte) error {
 	}
 	if old.Monitoring.DebugEndpoint != nil {
 		errs = append(errs, fmt.Errorf("%w: \"monitoring: debugEndpoint:\" is now \"debug:\" with \"endpoint: %s\" under it", errSettingMoved, *old.Monitoring.DebugEndpoint))
+	}
+	if old.Upload.Kind != 0 {
+		errs = append(errs, fmt.Errorf("%w: the upload page is gone; \"upload:\" is now \"write:\" with \"upload:\" under it, and files are dropped on the folder's own page", errSettingMoved))
 	}
 	return errors.Join(errs...)
 }
@@ -532,10 +564,6 @@ func loadFromFlags() (*Config, error) {
 				URI:     *monitoringTraceURIFlag,
 			},
 		},
-		Upload: Serve{
-			Source:   *uploadPathFlag,
-			Endpoint: *uploadHTTPPathFlag,
-		},
 		FFmpeg: FFmpeg{
 			AcceptLicense:   *ffmpegAcceptLicenseFlag,
 			Path:            *ffmpegPathFlag,
@@ -550,6 +578,7 @@ func loadFromFlags() (*Config, error) {
 			Enabled:        *writeEnabledFlag,
 			AllowedOrigins: splitList(*writeAllowedOriginsFlag),
 			Delete:         WriteDelete{Enabled: *writeDeleteEnabledFlag, Undo: *writeDeleteUndoFlag},
+			Upload:         WriteUpload{Enabled: *writeUploadEnabledFlag, Delay: *writeUploadDelayFlag, MaxBytes: *writeUploadMaxBytesFlag},
 			Rename:         WriteRename{Enabled: *writeRenameEnabledFlag, Zone: *writeRenameZoneFlag},
 			Mkdir:          WriteMkdir{Enabled: *writeMkdirEnabledFlag},
 		},

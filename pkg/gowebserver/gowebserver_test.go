@@ -171,7 +171,6 @@ func TestCreateCertificate(t *testing.T) {
 		Monitoring: Monitoring{
 			Metrics: Metrics{},
 		},
-		Upload: Serve{},
 	}
 	if err := createCertificate(cfg); err != nil {
 		t.Error(err)
@@ -252,10 +251,6 @@ func TestWebServerFull(t *testing.T) {
 				Enabled: true,
 				URI:     "http://jaeger:4318/v1/traces",
 			},
-		},
-		Upload: Serve{
-			Source:   "/tmp/upload",
-			Endpoint: "/upload",
 		},
 		Debug: Debug{Endpoint: "/debug", Shutdown: true},
 	}

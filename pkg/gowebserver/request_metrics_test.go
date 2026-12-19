@@ -15,7 +15,6 @@
 package gowebserver
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -167,53 +166,6 @@ func TestRequestMetrics(t *testing.T) {
 	}
 	if total := len(spans.Ended()); total > entries/4 {
 		t.Errorf("%d spans for four requests: %v", total, names)
-	}
-}
-
-func TestRequestMetricsUpload(t *testing.T) {
-	dir := t.TempDir()
-	mc, reader, _ := testMonitoring()
-	h, err := newUploadHandler(mc, "/upload", dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ts := httptest.NewServer(measured(t, mc, h, handlerUpload))
-	defer ts.Close()
-
-	upload := func(origin string, want int) {
-		t.Helper()
-		req, err := newUploadFormRequest(t.Context(), ts.URL+"/upload", "notes.txt", bytes.NewReader([]byte("notes")), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if origin != "" {
-			req.Header.Set("Origin", origin)
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := resp.Body.Close(); err != nil {
-			t.Error(err)
-		}
-		if resp.StatusCode != want {
-			t.Errorf("upload from %q: status %d, want %d", origin, resp.StatusCode, want)
-		}
-	}
-	upload("", http.StatusOK)
-	upload("http://elsewhere.example", http.StatusForbidden)
-
-	got := collected(t, reader)
-	want := map[string]map[string]int64{
-		"upload_request_duration_seconds":        {"result=ok": 1, "result=rejected": 1},
-		"uploaded_files_total":                   {"": 1},
-		"uploaded_bytes_total":                   {"": 5},
-		"http_server_time_to_first_byte_seconds": {"handler=upload": 2},
-	}
-	for name, points := range want {
-		if diff := cmp.Diff(points, got[name]); diff != "" {
-			t.Errorf("%s (-want +got):\n%s", name, diff)
-		}
 	}
 }
 

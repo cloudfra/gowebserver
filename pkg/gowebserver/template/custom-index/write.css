@@ -1218,6 +1218,381 @@ html.sel-actions #select {
   outline-offset: 1px;
 }
 
+/* ===== Dropping files on the folder (upload.js) =====
+ * A drag of files from outside the browser lifts a frame over the whole
+ * page and says what letting go does and how long the file waits before
+ * it joins the folder. Each file then stands in a card in the panel at
+ * the page's corner: its transfer, the wait counted down beside a Cancel,
+ * and, once the file is there, a Trash for it. Both are under the toast,
+ * which is where a refused drop says why. */
+.drop-target {
+  position: fixed;
+  inset: 12px;
+  z-index: 39;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s;
+}
+
+.drop-target.show {
+  opacity: 1;
+}
+
+.drop-words {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  padding: 18px 24px;
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  font: 650 1rem/1.3 var(--font-ui);
+  text-align: center;
+}
+
+.drop-words em {
+  color: var(--ink-3);
+  font: 500 0.8125rem/1.2 var(--font-ui);
+  font-style: normal;
+}
+
+.drop-icon {
+  width: 26px;
+  height: 26px;
+  color: var(--accent);
+}
+
+.up-panel {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(24px, calc(env(safe-area-inset-bottom) + 12px));
+  z-index: 38;
+  width: min(330px, calc(100vw - 32px));
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  font: 500 0.8125rem/1.3 var(--font-ui);
+}
+
+.up-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 2px 8px;
+}
+
+.up-title {
+  flex: 1;
+  font-weight: 650;
+}
+
+.up-fold,
+.up-close {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+
+.up-fold {
+  width: 22px;
+  height: 22px;
+}
+
+.up-fold::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  rotate: 45deg;
+  translate: -2px -2px;
+  transition: rotate 0.18s var(--ease-out);
+}
+
+.up-shut .up-fold::before {
+  rotate: -135deg;
+  translate: 0 0;
+}
+
+.up-fold:focus-visible,
+.up-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.up-cards {
+  display: grid;
+  gap: 8px;
+  max-height: min(46vh, 420px);
+  overflow-y: auto;
+}
+
+.up-shut .up-cards {
+  display: none;
+}
+
+.up-card {
+  /* The card's Trash, like the menu's (select.js). */
+  --danger: light-dark(#d93036, #ff5d63);
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 3px 10px;
+  align-items: center;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.up-thumb {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.up-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.up-icon {
+  width: 20px;
+  height: 20px;
+  color: var(--ink-3);
+}
+
+.up-info {
+  display: grid;
+  min-width: 0;
+}
+
+.up-name {
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.up-words {
+  color: var(--ink-3);
+}
+
+.up-bad .up-words {
+  color: var(--danger);
+}
+
+.up-act {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  font: 650 0.8125rem/1.2 var(--font-ui);
+  cursor: pointer;
+  transition: background-color 0.12s, transform 0.15s var(--ease-out);
+}
+
+.up-act:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.up-act:active {
+  transform: scale(0.95);
+}
+
+.up-act:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* What the card offers once the file is in the folder. */
+.up-ok .up-act {
+  color: var(--danger);
+}
+
+.up-ok .up-act:hover {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.up-bar {
+  grid-column: 1 / -1;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+}
+
+.up-bar[hidden] {
+  display: none;
+}
+
+.up-bar i {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.2s;
+}
+
+/* ===== The file on its way up, standing in the listing (upload.js) =====
+ * A dropped file takes the place its row or tile will have while it is
+ * still being sent: the same shape, dimmed and hollow, with a meter that
+ * fills from the bottom as its bytes go up. The listing spreads around it
+ * (list.js, grid.js), and when the file joins the folder it is built like
+ * any other file, so nothing around it moves. */
+.row.up-skel,
+.tile.up-skel {
+  /* The card's Trash, like the menu's (select.js). */
+  --danger: light-dark(#d93036, #ff5d63);
+  --up-go: var(--accent);
+  cursor: progress;
+}
+
+.row.up-skel {
+  /* Its height is what the spread animation grows, and the meter fills
+   * inside it. */
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
+.tile.up-skel {
+  background: color-mix(in srgb, var(--ink) 7%, var(--tile));
+}
+
+/* The room the file will take, sweeping past: what a placeholder looks
+ * like while it isn't the thing yet. */
+.up-skel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 32%, color-mix(in srgb, var(--ink) 9%, transparent) 50%, transparent 68%);
+  background-size: 240% 100%;
+  animation: up-shimmer 1.7s linear infinite;
+}
+
+@keyframes up-shimmer {
+  from {
+    background-position: 120% 0;
+  }
+
+  to {
+    background-position: -120% 0;
+  }
+}
+
+/* How much of the file is up: the meter climbs from the bottom edge. */
+.up-meter {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.up-meter i {
+  display: block;
+  width: 100%;
+  height: 0;
+  border-top: 2px solid var(--up-go);
+  background: linear-gradient(to top, color-mix(in srgb, var(--up-go) 34%, transparent),
+      color-mix(in srgb, var(--up-go) 12%, transparent));
+  transition: height 0.2s var(--ease-out);
+}
+
+/* All of it is on the server, waiting its window out: the level breathes
+ * until the file lands. */
+.up-skel.up-full .up-meter i {
+  animation: up-hold 1.8s ease-in-out infinite;
+}
+
+@keyframes up-hold {
+  50% {
+    border-top-color: color-mix(in srgb, var(--up-go) 45%, transparent);
+  }
+}
+
+/* It isn't coming: the place it held goes red with the card's words. */
+.up-skel.up-bad {
+  --up-go: var(--danger);
+}
+
+.up-skel.up-bad .up-words {
+  color: var(--danger);
+}
+
+/* What it will be, and its state in words, until it is that. */
+.up-glyph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.up-glyph svg {
+  width: 30px;
+  height: 30px;
+  color: var(--ink-3);
+  opacity: 0.55;
+}
+
+.row.up-skel .name {
+  color: var(--ink-3);
+}
+
+.row.up-skel .size {
+  opacity: 0.65;
+}
+
+.tile.up-skel .up-words {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 9px;
+  color: var(--ink-3);
+  font-size: 0.6875rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drop-target,
+  .up-fold::before,
+  .up-act,
+  .up-bar i,
+  .up-meter i {
+    transition: none;
+  }
+
+  .up-skel::after,
+  .up-skel.up-full .up-meter i {
+    animation: none;
+  }
+}
+
 /* Its size goes; the filmstrip stays, since it's what just moved in,
  * and the field takes the room the name and the size had. */
 .row.renaming .meta {

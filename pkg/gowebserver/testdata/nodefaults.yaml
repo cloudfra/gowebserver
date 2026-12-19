@@ -22,9 +22,6 @@ monitoring:
   trace:
     enabled: true
     uri: "somewhere"
-upload:
-  source: "dropsite"
-  endpoint: "/upload.jspx"
 debug:
   endpoint: /zdebug
   shutdown: true

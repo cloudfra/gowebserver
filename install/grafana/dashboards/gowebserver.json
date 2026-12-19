@@ -1901,7 +1901,7 @@
     {
       "type": "timeseries",
       "title": "Uploads by result",
-      "description": "ok, rejected (another origin, or not a form), failed (the server could not store a file). Alert: GowebserverUploadFailures.",
+      "description": "ok, rejected (another origin, or a bad request), canceled (the person stopped the upload), failed (the server could not store a file). Alert: GowebserverUploadFailures.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

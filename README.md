@@ -157,17 +157,24 @@ write:
     rules: []                 # what to rename and the name to give it; empty is the built-in rules, below
   mkdir:
     enabled: false            # put the selection into a new folder (-write.mkdir.enabled)
+  upload:
+    enabled: false            # drop files on a folder to add them (-write.upload.enabled)
+    delay: 30s                # how long a dropped file waits, cancelable, before it joins the folder; 0: at once (-write.upload.delay)
+    maxbytes: 0               # largest file a drop may bring, 0 for no limit (-write.upload.maxbytes)
 ```
 
-| Flag                    | YAML                   | Meaning                                                                                                                          |
-| ----------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `-write.enabled`        | `write.enabled`        | Master switch; nothing below works without it.                                                                                   |
-| `-write.allowedorigins` | `write.allowedOrigins` | Comma-separated origins (`scheme://host[:port]`) besides the server's own that may make write requests. Empty items are dropped. |
-| `-write.delete.enabled` | `write.delete.enabled` | Allow moving files and folders to the trash. Needs `-write.enabled`.                                                             |
-| `-write.delete.undo`    | `write.delete.undo`    | How long a delete waits, undoable, before it goes to the trash (default `15s`); `0` trashes at once. Can't be negative.          |
-| `-write.rename.enabled` | `write.rename.enabled` | Allow renaming files to a name taken from what they hold. Needs `-write.enabled`; with no rules, the built-in ones below.        |
-| `-write.rename.zone`    | `write.rename.zone`    | Time zone (`Europe/Paris`, `UTC`) a date taken in UTC is read in for the new name; empty is the machine's own zone.              |
-| `-write.mkdir.enabled`  | `write.mkdir.enabled`  | Allow gathering selected items into a new folder. Needs `-write.enabled`.                                                        |
+| Flag                     | YAML                    | Meaning                                                                                                                          |
+| ------------------------ | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `-write.enabled`         | `write.enabled`         | Master switch; nothing below works without it.                                                                                   |
+| `-write.allowedorigins`  | `write.allowedOrigins`  | Comma-separated origins (`scheme://host[:port]`) besides the server's own that may make write requests. Empty items are dropped. |
+| `-write.delete.enabled`  | `write.delete.enabled`  | Allow moving files and folders to the trash. Needs `-write.enabled`.                                                             |
+| `-write.delete.undo`     | `write.delete.undo`     | How long a delete waits, undoable, before it goes to the trash (default `15s`); `0` trashes at once. Can't be negative.          |
+| `-write.rename.enabled`  | `write.rename.enabled`  | Allow renaming files to a name taken from what they hold. Needs `-write.enabled`; with no rules, the built-in ones below.        |
+| `-write.rename.zone`     | `write.rename.zone`     | Time zone (`Europe/Paris`, `UTC`) a date taken in UTC is read in for the new name; empty is the machine's own zone.              |
+| `-write.mkdir.enabled`   | `write.mkdir.enabled`   | Allow gathering selected items into a new folder. Needs `-write.enabled`.                                                        |
+| `-write.upload.enabled`  | `write.upload.enabled`  | Allow adding files to a folder by dragging them onto the page. Needs `-write.enabled`.                                           |
+| `-write.upload.delay`    | `write.upload.delay`    | How long a dropped file waits in staging, cancelable, before it joins the folder (default `30s`); `0` puts it there at once.     |
+| `-write.upload.maxbytes` | `write.upload.maxbytes` | Largest file a drop may bring, in bytes (`1048576`); `0`, the default, takes any size.                                           |
 
 With delete on, the file browser's item menu (right-click a row or a photo, or press the menu key) has "Move to trash". On a touch screen, swipe an item right to show the same actions beside it; swipe a photo or video left to show its details (size, length, camera). There is no confirmation: the item falls out of its place and a tombstone with Undo takes it for `write.delete.undo` (15 seconds by default), while the server holds the delete, and it is then moved. Undo, Ctrl+Z (Cmd+Z on a Mac) or a shake of a phone or tablet takes back the latest delete. Reloading the page keeps the tombstones, and their Undo, until the time is up. Nothing is deleted for good: the item goes to the operating system's trash (the freedesktop trash on Linux), from which it can be put back. An item the trash can't take (on Windows, one too big for the Recycle Bin, or on a drive with the bin turned off) isn't deleted: the file browser says so. A video's subtitles, chapters and other files beside it go with it.
 
@@ -197,6 +204,8 @@ A name can also be typed in. Open a photo or a video and its details panel (`i`)
 
 With mkdir on, the selection's title bar has "New folder": it gathers the selected items into a folder made in this folder. Nothing is asked first: the folder is made under a name suggested from the selection, its row joins the listing where its own order puts it, and the name stands in that row as a field you can type over (Enter keeps it, Escape or moving away leaves the suggestion). The suggestion comes from the selection: the longest stem the items share, cut back to a separator and trailing digits (`Trip to Rome_001.jpg`, `Trip to Rome_002.jpg` → `Trip to Rome`), followed by the day or span of days their `Taken` times fall on (`Trip to Rome 2024-05-01`, or `Trip to Rome 2024-05-01 – 2024-05-03`); with no shared stem the date alone, and with no dates either, `New folder`. A taken date stored in UTC is read in `write.rename.zone`, like a rename. The folder is created, then each item — with a video's sidecars — is moved into it, each reported on its own, and a name already taken gets a counter (`_1`). The items that moved swoop out of their rows into the new row's strip of thumbnails, which fills with the pictures that came with it. As with a rename, nothing is undoable from the page.
 
+With upload on, files dragged from outside the browser land in the folder you are looking at: a drop anywhere on the page counts, and a panel lifts in its corner with a card for each file. Every file waits in staging for `write.upload.delay` (30 seconds by default) before joining the folder, and its card counts that time down beside a Cancel; nothing of it is in the folder until then, so a mistaken drop costs nothing to take back. When the time is up the card offers Trash instead, since the file is in the folder by now and only its row can take it out. A name the folder already has gets a counter (`photo_1.jpg`), and the file joins the listing where its own order puts it. Staging is the `.gowebserver` folder beside the files, on the folder's own device; stopping the server leaves what is waiting there, and it joins its folder at its time. A file bigger than `write.upload.maxbytes` is refused, and 0, the default, takes any size. Refreshing the page brings the cards back with their countdown and Cancel, until each file's time is up. Only files are taken: a folder, or an item dragged from the page itself, gets a message instead.
+
 To act on many items at once, press and hold one (half a second, with a finger or the mouse), or click Select in the toolbar. Each item then shows a checkbox and a line of details: a photo's size in pixels, a video's resolution, bitrate and length, a song's length, and every file's size. Click, tap or press Enter or Space on items to select them; Shift+click selects a run. Nothing opens while selecting. The title bar shows how many are selected, with Select all (everything the filter shows), Clear, Trash, Rename (greyed out when nothing of the selection has a rule), New folder (when mkdir is on) and Done (or Escape). Trash moves the selection to the trash in one go, each item with its own tombstone, and the message at the bottom offers Undo all, which brings them all back; Ctrl+Z does the same.
 
 Some folders can't be written, and the file browser says why when you try: folders inside an archive (`x.zip.d/`), git repositories, proxied sites, and served folders whose path has a `#` or `?`.
@@ -220,7 +229,7 @@ webdav:
 | `-webdav.path`     | `webdav.path`     | URL path prefix served, `/webdav/` by default.                                                             |
 | `-webdav.readonly` | `webdav.readOnly` | Serve read-only: the methods that change files answer 403; GET, PROPFIND and the rest are served as usual. |
 
-WebDAV needs a real filesystem to mount, so it takes the first served path that is a local directory: archives, git repositories and proxied sites are passed over, and with none of them the server starts without the endpoint and says so. WebDAV and the web upload stay separate: the upload form is the simple way to drop files in, WebDAV is for mounting and for clients that work with files programmatically.
+WebDAV needs a real filesystem to mount, so it takes the first served path that is a local directory: archives, git repositories and proxied sites are passed over, and with none of them the server starts without the endpoint and says so. WebDAV is for mounting and for clients that work with files programmatically; dropping files into a folder from the browser is part of [Writing](#writing).
 
 With [Authentication](#authentication) on, WebDAV goes through the same door as every other endpoint: a client without the credential gets 401, and drives that ask for a username and password when mounting use it. Locks are kept in memory and last as long as the server runs.
 
@@ -328,7 +337,6 @@ The core server implementation lives in `pkg/gowebserver/`:
 * `filesystem.go` and `filesystem_*.go` — `FileSystem` interface and its implementations for local directories, archives, git repositories, and nested archives.
 * `index.go` / `customindex.go` — the file browser's directory listing.
 * `monitoring.go` — Prometheus metrics, OpenTelemetry tracing, and pprof endpoints.
-* `upload.go` — multi-file upload with MD5 token validation.
 
 ## Example
 

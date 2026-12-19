@@ -208,6 +208,25 @@ func (d *DirEntry) ListJS(useTimestamp bool) template.JS {
 	return template.JS(b) // #nosec G203 -- json.Marshal has escaped the names already
 }
 
+// MediaJS returns the entry as the file browser's grid is sent it, a
+// JavaScript array: [isVideo, url, name, size, mtime], the mtime in unix
+// seconds, as the template writes it. Only a photo or a video is grid
+// material; nil stands for the rest.
+func (d *DirEntry) MediaJS() template.JS {
+	if !d.IsMedia() {
+		return ""
+	}
+	video := 0
+	if d.IsVideo() {
+		video = 1
+	}
+	b, err := json.Marshal([]any{video, urlEncode(d.Name), d.Name, d.Size, d.ModTime.Unix()})
+	if err != nil {
+		return ""
+	}
+	return template.JS(b) // #nosec G203 -- json.Marshal has escaped the name already
+}
+
 // IsImage reports whether the entry is a photo for the grid. A folder
 // (or an archive listed as one) never is, whatever its name: 2024.jpg/
 // is a folder.
@@ -271,6 +290,14 @@ type pageWrite struct {
 	Undo     int64           `json:"undo"`
 	Pending  []pendingStatus `json:"pending"`
 	ReadOnly any             `json:"readOnly"` // false or the reason
+	// UploadDelay is the window of a dropped upload in milliseconds,
+	// what a card counts down before the server tells it the real
+	// remaining; absent when upload is off or joins at once.
+	UploadDelay int64 `json:"uploadDelay,omitempty"`
+	// Staged are this folder's dropped files still waiting in staging,
+	// the same shape as Pending: what a page drawn over that folder shows
+	// as cards again. Absent when there are none.
+	Staged []pendingStatus `json:"staged,omitempty"`
 }
 
 type pageWriteOps struct {
@@ -283,6 +310,8 @@ type pageWriteOps struct {
 	RenameOn bool     `json:"renameOn,omitempty"`
 	// Mkdir is whether a selection can get a new folder.
 	Mkdir bool `json:"mkdir,omitempty"`
+	// Upload is whether files can be dropped on this folder.
+	Upload bool `json:"upload,omitempty"`
 }
 
 type customIndexHandler struct {
@@ -482,10 +511,13 @@ func (c *customIndexHandler) serveListing(w http.ResponseWriter, r *http.Request
 		// the cache (back, forward) would offer an Undo too late.
 		w.Header().Set("Cache-Control", "no-store")
 		params.Write = &pageWrite{
-			Ops:      pageWriteOps{Delete: c.ws.cfg.DeleteOn(), Rename: c.ws.cfg.RenameTokens(), RenameOn: c.ws.cfg.RenameOn(), Mkdir: c.ws.cfg.MkdirOn()},
+			Ops:      pageWriteOps{Delete: c.ws.cfg.DeleteOn(), Rename: c.ws.cfg.RenameTokens(), RenameOn: c.ws.cfg.RenameOn(), Mkdir: c.ws.cfg.MkdirOn(), Upload: c.ws.cfg.UploadOn()},
 			Undo:     c.ws.cfg.Delete.Undo.Milliseconds(),
 			Pending:  []pendingStatus{},
 			ReadOnly: false,
+		}
+		if c.ws.cfg.UploadOn() {
+			params.Write.UploadDelay = c.ws.cfg.Upload.Delay.Milliseconds()
 		}
 		dir := path
 		if dir == "." {
@@ -495,6 +527,12 @@ func (c *customIndexHandler) serveListing(w http.ResponseWriter, r *http.Request
 			// The write handler keys its queue by the trimmed request path.
 			if p := c.ws.queue.Pending(c.ws, strings.Trim(dir, "/")); len(p) > 0 {
 				params.Write.Pending = p
+			}
+		}
+		if c.ws.uploads != nil {
+			// Keyed the same way as the queue's deletes.
+			if st := c.ws.uploads.Pending(c.ws, strings.Trim(dir, "/")); len(st) > 0 {
+				params.Write.Staged = st
 			}
 		}
 		if reason := folderReason(c.baseFS, c.ws, dir); reason != "" {

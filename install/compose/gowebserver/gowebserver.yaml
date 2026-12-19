@@ -36,8 +36,5 @@ monitoring:
   trace:
     enabled: true
     uri: http://jaeger:4318/v1/traces
-upload:
-  source: /gowebserver/upload
-  endpoint: /upload
 debug:
   endpoint: /debug
