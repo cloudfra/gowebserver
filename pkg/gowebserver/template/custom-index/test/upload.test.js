@@ -113,6 +113,13 @@ function setup(opts) {
     title: () => { const p = doc.querySelector('.up-panel'); return p && p.querySelector('.up-title').textContent; },
     names: () => plain(d.listEntries.map((f) => f.name)),
     media: () => plain(d.all.map((it) => it.name)),
+    // What's only standing in for a file on its way up: the entry, and the
+    // row built for it.
+    waiting: () => plain(d.listEntries.filter((f) => f.up).map((f) => f.name)),
+    skels: () => doc.querySelectorAll('.row.up-skel'),
+    rowUp: (i) => doc.querySelectorAll('.row.up-skel')[i],
+    level: (i) => { const r = doc.querySelectorAll('.row.up-skel')[i]; return r && r.querySelector('.up-meter i'); },
+    rowOf: (name) => d.fileList.rows().filter((r) => r._file.name === name)[0] || null,
     postsOf: () => posts.map((p) => ({ url: p.x.url, method: p.x.method, name: p.form.fields[0].name })),
     gets: () => sent.filter((s) => !s.init || !s.init.method).map((s) => s.url),
     undos: () => sent.filter((s) => s.init && s.init.method === 'POST').map((s) => JSON.parse(s.init.body)),
@@ -145,6 +152,72 @@ test('a drop sends each file on its own and shows a card for it', () => {
   assert.equal(t.words(0), 'Sending 0%');
   t.posts[0].x.upload.onprogress({ lengthComputable: true, total: 4, loaded: 1 });
   assert.equal(t.words(0), 'Sending 25%');
+});
+
+test('a dropped file stands in the listing while its bytes go up', () => {
+  const t = setup();
+  t.drop(dropOf([file('mid.txt', 7)]));
+  assert.deepEqual(t.names(), ['Trip #1', 'a b.txt', 'mid.txt', 'zoo.txt'], 'its place among the files, before a byte is sent');
+  assert.deepEqual(t.waiting(), ['mid.txt']);
+  const row = t.rowUp(0);
+  assert.ok(row, 'a skeleton row, and the file list spread around it');
+  assert.ok(!row.querySelector('a'), 'nothing to open yet');
+  assert.equal(row.querySelector('.name').textContent, 'mid.txt');
+  assert.equal(row.querySelector('.size').textContent, '7 B', 'the size the drop promised');
+  assert.equal(row.querySelector('.up-words').textContent, 'Sending 0%');
+  assert.equal(t.level(0).style.height, '0%', 'the meter, empty');
+  t.posts[0].x.upload.onprogress({ lengthComputable: true, total: 7, loaded: 1 });
+  assert.equal(t.level(0).style.height, '14%', 'and climbing with the bytes');
+  assert.equal(row.querySelector('.up-words').textContent, 'Sending 14%');
+  t.posts[0].x.upload.onprogress({ lengthComputable: true, total: 7, loaded: 7 });
+  assert.equal(t.level(0).style.height, '100%');
+  assert.ok(row.classList.contains('up-full'), 'the server has all of it');
+});
+
+test('the skeleton turns solid where the file joins the folder', async () => {
+  const entry = [0, 'mid.txt', 'mid.txt', 'text', 7, '2024-02-02'];
+  const t = setup({ status: answering((id) => joined(id, 'mid.txt', entry)) });
+  t.drop(dropOf([file('mid.txt', 7)]));
+  t.posts[0].x.upload.onprogress({ lengthComputable: true, total: 7, loaded: 7 });
+  t.posts[0].answer(staged('u1', 'mid.txt', 5000));
+  assert.equal(t.rowUp(0).querySelector('.up-words').textContent, 'Adds in 0:05', 'the wait it counts down');
+  t.pg.tick(6100);
+  await t.pg.settle();
+  assert.deepEqual(t.waiting(), [], 'no skeleton left');
+  assert.equal(t.rowUp(0), undefined);
+  const row = t.rowOf('mid.txt');
+  assert.ok(row.querySelector('a.row-main'), 'a row like any other file\'s');
+  assert.deepEqual(t.names(), ['Trip #1', 'a b.txt', 'mid.txt', 'zoo.txt'], 'in the place it held, so nothing moved');
+});
+
+test('a photo waits among the grid\'s tiles, not the file list', () => {
+  const t = setup();
+  t.drop(dropOf([file('p.jpg', 11, 'image/jpeg')]));
+  assert.deepEqual(t.media(), ['p.jpg', 'v.mp4'], 'where the tile it sorts to will be');
+  assert.ok(t.d.all[0].up && t.d.all[0].upTile, 'a grid item, standing in');
+  assert.deepEqual(t.names(), ['Trip #1', 'a b.txt', 'zoo.txt'], 'not in the file list');
+  assert.equal(t.d.vis.photos.length, 1);
+});
+
+test('a file that isn\'t coming leaves the listing again', async () => {
+  const t = setup();
+  t.drop(dropOf([file('one.txt')]));
+  assert.deepEqual(t.waiting(), ['one.txt']);
+  t.action(0).fire('click');
+  await t.pg.settle();
+  assert.deepEqual(t.names(), ['Trip #1', 'a b.txt', 'zoo.txt'], 'the listing closes over it');
+  assert.equal(t.skels().length, 0);
+});
+
+test('a refused file keeps its place, red, until the panel goes', () => {
+  const t = setup();
+  t.drop(dropOf([file('big.zip', 100)]));
+  t.posts[0].answer({ uploads: [{ id: '', path: 'big.zip', ok: false, error: 'too-big', message: 'That file is bigger than this server takes.' }] });
+  const row = t.rowUp(0);
+  assert.ok(row.classList.contains('up-bad'));
+  assert.equal(row.querySelector('.up-words').textContent, 'That file is bigger than this server takes.');
+  t.d.closeUploads();
+  assert.deepEqual(t.names(), ['Trip #1', 'a b.txt', 'zoo.txt'], 'gone with the panel');
 });
 
 test('so many go at a time, the rest as their turn comes', () => {

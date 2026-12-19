@@ -2,12 +2,16 @@
 // Files dragged in from outside the browser join the folder being looked
 // at, from here to write_upload.go. The whole page is their drop target,
 // and each file goes to ./?upload on its own so that its card can follow
-// its own transfer and a Cancel call it off. What arrives waits in the
-// server's staging area for write.upload.delay before joining the folder,
-// which the card counts down beside a Cancel: none of it is in the folder
-// until then, so a mistaken drop costs nothing to take back. When its
-// time comes the file joins the listing with a small pop, and the card
-// offers Trash for it instead.
+// its own transfer and a Cancel call it off.
+//
+// A dropped file stands in the listing while it is on its way: the row or
+// tile it will sort to is made room for at once, as a skeleton with a
+// meter that fills from the bottom as its bytes go up. What arrives waits
+// in the server's staging area for write.upload.delay before joining the
+// folder, which the card counts down beside a Cancel: none of it is in
+// the folder until then, so a mistaken drop costs nothing to take back.
+// When its time comes the skeleton turns solid, like any other file, and
+// the card offers Trash for it instead.
 
 // So many files go to the server at a time; while any waits, the page asks
 // every UPLOAD_POLL_MS what became of it; a panel of settled cards goes on
@@ -145,13 +149,21 @@ function panelWords() {
   if (!upHideAt) upHideAt = performance.now() + UPLOAD_SETTLE_MS;
 }
 
-// The icon a dropped file stands behind until it is in the folder, by what
-// the browser says it is.
-function uploadKind(file) {
-  if (/^image\//.test(file.type)) return 'icon-image';
-  if (/^video\//.test(file.type)) return 'icon-video';
-  if (/^audio\//.test(file.type)) return 'icon-audio';
-  return 'icon-unknown';
+// What a dropped file will be in the folder, by what the browser says
+// it is: the icon it stands behind, and whether that means one of the
+// grid's tiles (a photo or a video) or one of the file list's rows.
+function upIcon(file) {
+  if (/^image\//.test(file.type)) return 'image';
+  if (/^video\//.test(file.type)) return 'video';
+  if (/^audio\//.test(file.type)) return 'audio';
+  return 'unknown';
+}
+
+function uploadKind(file) { return 'icon-' + upIcon(file); }
+
+function upTiles(file) {
+  var kind = upIcon(file);
+  return kind === 'image' || kind === 'video';
 }
 
 // The panel's card for one upload: its name, and the one button it always
@@ -163,7 +175,7 @@ function newUploadCard(name) {
   el.innerHTML = '<span class="up-thumb"></span>' +
     '<span class="up-info"><span class="up-name"></span><span class="up-words"></span></span>' +
     '<button type="button" class="up-act"></button><span class="up-bar"><i></i></span>';
-  var c = { file: null, name: name, state: 'sending', sent: false, id: '', due: 0, percent: 0, el: el };
+  var c = { file: null, name: name, state: 'sending', sent: false, id: '', due: 0, percent: 0, frac: 0, sk: null, el: el };
   el.querySelector('.up-name').textContent = name;
   el.querySelector('.up-act').addEventListener('click', function () {
     // The one button the card has: call the file off, or, once it's in the
@@ -187,6 +199,7 @@ function newUploadCard(name) {
 function uploadCard(file) {
   var c = newUploadCard(file.name);
   c.file = file;
+  c.frac = file.size ? 0 : 1;
   c.el.querySelector('.up-words').textContent = fmtBytes(file.size);
   uploadThumb(c);
   cardWords(c);
@@ -210,17 +223,10 @@ function cardWords(c) {
   var el = c.el;
   if (!el.parentNode) return;
   var words = el.querySelector('.up-words'), act = el.querySelector('.up-act'), bar = el.querySelector('.up-bar i');
-  if (c.state === 'sending') {
-    words.textContent = !c.sent ? 'Waiting to send' : c.percent >= 100 ? 'The server is taking it' : 'Sending ' + c.percent + '%';
+  if (c.state === 'sending' || c.state === 'waiting') {
+    words.textContent = upWords(c);
     bar.parentNode.hidden = false;
-    bar.style.width = c.percent + '%';
-    act.textContent = 'Cancel';
-    act.hidden = false;
-  } else if (c.state === 'waiting') {
-    var left = c.due - performance.now();
-    words.textContent = left > 1000 ? 'Adds in ' + upClock(Math.ceil(left / 1000)) : 'Adding';
-    bar.parentNode.hidden = false;
-    bar.style.width = '100%';
+    bar.style.width = Math.round(upFraction(c) * 100) + '%';
     act.textContent = 'Cancel';
     act.hidden = false;
   } else if (c.state === 'added') {
@@ -234,11 +240,21 @@ function cardWords(c) {
     act.hidden = true;
     el.classList.add('up-bad');
   }
+  upState(c);
 }
 
-// The files a drop brought: a card each, and the sending starts.
+// The files a drop brought: a card each, and the sending starts. Each one
+// takes its place in the listing first, so the files around it are seen
+// spreading to make room for it.
 function uploadFiles(files) {
-  files.forEach(function (f) { upSend.push(uploadCard(f)); });
+  var cards = files.map(function (f) {
+    var c = uploadCard(f);
+    upSend.push(c);
+    upMakeRoom(c);
+    return c;
+  });
+  upRelayout();
+  cards.forEach(upSpread);
   panelWords();
   sendNext();
   keepTicks();
@@ -266,7 +282,10 @@ function sendUpload(c) {
   c.xhr = xhr;
   xhr.open('POST', './?upload', true);
   if (xhr.upload) xhr.upload.onprogress = function (e) {
-    if (e.lengthComputable && e.total) c.percent = Math.min(100, Math.round(e.loaded * 100 / e.total));
+    if (e.lengthComputable && e.total) {
+      c.percent = Math.min(100, Math.round(e.loaded * 100 / e.total));
+      c.frac = Math.min(1, e.loaded / e.total);
+    }
     cardWords(c);
   };
   xhr.onload = function () {
@@ -375,30 +394,35 @@ function uploadCommitted(c, r) {
   c.name = r.name || c.name;
   c.el.classList.add('up-ok');
   upAdded++;
-  quietly(function () { uploadInsert(r); });
+  var sk = c.sk;
+  c.sk = null;
+  quietly(function () { uploadInsert(r, sk); });
   cardWords(c);
   panelWords();
 }
 
 // The file the server named joins the page's own lists: a photo or a video
 // to the grid's media array, the rest to the file list, since the server's
-// listing keeps media out of it and the two are shown apart. Then the row
-// or tile built for it is the one that pops.
-function uploadInsert(r) {
-  var e = null;
-  if (Array.isArray(r.media) && r.media.length >= 5) {
+// listing keeps media out of it and the two are shown apart. A file that
+// was dropped here keeps the place its skeleton took, so nothing around it
+// moves; then the row or tile built for it is the one that pops.
+function uploadInsert(r, sk) {
+  var e = null, tiles = Array.isArray(r.media) && r.media.length >= 5;
+  if (tiles) {
     e = {
       video: !!r.media[0], url: r.media[1], name: r.media[2], size: r.media[3], t: r.media[4],
       side: r.media[5] || 0, lower: r.media[2].toLowerCase(), pos: 0, row: -1
     };
-    mediaPlace(e);
   } else if (Array.isArray(r.entry) && r.entry.length >= 6) {
     e = {
       kind: r.entry[0], dir: r.entry[0] >= 2, url: r.entry[1], name: r.entry[2],
       icon: r.entry[3], size: r.entry[4], date: r.entry[5], lower: r.entry[2].toLowerCase()
     };
-    listPlace(e);
   } else return;
+  if (!upYield(sk, e, tiles)) {
+    if (sk) upLeave(sk); // the page's guess at what it would be was wrong
+    if (tiles) mediaPlace(e); else listPlace(e);
+  }
   if (entriesByName) entriesByName.set(e.name, e);
   // The filter and the rows are worked out again, as for a new folder.
   lastQuery = null;
@@ -453,6 +477,183 @@ function mediaBefore(a, b) {
   }
 }
 
+// ===== The file's place in the folder while it is on its way =====
+// A dropped file is in the page's own lists as soon as it is dropped: a
+// list entry or a grid item with up set, which list.js and grid.js build as
+// a skeleton with a meter filling from the bottom as its bytes go up. The
+// rows and tiles around it spread to make room for it, and when the file
+// joins the folder it takes the skeleton's place and is built like any
+// other file. Until then it isn't one of the folder's, so it has no link,
+// no checkbox and no menu.
+//
+// What the page never had in hand, because the page was drawn while the
+// file already waited in staging, gets no skeleton: its size and kind aren't
+// known, and its card says what became of it.
+
+// A row growing to its height, and a tile springing in, is the room being
+// made; the same pop the file's own entry takes when it joins the folder.
+var UP_SPREAD_MS = 340, UP_OUT_MS = 260;
+
+// Standing in for the file: the name and size the drop promised, with up so
+// the lists know it isn't in the folder yet. A photo or a video's date is
+// now, which is where the grid's day groups will put it.
+function upEntry(c) {
+  var icon = upIcon(c.file || {});
+  if (upTiles(c.file || {})) {
+    return {
+      up: true, upTile: true, name: c.name, lower: c.name.toLowerCase(), icon: icon, size: upSize(c),
+      video: icon === 'video', url: '', t: Math.floor(Date.now() / 1000), side: 0, pos: 0, row: -1
+    };
+  }
+  return {
+    up: true, name: c.name, lower: c.name.toLowerCase(), kind: 1, dir: false, icon: icon,
+    size: upSize(c), url: '', date: '', pos: -1
+  };
+}
+
+// The size the drop promised, which is what the meter's fraction and the
+// row's own size line go by.
+function upSize(c) { return c.file && c.file.size ? c.file.size : 0; }
+
+// The inside of a skeleton row: what a row holds, with the links left out,
+// since there's nothing to open, and the meter behind it all.
+function upSkeletonRow(row, f) {
+  var name = escapeHTML(f.name);
+  row.innerHTML = '<span class="up-meter"><i></i></span>' +
+    '<span class="row-icon"><span class="chip icon-' + escapeHTML(f.icon) + '">' +
+    svgUse('icon-' + f.icon) + '</span></span>' +
+    '<span class="row-main"><span class="name">' + name + '</span>' +
+    '<span class="meta"><span class="size">' + fmtBytes(f.size) + '</span>' +
+    '<span class="up-words"></span></span></span>';
+}
+
+// The same for a tile.
+function upSkeletonTile(a, it) {
+  a.innerHTML = '<span class="up-meter"><i></i></span>' +
+    '<span class="up-glyph">' + svgUse('icon-' + escapeHTML(it.icon)) + '</span>' +
+    '<span class="cap">' + escapeHTML(it.name) + '</span>' +
+    '<span class="up-words"></span>';
+}
+
+// How much of the file has gone up: its bytes while they go, all of it once
+// the server has it, and none of it while it waits its turn to be sent.
+function upFraction(c) {
+  if (c.state === 'sending') return c.sent ? c.frac || 0 : 0;
+  return c.state === 'failed' ? c.frac || 0 : 1;
+}
+
+// The line the card and the skeleton show beside the name.
+function upWords(c) {
+  if (c.state === 'sending') {
+    return !c.sent ? 'Waiting to send' : c.percent >= 100 ? 'The server is taking it' :
+      'Sending ' + c.percent + '%';
+  }
+  if (c.state === 'waiting') {
+    var left = c.due - performance.now();
+    return left > 1000 ? 'Adds in ' + upClock(Math.ceil(left / 1000)) : 'Adding';
+  }
+  if (c.state === 'failed') return c.words || "Couldn't add that file";
+  return '';
+}
+
+// The skeleton rows and tiles built for entry sk. Its name alone isn't
+// enough: the folder may already have a file of that name, whose row the
+// real one takes when the upload joins.
+function upEls(sk) {
+  if (!sk) return [];
+  return elementsFor(sk.name).filter(function (el) { return (el._file || el._item) === sk; });
+}
+
+// The meter and the line, as the upload stands now.
+function upState(c) {
+  var els = upEls(c.sk);
+  if (!els.length) return;
+  var part = upFraction(c), words = upWords(c);
+  els.forEach(function (el) {
+    var fill = el.querySelector('.up-meter i'), line = el.querySelector('.up-words');
+    if (fill) fill.style.height = Math.round(part * 100) + '%';
+    if (line) line.textContent = words;
+    el.classList.toggle('up-full', part >= 1);
+    el.classList.toggle('up-bad', c.state === 'failed');
+  });
+}
+
+// The skeleton goes where the file will, and the listing is laid out again
+// so that its neighbours are seen spreading around it.
+function upMakeRoom(c) {
+  c.sk = upEntry(c);
+  if (c.sk.upTile) mediaPlace(c.sk); else listPlace(c.sk);
+  if (entriesByName) entriesByName.set(c.sk.name, c.sk);
+  return c.sk;
+}
+
+// The relayout a batch of skeletons needs: once, not once per file.
+function upRelayout() {
+  lastQuery = null;
+  applyFilter($('filter') ? $('filter').value : '');
+}
+
+// The room being made is seen being made: the row grows to its height, so
+// the rows below it slide down, and the tile springs in.
+function upSpread(c) {
+  if (reducedMotion.matches) return;
+  upEls(c.sk).forEach(function (el) {
+    if (!el.animate) return;
+    var box = el.getBoundingClientRect();
+    if (el._file) {
+      if (!box.height) return;
+      el.animate([{ height: '0px' }, { height: box.height + 'px' }],
+        { duration: UP_SPREAD_MS, easing: 'ease-out' });
+    } else {
+      el.animate([{ transform: 'scale(.4)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }],
+        { duration: UP_SPREAD_MS, easing: LAND_EASE });
+    }
+  });
+}
+
+// The skeleton out of the lists, and the listing closed back over it: the
+// file isn't coming, so it keeps no place in the folder.
+function upLeave(sk) {
+  var arr = sk.upTile ? all : listEntries;
+  var i = arr.indexOf(sk);
+  if (i >= 0) arr.splice(i, 1);
+  if (entriesByName) entriesByName.delete(sk.name);
+}
+
+function upRetire(c, now) {
+  var sk = c.sk;
+  c.sk = null;
+  if (!sk) return;
+  var out = function () { upLeave(sk); upRelayout(); };
+  var el = upEls(sk)[0];
+  var frames = el && !now && !reducedMotion.matches ? upOutFrames(el) : null;
+  if (!frames) { out(); return; }
+  el.animate(frames, { duration: UP_OUT_MS, easing: 'ease-in', fill: 'forwards' }).onfinish = out;
+}
+
+// A row closes over its own height as it goes; a tile, which the grid
+// places by its row either way, shrinks away. Nothing to see when the page
+// was never laid out for it.
+function upOutFrames(el) {
+  if (el._file) {
+    var h = el.getBoundingClientRect().height;
+    return h ? [{ height: h + 'px' }, { height: '0px', opacity: 0 }] : null;
+  }
+  return [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.4)', opacity: 0 }];
+}
+
+// The skeleton gives its place in the folder's list to the file that came:
+// the same index, so nothing around it moves. Whether it had a place, which
+// it hasn't when the page guessed wrong about row or tile.
+function upYield(sk, e, tiles) {
+  if (!sk || !!sk.upTile !== tiles) return false;
+  var arr = tiles ? all : listEntries;
+  var i = arr.indexOf(sk);
+  if (i < 0) return false;
+  arr[i] = e;
+  return true;
+}
+
 // Enables or disables a card's button while its request is out.
 function cardAct(c, off) {
   var act = c.el.querySelector('.up-act');
@@ -465,6 +666,7 @@ function dropCard(c) {
   var i = upCards.indexOf(c);
   if (i >= 0) upCards.splice(i, 1);
   if (c.url) URL.revokeObjectURL(c.url);
+  upRetire(c);
   if (c.el.parentNode) playThenRemove(c.el, [{ opacity: 1 }, { opacity: 0, transform: 'translateX(16px)' }],
     { duration: FADE_MS, fill: 'forwards' });
   panelWords();
@@ -476,6 +678,7 @@ function closeUploads() {
   clearTimeout(upTimer);
   upTimer = 0;
   upCards.forEach(function (c) {
+    upRetire(c, true);
     if (c.url) URL.revokeObjectURL(c.url);
     if (c.el.parentNode) c.el.remove();
   });

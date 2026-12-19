@@ -32,16 +32,23 @@ function createFileList(body) {
     var row = doc.createElement('div');
     row.className = 'row';
     if (f.dir) row.setAttribute('data-dir', '');
-    // A folder's link ends in a slash; an archive opens as the folder of
-    // its content, and a text file in the text viewer.
-    var open = f.url + (f.kind === 2 ? '/' : '');
-    var main = f.kind === 1 ? f.url + '?view=rich' : f.kind === 3 ? f.url + '.d/' : open;
-    var name = escapeHTML(f.name), icon = escapeHTML(f.icon);
-    row.innerHTML = '<a class="row-icon" href="' + escapeHTML(open) + '" aria-label="Open ' + name + ' directly">' +
-      '<span class="chip icon-' + icon + '">' + svgUse('icon-' + icon) + '</span></a>' +
-      '<a class="row-main" href="' + escapeHTML(main) + '" title="' + name + '"><span class="name">' + name + '</span>' +
-      '<span class="meta"><span class="size">' + (f.kind === 2 ? 'Folder' : fmtBytes(f.size)) + '</span>' +
-      '<span class="date">' + escapeHTML(f.date) + '</span></span></a>';
+    if (f.up && typeof upSkeletonRow === 'function') {
+      // A file on its way up (upload.js): the same shape, no links to open
+      // it, and a meter that fills as its bytes go up.
+      row.classList.add('up-skel');
+      upSkeletonRow(row, f);
+    } else {
+      // A folder's link ends in a slash; an archive opens as the folder of
+      // its content, and a text file in the text viewer.
+      var open = f.url + (f.kind === 2 ? '/' : '');
+      var main = f.kind === 1 ? f.url + '?view=rich' : f.kind === 3 ? f.url + '.d/' : open;
+      var name = escapeHTML(f.name), icon = escapeHTML(f.icon);
+      row.innerHTML = '<a class="row-icon" href="' + escapeHTML(open) + '" aria-label="Open ' + name + ' directly">' +
+        '<span class="chip icon-' + icon + '">' + svgUse('icon-' + icon) + '</span></a>' +
+        '<a class="row-main" href="' + escapeHTML(main) + '" title="' + name + '"><span class="name">' + name + '</span>' +
+        '<span class="meta"><span class="size">' + (f.kind === 2 ? 'Folder' : fmtBytes(f.size)) + '</span>' +
+        '<span class="date">' + escapeHTML(f.date) + '</span></span></a>';
+    }
     row._file = f;
     row._new = true;
     return row;
@@ -117,7 +124,12 @@ function createFileList(body) {
   // where every row goes.
   function look() {
     var top = body.getBoundingClientRect().top;
-    var h = rows.length ? rows[0].getBoundingClientRect().height : 0;
+    // A file on its way up (upload.js) grows its row to make room for
+    // itself, so its height says nothing about the height every row goes by.
+    var h = 0;
+    for (var i = 0; i < rows.length && !h; i++) {
+      if (!rows[i]._file.up) h = rows[i].getBoundingClientRect().height;
+    }
     if (h > 0 && Math.abs(h - height()) > 0.01) rowH = h;
     return -top;
   }

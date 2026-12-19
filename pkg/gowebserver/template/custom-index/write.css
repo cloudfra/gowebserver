@@ -1457,13 +1457,141 @@ html.sel-actions #select {
   transition: width 0.2s;
 }
 
+/* ===== The file on its way up, standing in the listing (upload.js) =====
+ * A dropped file takes the place its row or tile will have while it is
+ * still being sent: the same shape, dimmed and hollow, with a meter that
+ * fills from the bottom as its bytes go up. The listing spreads around it
+ * (list.js, grid.js), and when the file joins the folder it is built like
+ * any other file, so nothing around it moves. */
+.row.up-skel,
+.tile.up-skel {
+  /* The card's Trash, like the menu's (select.js). */
+  --danger: light-dark(#d93036, #ff5d63);
+  --up-go: var(--accent);
+  cursor: progress;
+}
+
+.row.up-skel {
+  /* Its height is what the spread animation grows, and the meter fills
+   * inside it. */
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
+.tile.up-skel {
+  background: color-mix(in srgb, var(--ink) 7%, var(--tile));
+}
+
+/* The room the file will take, sweeping past: what a placeholder looks
+ * like while it isn't the thing yet. */
+.up-skel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 32%, color-mix(in srgb, var(--ink) 9%, transparent) 50%, transparent 68%);
+  background-size: 240% 100%;
+  animation: up-shimmer 1.7s linear infinite;
+}
+
+@keyframes up-shimmer {
+  from {
+    background-position: 120% 0;
+  }
+
+  to {
+    background-position: -120% 0;
+  }
+}
+
+/* How much of the file is up: the meter climbs from the bottom edge. */
+.up-meter {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.up-meter i {
+  display: block;
+  width: 100%;
+  height: 0;
+  border-top: 2px solid var(--up-go);
+  background: linear-gradient(to top, color-mix(in srgb, var(--up-go) 34%, transparent),
+      color-mix(in srgb, var(--up-go) 12%, transparent));
+  transition: height 0.2s var(--ease-out);
+}
+
+/* All of it is on the server, waiting its window out: the level breathes
+ * until the file lands. */
+.up-skel.up-full .up-meter i {
+  animation: up-hold 1.8s ease-in-out infinite;
+}
+
+@keyframes up-hold {
+  50% {
+    border-top-color: color-mix(in srgb, var(--up-go) 45%, transparent);
+  }
+}
+
+/* It isn't coming: the place it held goes red with the card's words. */
+.up-skel.up-bad {
+  --up-go: var(--danger);
+}
+
+.up-skel.up-bad .up-words {
+  color: var(--danger);
+}
+
+/* What it will be, and its state in words, until it is that. */
+.up-glyph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.up-glyph svg {
+  width: 30px;
+  height: 30px;
+  color: var(--ink-3);
+  opacity: 0.55;
+}
+
+.row.up-skel .name {
+  color: var(--ink-3);
+}
+
+.row.up-skel .size {
+  opacity: 0.65;
+}
+
+.tile.up-skel .up-words {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 9px;
+  color: var(--ink-3);
+  font-size: 0.6875rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .drop-target,
   .up-fold::before,
   .up-act,
-  .up-bar i {
+  .up-bar i,
+  .up-meter i {
     transition: none;
   }
+
+  .up-skel::after,
+  .up-skel.up-full .up-meter i {
+    animation: none;
+  }
+}
 
 /* Its size goes; the filmstrip stays, since it's what just moved in,
  * and the field takes the room the name and the size had. */

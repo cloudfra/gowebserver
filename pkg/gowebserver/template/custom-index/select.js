@@ -68,11 +68,18 @@ function itemName(el) {
   return (el._file || el._item).name;
 }
 
+// Whether el stands in for a file still going up (upload.js): the folder
+// doesn't have it, so nothing can be done with it yet.
+function itemWaiting(el) {
+  return !!(el._file || el._item).up;
+}
+
 // What a gesture on el does: opens its menu at (x, y), or, in a
-// read-only folder, shakes it and says why. A tombstone has no menu.
-// Whether the browser's own menu is to be kept away.
+// read-only folder, shakes it and says why. A tombstone has no menu, and
+// neither has a file still going up (upload.js), which the folder doesn't
+// have yet. Whether the browser's own menu is to be kept away.
 function itemGesture(el, x, y) {
-  if (tombstones.has(itemName(el))) return true;
+  if (tombstones.has(itemName(el)) || itemWaiting(el)) return true;
   if (CFG.write.readOnly) {
     refuseWrite(el);
     return false;
@@ -412,7 +419,7 @@ function closeSwipe(instant) {
     pressed = null;
     if (e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return;
     var el = itemElement(e.target);
-    if (!el || tombstones.has(itemName(el)) || (e.target.closest && e.target.closest('.swipe-panel'))) return;
+    if (!el || tombstones.has(itemName(el)) || itemWaiting(el) || (e.target.closest && e.target.closest('.swipe-panel'))) return;
     // No select mode with no operation on: a long press is the browser's.
     if (!writeAnyOn()) return;
     held = { el: el, x: e.clientX, y: e.clientY, id: e.pointerId, type: e.pointerType, timer: setTimeout(pressFire, LONG_PRESS_MS) };
@@ -484,7 +491,7 @@ function closeSwipe(instant) {
     if (!el) return;
     // A new touch: the click the last swipe may have ended in is past.
     el._swipeClickUntil = 0;
-    if (tombstones.has(itemName(el))) return;
+    if (tombstones.has(itemName(el)) || itemWaiting(el)) return;
     var open = swipeOpen && swipeOpen.el === el;
     finger = {
       el: el, name: itemName(el), x: e.clientX, y: e.clientY, id: e.pointerId,
