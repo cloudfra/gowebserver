@@ -328,6 +328,11 @@ test('a dropped file stands in the list while its bytes go up', async () => {
 
 test('a photo waits among the tiles, and a cancel closes the grid back', async () => {
   const p = b.page;
+  // A page of its own: the run before this one has its upload panel open
+  // with a card in it, and this test counts the panel's cards.
+  await p.reload();
+  await p.waitForSelector('#files-body .row');
+  await p.waitForSelector('#media .tile');
   // The clips of this one frame the grid, so bring it fully on screen
   // first and take the measurements after that.
   await p.evaluate(() => document.querySelector('#media').scrollIntoView({ behavior: 'instant', block: 'start' }));
@@ -335,13 +340,24 @@ test('a photo waits among the tiles, and a cancel closes the grid back', async (
   assert.equal(before.length, 2);
   await throttle(THROTTLE);
   // The request is held off the server so the tile is seen in flight: its
-  // spread, its stand-in icon and its meter. A capture run spends its time
-  // folding the panel and taking frames, so it holds longer. What the meter
-  // looks like part way up comes from the throttled run in the caption
-  // beside these frames, since a held request sends no progress.
-  const unhold = await holdUploads(p, SHOTS ? 8000 : 2500);
+  // spread, its stand-in icon and its meter. Chromium has a throttle as
+  // well, so a short hold is enough there; the run that takes frames spends
+  // longer inside them. The other browsers can't be sent slowly, so their
+  // request is held for the whole of the in-flight part.
+  const unhold = await holdUploads(p, b.name === 'chromium' ? (SHOTS ? 1200 : 600) : (SHOTS ? 8000 : 4000));
   await watchSkels(p);
-  await drop(p, [{ name: 'aaa-hotel.jpg', size: 200000, type: 'image/jpeg' }]);
+  // 1.2 MB at the throttle's 300 kB/s: several seconds of it on its way, so
+  // the frames of a capture run all land while the tile is still a skeleton.
+  await drop(p, [{ name: 'aaa-hotel.jpg', size: 1200000, type: 'image/jpeg' }]);
+  // The panel's card draws its icon the same way - the panel is open here,
+  // which the frame run below folds away.
+  const thumb = await p.evaluate(() => {
+    const el = document.querySelector('.up-card .up-icon');
+    const cs = getComputedStyle(el);
+    return { fill: cs.fill, stroke: cs.stroke };
+  });
+  assert.equal(thumb.fill, 'none', "the card's icon is drawn like the page's other icons");
+  assert.notEqual(thumb.stroke, 'none', JSON.stringify(thumb));
   const tileBand = await bandOf(p, '#media');
   if (SHOTS) {
     // The panel sits over the grid's right-hand tiles, which is the part
@@ -351,7 +367,7 @@ test('a photo waits among the tiles, and a cancel closes the grid back', async (
     await sleep(250);
     for (let i = 0; i < 18; i++) {
       await shot(p, 'tile-' + String(i).padStart(2, '0'), tileBand);
-      await sleep(90);
+      await sleep(40);
     }
     // and open it again, since what comes next is its Cancel.
     await p.locator('.up-fold').click();
@@ -390,13 +406,11 @@ test('a photo waits among the tiles, and a cancel closes the grid back', async (
   assert.notEqual(glyph.stroke, 'none', 'and not a filled blob: ' + JSON.stringify(glyph));
   assert.ok(glyph.width >= 40, 'and drawn well larger than the old 30px mark: ' +
     glyph.width + 'px in a ' + glyph.tile + 'px tile');
-  const thumb = await p.evaluate(() => {
-    const cs = getComputedStyle(document.querySelector('.up-card .up-icon'));
-    return { fill: cs.fill, stroke: cs.stroke };
-  });
-  assert.equal(thumb.fill, 'none', "and the card's icon is drawn like the page's other icons");
-  assert.notEqual(thumb.stroke, 'none', JSON.stringify(thumb));
   await shot(p, 'tile-spread', tileBand);
+  // One more look a moment later, with the meter well up the tile: the
+  // still a reviewer can read next to the clip.
+  await sleep(900);
+  await shot(p, 'tile-fill', tileBand);
 
   // Calling it off: the card's Cancel, the tile shrinks away, and the grid
   // closes back over the place it held.
