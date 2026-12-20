@@ -136,14 +136,19 @@ async function serve(opts) {
 // and resolves to {browser, page, problems, name, close}. problems
 // collects what a healthy page doesn't do: script errors, console
 // errors, failed requests and error responses. Requests the page itself
-// canceled (a thumbnail scrolled away) aren't problems.
+// canceled (a thumbnail scrolled away) aren't problems. A screenshot
+// clip of a narrow band reads better at deviceScaleFactor 2, which is
+// what the PR's clips ask for.
 async function open(opts) {
   opts = opts || {};
   const name = process.env.BROWSER || 'chromium';
   const playwright = require('playwright');
   if (!playwright[name] || !playwright[name].launch) throw new Error('BROWSER=' + name + ': want chromium, firefox or webkit');
   const browser = await playwright[name].launch();
-  const context = await browser.newContext({ viewport: opts.viewport || { width: 1280, height: 800 } });
+  const context = await browser.newContext({
+    viewport: opts.viewport || { width: 1280, height: 800 },
+    deviceScaleFactor: opts.deviceScaleFactor || 1,
+  });
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', (e) => problems.push('error: ' + e.message));
