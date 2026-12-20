@@ -90,6 +90,24 @@ const level = (p, name) => p.evaluate((name) => {
   return fill ? fill.style.height || '0%' : null;
 }, name);
 
+// Waits for the meter of the skeleton named to climb to n percent, so that
+// the stills and the assertions see a meter part way up instead of whatever
+// the clock happens to say. Nothing is timed to a moment here: a slow run
+// waits, it doesn't miss the state. Only Chromium can be sent slowly, so
+// elsewhere the bytes are away before a look can be taken, and waiting for
+// the climb would be waiting for something that never happens.
+const meterTo = async (p, name, n) => {
+  if (b.name !== 'chromium') return;
+  const seen = await p.waitForFunction(([name, n]) => {
+    const el = Array.from(document.querySelectorAll('.row.up-skel, .tile.up-skel'))
+      .find((e) => ((e._file || e._item) || {}).name === name);
+    if (!el) return 'the file joined before its meter got there';
+    return parseFloat(el.querySelector('.up-meter i').style.height) >= n;
+  }, [name, n], { timeout: 8000 });
+  const why = await seen.jsonValue();
+  assert.equal(why, true, name + ': ' + why);
+};
+
 // Watching a meter from inside the page, every so often, so that no step
 // of it is missed between one look from outside and the next.
 const trackMeter = (p, name) => p.evaluate((name) => {
@@ -249,10 +267,12 @@ test('a dropped file stands in the list while its bytes go up', async () => {
   await shot(p, 'list-before');
 
   // chilly.txt sorts between charlie.txt and delta.txt, so it makes room
-  // in the middle of the list.
+  // in the middle of the list. 900 kB at the throttle's 300 kB/s: three
+  // seconds of it on its way, so the frames of a capture run catch the
+  // climb and the landing in one go.
   await watchSkels(p);
   await watchLandings(p);
-  await drop(p, [{ name: 'chilly.txt', size: 400000, type: 'text/plain' }]);
+  await drop(p, [{ name: 'chilly.txt', size: 900000, type: 'text/plain' }]);
   // A file the browser names stands in the card behind that kind's icon,
   // drawn as an outline like every other icon of the page.
   const cardIcon = await p.evaluate(() => {
@@ -292,6 +312,8 @@ test('a dropped file stands in the list while its bytes go up', async () => {
   assert.ok(await level(p, 'chilly.txt') !== null, 'and a meter of its own, waiting to fill');
   assert.match(await p.evaluate(() => document.querySelector('.row.up-skel .up-words').textContent),
     /Sending|server is taking it/, 'the row says what the card says');
+  // The still of the row half full: waited for, not guessed at.
+  await meterTo(p, 'chilly.txt', 45);
   await shot(p, 'list-midfill', band);
 
   // The meter's levels, watched from inside the page while the clip's
@@ -394,11 +416,14 @@ test('a photo waits among the tiles, and a cancel closes the grid back', async (
   const glyph = await p.evaluate(() => {
     const use = document.querySelector('.tile.up-skel .up-glyph use');
     const svg = document.querySelector('.tile.up-skel .up-glyph svg');
-    const box = use.getBoundingClientRect();
     const cs = getComputedStyle(svg);
     const tile = document.querySelector('.tile.up-skel').getBoundingClientRect();
     return {
-      id: use.getAttribute('href'), width: Math.round(box.width),
+      id: use.getAttribute('href'),
+      // The box the icon is drawn in, not the box on the screen: the tile
+      // is still springing, and a scale would make this look smaller than
+      // the icon is.
+      width: Math.round(parseFloat(cs.width)),
       fill: cs.fill, stroke: cs.stroke, tile: Math.round(tile.width),
     };
   });
@@ -408,14 +433,18 @@ test('a photo waits among the tiles, and a cancel closes the grid back', async (
   assert.ok(glyph.width >= 40, 'and drawn well larger than the old 30px mark: ' +
     glyph.width + 'px in a ' + glyph.tile + 'px tile');
   await shot(p, 'tile-spread', tileBand);
-  // One more look a moment later, with the meter well up the tile: the
-  // still a reviewer can read next to the clip.
-  await sleep(900);
+  // One more look with the meter well up the tile: the still a reviewer can
+  // read next to the clip. Waited for, so a slow run still gets it and a
+  // fast one doesn't miss it.
+  await meterTo(p, 'aaa-hotel.jpg', 45);
   await shot(p, 'tile-fill', tileBand);
 
   // Calling it off: the card's Cancel, the tile shrinks away, and the grid
-  // closes back over the place it held.
+  // closes back over the place it held. This is still mid-flight: 45% of
+  // 1.2 MB at 300 kB/s is a third of the way through the upload.
   await watchSkels(p);
+  assert.equal(await card(p, 'aaa-hotel.jpg').locator('.up-act').textContent(), 'Cancel',
+    'still on its way, so its card still offers a Cancel rather than a Trash');
   await card(p, 'aaa-hotel.jpg').locator('.up-act').click();
   await unhold();
   if (SHOTS) {

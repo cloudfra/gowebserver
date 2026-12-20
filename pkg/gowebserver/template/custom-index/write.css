@@ -1504,9 +1504,13 @@ html.sel-actions #select {
   display: block;
   width: 100%;
   height: 0;
-  border-top: 2px solid var(--up-go);
-  background: linear-gradient(to top, color-mix(in srgb, var(--up-go) 34%, transparent),
-      color-mix(in srgb, var(--up-go) 12%, transparent));
+  /* A fill, not a line: the colour is strongest at the bottom edge and
+   * thins as it rises, so the entry reads as filling up rather than as
+   * something drawn through the words. The top edge keeps a soft line to
+   * show where the level is. */
+  border-top: 1px solid color-mix(in srgb, var(--up-go) 55%, transparent);
+  background: linear-gradient(to top, color-mix(in srgb, var(--up-go) 46%, transparent),
+      color-mix(in srgb, var(--up-go) 20%, transparent));
   transition: height 0.2s var(--ease-out);
 }
 
