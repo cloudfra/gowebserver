@@ -8045,8 +8045,16 @@
     }
 
     .up-icon {
+      --stroke: 1.6;
       width: 20px;
       height: 20px;
+       
+      overflow: visible;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: var(--stroke);
+      stroke-linecap: round;
+      stroke-linejoin: round;
       color: var(--ink-3);
     }
 
@@ -19070,6 +19078,9 @@
         if (/^image\//.test(file.type)) return 'image';
         if (/^video\//.test(file.type)) return 'video';
         if (/^audio\//.test(file.type)) return 'audio';
+        
+        
+        if (/^text\//.test(file.type)) return 'text';
         return 'unknown';
       }
 

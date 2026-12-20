@@ -334,7 +334,12 @@ test('a photo waits among the tiles, and a cancel closes the grid back', async (
   const before = await tileBox(p);
   assert.equal(before.length, 2);
   await throttle(THROTTLE);
-  const unhold = await holdUploads(p, 2500);
+  // The request is held off the server so the tile is seen in flight: its
+  // spread, its stand-in icon and its meter. A capture run spends its time
+  // folding the panel and taking frames, so it holds longer. What the meter
+  // looks like part way up comes from the throttled run in the caption
+  // beside these frames, since a held request sends no progress.
+  const unhold = await holdUploads(p, SHOTS ? 8000 : 2500);
   await watchSkels(p);
   await drop(p, [{ name: 'aaa-hotel.jpg', size: 200000, type: 'image/jpeg' }]);
   const tileBand = await bandOf(p, '#media');
@@ -344,9 +349,9 @@ test('a photo waits among the tiles, and a cancel closes the grid back', async (
     // its line of words first.
     await p.locator('.up-fold').click();
     await sleep(250);
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 18; i++) {
       await shot(p, 'tile-' + String(i).padStart(2, '0'), tileBand);
-      await sleep(60);
+      await sleep(90);
     }
     // and open it again, since what comes next is its Cancel.
     await p.locator('.up-fold').click();
@@ -385,6 +390,12 @@ test('a photo waits among the tiles, and a cancel closes the grid back', async (
   assert.notEqual(glyph.stroke, 'none', 'and not a filled blob: ' + JSON.stringify(glyph));
   assert.ok(glyph.width >= 40, 'and drawn well larger than the old 30px mark: ' +
     glyph.width + 'px in a ' + glyph.tile + 'px tile');
+  const thumb = await p.evaluate(() => {
+    const cs = getComputedStyle(document.querySelector('.up-card .up-icon'));
+    return { fill: cs.fill, stroke: cs.stroke };
+  });
+  assert.equal(thumb.fill, 'none', "and the card's icon is drawn like the page's other icons");
+  assert.notEqual(thumb.stroke, 'none', JSON.stringify(thumb));
   await shot(p, 'tile-spread', tileBand);
 
   // Calling it off: the card's Cancel, the tile shrinks away, and the grid
@@ -438,6 +449,22 @@ test('two drops at once all join, the second under its own name', async () => {
   await waiting(p, ['bravo.txt', 'charlie.txt', 'echo.txt', 'delta.txt']);
   assert.equal(await p.locator('#files-body .row.up-skel').count(), 4, 'four places held at once');
   await shot(p, 'batch-two', await bandOf(p, '#files'));
+  if (SHOTS) {
+    // Four places held and joining at their own times: a burst across
+    // the whole of it, so the clip shows all four standing in the
+    // listing together, filling, and being posted up one after another.
+    // The panel folds first: it sits over the rows this clip is about.
+    await p.locator('.up-fold').click();
+    await sleep(250);
+    const band = await bandOf(p, '#files');
+    for (let i = 0; i < 20; i++) {
+      await shot(p, 'batch-run-' + String(i).padStart(2, '0'), band);
+      if (!(await p.locator('#files-body .row.up-skel').count())) break;
+      await sleep(150);
+    }
+    await p.locator('.up-fold').click();
+    await sleep(250);
+  }
 
   await joined(p, ['bravo.txt', 'charlie.txt', 'delta.txt']);
   await p.waitForFunction(() => {
