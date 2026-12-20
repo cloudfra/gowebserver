@@ -339,10 +339,18 @@ test('a photo waits among the tiles, and a cancel closes the grid back', async (
   await drop(p, [{ name: 'aaa-hotel.jpg', size: 200000, type: 'image/jpeg' }]);
   const tileBand = await bandOf(p, '#media');
   if (SHOTS) {
+    // The panel sits over the grid's right-hand tiles, which is the part
+    // of the grid a clip of this needs to see, so the captures fold it to
+    // its line of words first.
+    await p.locator('.up-fold').click();
+    await sleep(250);
     for (let i = 0; i < 12; i++) {
       await shot(p, 'tile-' + String(i).padStart(2, '0'), tileBand);
       await sleep(60);
     }
+    // and open it again, since what comes next is its Cancel.
+    await p.locator('.up-fold').click();
+    await sleep(250);
   }
   await waiting(p, ['aaa-hotel.jpg']);
   const sprung = await seenSkels(p);
@@ -363,11 +371,18 @@ test('a photo waits among the tiles, and a cancel closes the grid back', async (
   await sleep(400); // the tile is still springing in
   const glyph = await p.evaluate(() => {
     const use = document.querySelector('.tile.up-skel .up-glyph use');
+    const svg = document.querySelector('.tile.up-skel .up-glyph svg');
     const box = use.getBoundingClientRect();
+    const cs = getComputedStyle(svg);
     const tile = document.querySelector('.tile.up-skel').getBoundingClientRect();
-    return { id: use.getAttribute('href'), width: Math.round(box.width), tile: Math.round(tile.width) };
+    return {
+      id: use.getAttribute('href'), width: Math.round(box.width),
+      fill: cs.fill, stroke: cs.stroke, tile: Math.round(tile.width),
+    };
   });
   assert.equal(glyph.id, '#icon-image', 'the generic icon, not a blank tile');
+  assert.equal(glyph.fill, 'none', 'drawn as an outline, like every other icon of the page');
+  assert.notEqual(glyph.stroke, 'none', 'and not a filled blob: ' + JSON.stringify(glyph));
   assert.ok(glyph.width >= 40, 'and drawn well larger than the old 30px mark: ' +
     glyph.width + 'px in a ' + glyph.tile + 'px tile');
   await shot(p, 'tile-spread', tileBand);

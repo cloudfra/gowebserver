@@ -1521,8 +1521,17 @@ html.sel-actions #select {
 }
 
 .up-glyph svg {
+  --stroke: 1.6;
   width: 56px;
   height: 56px;
+  /* The same drawing as every other icon of the page: an outline in the
+   * current colour, nothing filled. */
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
   color: var(--ink-3);
   opacity: 0.5;
 }
