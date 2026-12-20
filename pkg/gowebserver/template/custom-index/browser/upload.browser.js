@@ -18,15 +18,16 @@
 // with -write.enabled and -write.upload.enabled: what a drop brings stands
 // in the listing at once, as a skeleton row among the files or a skeleton
 // tile among the photos, and the entries around it are seen making room. A
-// meter in it fills from the bottom as its bytes go up, and when the file
-// joins the folder it is built like any other file, in the place it held.
-// Calling a file off, or a file the server won't take, takes the place
-// away again.
+// meter in it fills from the bottom as its bytes go up, and as the file
+// joins the folder its skeleton is posted up into a solid entry, in the
+// place it held - the reverse of the fall a delete takes. Calling a file
+// off while it is still going out, or a file the server won't take, takes
+// the place away again.
 //
 // In Chromium the drop's upload is throttled, so that the meter is caught
 // part way up. UPLOAD_SCREENSHOTS=dir saves what the page looks like at
-// every step, and the frames of one drop spreading and filling, for the
-// pull request.
+// every step, and the frames of one drop spreading, filling and landing,
+// for the pull request.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -34,10 +35,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { serve, open } = require('../../browser.js');
 
-// Short enough to wait out inside a test, long enough to see the meter
-// full and the countdown going.
-const DELAY = 6;
-const WRITE = ['-write.enabled', '-write.upload.enabled', '-write.upload.delay=' + DELAY + 's'];
+const WRITE = ['-write.enabled', '-write.upload.enabled'];
 // What a throttled upload sends in a second: 400 kB takes about a second
 // and a half of it, so the meter is seen climbing.
 const THROTTLE = 300 * 1024;
@@ -46,7 +44,11 @@ const SHOTS = process.env.UPLOAD_SCREENSHOTS || '';
 let srv, b;
 
 test.before(async () => {
-  b = await open({ viewport: { width: 1000, height: 760 } });
+  // A capture run draws the page narrower and at two pixels per CSS
+  // pixel, so the clip bands around the listing read well; the tests
+  // themselves see the plain desktop view.
+  b = await open(SHOTS ? { viewport: { width: 780, height: 780 }, deviceScaleFactor: 2 }
+    : { viewport: { width: 1000, height: 760 } });
   srv = await serve({
     photos: 2,
     files: {
@@ -88,6 +90,25 @@ const level = (p, name) => p.evaluate((name) => {
   return fill ? fill.style.height || '0%' : null;
 }, name);
 
+// Watching a meter from inside the page, every so often, so that no step
+// of it is missed between one look from outside and the next.
+const trackMeter = (p, name) => p.evaluate((name) => {
+  window.upLevels = [];
+  clearInterval(window.upMeterTimer);
+  window.upMeterTimer = setInterval(() => {
+    const el = Array.from(document.querySelectorAll('.row.up-skel, .tile.up-skel'))
+      .find((e) => ((e._file || e._item) || {}).name === name);
+    const fill = el && el.querySelector('.up-meter i');
+    const h = fill ? (fill.style.height || '0%') : null;
+    const was = window.upLevels[window.upLevels.length - 1];
+    if (h !== was && !(h === null && was === '100%')) window.upLevels.push(h);
+  }, 40);
+}, name);
+const meterLevels = (p) => p.evaluate(() => {
+  clearInterval(window.upMeterTimer);
+  return window.upLevels.filter((h) => h !== null);
+});
+
 // The drop: files from outside the browser, by name, size and type. A real
 // DataTransfer, since that's what a drop hands the page.
 const drop = (p, files) => p.evaluate(async ([files]) => {
@@ -120,11 +141,44 @@ const watchSkels = (p) => p.evaluate(() => {
 });
 const seenSkels = (p) => p.evaluate(() => window.upSeen.splice(0, 1e6));
 
+// Every copy of a row or tile set flying up into its place, which is how
+// a file that joined is posted up: the row's own name, and how far below
+// the window its copy started.
+const watchLandings = (p) => p.evaluate(() => {
+  window.upLand = [];
+  if (window.landWatch) return;
+  window.landWatch = Element.prototype.animate;
+  Element.prototype.animate = function (frames) {
+    if (this.classList.contains('fly-back')) {
+      const from = /translate\(0px, (-?\d+)px\)/.exec((frames[0] || {}).transform || '');
+      window.upLand.push({ from: from ? +from[1] : null });
+    }
+    return window.landWatch.apply(this, arguments);
+  };
+});
+const landings = (p) => p.evaluate(() => window.upLand.splice(0, 1e6));
+
 // Waits until each named file stands in the listing as a skeleton.
 const waiting = (p, names) => p.waitForFunction((names) => {
   const els = Array.from(document.querySelectorAll('.row.up-skel, .tile.up-skel'));
   return names.every((n) => els.some((e) => ((e._file || e._item) || {}).name === n));
 }, names, { timeout: 5000 });
+
+// Waits until each named file is one the folder has, skeleton or no.
+const joined = (p, names) => p.waitForFunction((names) => {
+  const rows = Array.from(document.querySelectorAll('#files-body .row'));
+  const tiles = Array.from(document.querySelectorAll('#media .tile'));
+  return names.every((n) => rows.some((r) => r._file.name === n && !r._file.up) ||
+    tiles.some((t) => t._item.name === n && !t._item.up));
+}, names, { timeout: 8000 });
+
+// The same, asked once, without waiting: has it landed yet?
+const isJoined = (p, name) => p.evaluate((name) => {
+  const rows = Array.from(document.querySelectorAll('#files-body .row'));
+  const tiles = Array.from(document.querySelectorAll('#media .tile'));
+  return rows.some((r) => r._file.name === name && !r._file.up) ||
+    tiles.some((t) => t._item.name === name && !t._item.up);
+}, name);
 
 // The card of name, so its button can be found among several.
 const card = (p, name) => p.locator('.up-card').filter({ has: p.locator('.up-name', { hasText: name }) });
@@ -139,15 +193,26 @@ async function shot(p, name, clip) {
   await p.screenshot(at);
 }
 
-// The box a frame of the clip shows: the listing, with the room beside it
-// and below it for what the drop adds there.
-async function clipOf(p, sel) {
+// The band a clip frames: the card named, together with the upload panel
+// when one is open — everything the drop touches, and nothing else. Both
+// bottom edges are the panel's, so the band doesn't shift as the listing
+// grows a row: every frame of a clip is the same box.
+async function bandOf(p, sel) {
   return p.evaluate((sel) => {
     const r = document.querySelector(sel).getBoundingClientRect();
+    let x = r.x, y = r.y, right = r.x + r.width, bottom = r.y + r.height;
+    const q = document.querySelector('.up-panel');
+    if (q && !q.hidden) {
+      const s = q.getBoundingClientRect();
+      x = Math.min(x, s.x); y = Math.min(y, s.y);
+      right = Math.max(right, s.x + s.width); bottom = Math.max(bottom, s.y + s.height);
+    }
+    const pad = 10;
+    x = Math.max(0, x - pad); y = Math.max(0, y - pad);
     return {
-      x: 0, y: Math.max(0, Math.round(r.y) - 8),
-      width: Math.round(Math.min(r.width + 320, document.documentElement.clientWidth)),
-      height: Math.round(Math.min(r.height + 80, document.documentElement.clientHeight)),
+      x: Math.round(x), y: Math.round(y),
+      width: Math.round(Math.min(right + pad, document.documentElement.clientWidth) - x),
+      height: Math.round(Math.min(bottom + pad, document.documentElement.clientHeight) - y),
     };
   }, sel);
 }
@@ -162,32 +227,46 @@ async function throttle(ms) {
   });
 }
 
+// Holding an upload request off the server for a moment, which is the
+// same sight as a slow connection: the file standing in the listing while
+// it is on its way, with a Cancel that has something to call off.
+async function holdUploads(p, ms) {
+  const match = (url) => url.pathname.endsWith('/') && url.searchParams.has('upload');
+  await p.route(match, async (route) => {
+    await sleep(ms);
+    try {
+      await route.continue();
+    } catch (err) { /* the page called it off */ }
+  });
+  return async () => { await p.unroute(match); };
+}
+
 test('a dropped file stands in the list while its bytes go up', async () => {
   const p = b.page;
+  const unhold = await holdUploads(p, b.name === 'chromium' ? 600 : 1500);
   await throttle(THROTTLE);
   const before = await listBox(p);
   await shot(p, 'list-before');
-  const clip = await clipOf(p, '#files-body');
 
   // chilly.txt sorts between charlie.txt and delta.txt, so it makes room
   // in the middle of the list.
   await watchSkels(p);
+  await watchLandings(p);
   await drop(p, [{ name: 'chilly.txt', size: 400000, type: 'text/plain' }]);
   await waiting(p, ['chilly.txt']);
 
-  // The meter's levels, one look at a time, each one a frame of the clip:
-  // the room opening is in the first of them, the filling in the rest.
-  let frame = 0;
-  const step = () => shot(p, 'frame-' + String(frame++).padStart(2, '0'), null);
-  const levels = [];
-  for (let i = 0; i < 30 && levels[levels.length - 1] !== '100%'; i++) {
-    levels.push(await level(p, 'chilly.txt'));
-    await step();
-    await sleep(60);
-  }
+  // The band every frame of the clip shows, measured once the skeleton
+  // and the panel are both up so it never moves.
+  const band = await bandOf(p, '#files');
 
+  // Half a second in, with all its bytes still to come, is what the drop
+  // looks like: the row it holds, the room the files around it made.
+  await sleep(400);
   const spread = await seenSkels(p);
-  assert.deepEqual(spread.map((a) => [a.what, a.first.height]), [['row', '0px']], 'the row was seen growing open');
+  const grown = spread.filter((a) => a.what === 'row' && a.first.height === '0px');
+  const risen = spread.filter((a) => a.what === 'row' && /translateY/.test((a.first || {}).transform || ''));
+  assert.equal(grown.length, 1, 'the row was seen growing open: ' + JSON.stringify(spread));
+  assert.equal(risen.length, 1, 'and the skeleton was posted up into the room');
   const during = await listBox(p);
   assert.deepEqual(during.map((r) => r.name), ['alpha.txt', 'bravo.txt', 'charlie.txt', 'chilly.txt', 'delta.txt']);
   // It counts as one of the folder's files the whole time it is on its
@@ -200,61 +279,74 @@ test('a dropped file stands in the list while its bytes go up', async () => {
   assert.ok(moved('delta.txt') >= held.height - 2, 'the file below made room');
   assert.equal(moved('charlie.txt'), 0, 'the ones above didn\'t move');
   assert.equal(await p.locator('#files-body .row.up-skel a').count(), 0, 'nothing to open yet');
-
-  // The meter climbs from the bottom as the bytes go, saying the same as
-  // the card beside it.
-  const gone = levels.filter((h) => h !== null && h !== '0%');
-  assert.ok(gone.length, 'a meter that filled: ' + levels.join(' '));
-  if (b.name === 'chromium') {
-    assert.ok(gone.length > 1, 'seen part way up, not jumped to full: ' + levels.join(' '));
-    const top = (h) => parseInt(h, 10);
-    assert.deepEqual(gone.map(top), gone.map(top).sort((x, y) => x - y), 'and only ever going up');
-  }
-  assert.equal(levels[levels.length - 1], '100%', 'all of it is up');
+  assert.ok(await level(p, 'chilly.txt') !== null, 'and a meter of its own, waiting to fill');
   assert.match(await p.evaluate(() => document.querySelector('.row.up-skel .up-words').textContent),
-    /Sending|server is taking it|Adds in/, 'the row says what the card says');
-  await shot(p, 'list-full', clip);
+    /Sending|server is taking it/, 'the row says what the card says');
+  await shot(p, 'list-midfill', band);
 
-  // Its time is up: the file joins the folder, and its row is built like
-  // every other file's, in the place it held. The wait counting down and
-  // the turn to solid are the last frames of the clip.
+  // The meter's levels, watched from inside the page while the clip's
+  // frames are taken one at a time: the filling in them, the landing at
+  // the end. Only Chromium can be told to send slowly, so the climb is
+  // Chromium's to show; elsewhere the meter is there at the start and the
+  // bytes are away before a look can be taken.
+  await trackMeter(p, 'chilly.txt');
+  let frame = 0;
+  const step = () => shot(p, 'frame-' + String(frame++).padStart(2, '0'), band);
+  for (let i = 0; i < 40 && !(await isJoined(p, 'chilly.txt')); i++) {
+    await step();
+    await sleep(70);
+  }
   if (SHOTS) {
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
       await step();
-      await sleep(900);
+      await sleep(120);
     }
   }
-  await p.waitForFunction(() => !document.querySelector('.row.up-skel'), null, { timeout: DELAY * 1000 + 8000 });
-  await throttle(null);
-  if (SHOTS) {
-    for (let i = 0; i < 5; i++) await step();
+  const levels = await meterLevels(p);
+  if (b.name === 'chromium') {
+    const gone = levels.filter((h) => h !== '0%');
+    const top = (h) => parseInt(h, 10);
+    assert.ok(gone.length > 2, 'the meter seen part way up, not jumped to full: ' + levels.join(' '));
+    assert.deepEqual(gone.map(top), gone.map(top).sort((x, y) => x - y), 'and only ever going up');
+    assert.ok(top(gone[gone.length - 1]) >= 50, 'well on its way at the last look: ' + levels.join(' '));
   }
+  await step();
+  await joined(p, ['chilly.txt']);
+  await throttle(null);
+  await unhold();
+  const up = await landings(p);
+  assert.equal(up.length, 1, 'the entry was posted up into its place');
+  assert.ok(up[0].from > 100, 'starting from below the window, like a take-back: ' + JSON.stringify(up[0]));
   const after = await listBox(p);
   assert.deepEqual(after.map((r) => r.name), ['alpha.txt', 'bravo.txt', 'charlie.txt', 'chilly.txt', 'delta.txt'], 'nothing moved');
   assert.equal(after.find((r) => r.name === 'chilly.txt').up, false, 'a file the folder has now');
   assert.equal(await p.locator('#files-body .row').filter({ has: p.locator('.row-main', { hasText: 'chilly.txt' }) })
     .locator('a.row-main').count(), 1, 'a row like any other file\'s');
   assert.ok(fs.existsSync(path.join(srv.dir, 'chilly.txt')), 'the file is on disk');
-  await shot(p, 'list-solid');
+  await shot(p, 'list-solid', band);
 });
 
 test('a photo waits among the tiles, and a cancel closes the grid back', async () => {
   const p = b.page;
+  // The clips of this one frame the grid, so bring it fully on screen
+  // first and take the measurements after that.
+  await p.evaluate(() => document.querySelector('#media').scrollIntoView({ behavior: 'instant', block: 'start' }));
   const before = await tileBox(p);
   assert.equal(before.length, 2);
   await throttle(THROTTLE);
+  const unhold = await holdUploads(p, 2500);
   await watchSkels(p);
-  await drop(p, [{ name: 'aaa-hotel.jpg', size: 90000, type: 'image/jpeg' }]);
-  const tileClip = await clipOf(p, '#media');
+  await drop(p, [{ name: 'aaa-hotel.jpg', size: 200000, type: 'image/jpeg' }]);
+  const tileBand = await bandOf(p, '#media');
   if (SHOTS) {
-    for (let i = 0; i < 8; i++) {
-      await shot(p, 'tile-' + String(i).padStart(2, '0'), null);
-      await sleep(50);
+    for (let i = 0; i < 12; i++) {
+      await shot(p, 'tile-' + String(i).padStart(2, '0'), tileBand);
+      await sleep(60);
     }
   }
   await waiting(p, ['aaa-hotel.jpg']);
   const sprung = await seenSkels(p);
-  assert.deepEqual(sprung.map((a) => [a.what, a.first.transform]), [['tile', 'scale(.4)']], 'the tile was seen springing in');
+  assert.deepEqual(sprung.map((a) => [a.what, a.first.transform]), [['tile', 'translateY(14px) scale(.4)']], 'the tile was seen springing in');
   const during = await tileBox(p);
   assert.deepEqual(during.map((t) => t.name), ['aaa-hotel.jpg', 'photo-00000.png', 'photo-00001.png'], 'among the grid\'s items');
   assert.ok(during[0].up, 'standing in for a photo the folder doesn\'t have yet');
@@ -263,16 +355,31 @@ test('a photo waits among the tiles, and a cancel closes the grid back', async (
   assert.equal(await p.locator('#media .tile.up-skel a[href]').count(), 0, 'nothing to open yet');
   assert.ok(await level(p, 'aaa-hotel.jpg'), 'with a meter of its own');
   assert.match(await p.evaluate(() => document.querySelector('.tile.up-skel .up-words').textContent),
-    /Sending|server is taking it|Adds in/, 'the tile says what the card says');
-  await shot(p, 'tile-spread', tileClip);
+    /Sending|server is taking it/, 'the tile says what the card says');
+
+  // What it stands behind is the folder's own photo icon, big enough to
+  // read as the picture that is coming: the same icon a photo of the
+  // folder's own has, at a good share of the tile.
+  await sleep(400); // the tile is still springing in
+  const glyph = await p.evaluate(() => {
+    const use = document.querySelector('.tile.up-skel .up-glyph use');
+    const box = use.getBoundingClientRect();
+    const tile = document.querySelector('.tile.up-skel').getBoundingClientRect();
+    return { id: use.getAttribute('href'), width: Math.round(box.width), tile: Math.round(tile.width) };
+  });
+  assert.equal(glyph.id, '#icon-image', 'the generic icon, not a blank tile');
+  assert.ok(glyph.width >= 40, 'and drawn well larger than the old 30px mark: ' +
+    glyph.width + 'px in a ' + glyph.tile + 'px tile');
+  await shot(p, 'tile-spread', tileBand);
 
   // Calling it off: the card's Cancel, the tile shrinks away, and the grid
   // closes back over the place it held.
   await watchSkels(p);
   await card(p, 'aaa-hotel.jpg').locator('.up-act').click();
+  await unhold();
   if (SHOTS) {
     for (let i = 0; i < 8; i++) {
-      await shot(p, 'tile-out-' + String(i).padStart(2, '0'), null);
+      await shot(p, 'tile-out-' + String(i).padStart(2, '0'), tileBand);
       await sleep(50);
     }
   }
@@ -282,7 +389,63 @@ test('a photo waits among the tiles, and a cancel closes the grid back', async (
   assert.deepEqual(out.map((a) => [a.what, a.first.transform]), [['tile', 'scale(1)']], 'seen closing over it');
   assert.deepEqual(await tileBox(p), before, 'back where the photos were');
   assert.ok(!fs.existsSync(path.join(srv.dir, 'aaa-hotel.jpg')), 'and nothing was written');
-  await shot(p, 'tile-cancelled');
+  await shot(p, 'tile-cancelled', tileBand);
+});
+
+// What the reviewer ran into: dropping a second lot while the first is
+// still on its way. Every file stands in at once, every one of them goes
+// out, and they all join - the second under its own name when the folder
+// already has that name.
+test('two drops at once all join, the second under its own name', async () => {
+  const p = b.page;
+  await p.goto('about:blank');
+  srv.close();
+  srv = await serve({
+    photos: 0,
+    files: { 'alpha.txt': 'first\n', 'echo.txt': 'fifth\n' },
+    args: WRITE,
+  });
+  await p.goto(srv.url);
+  await p.waitForSelector('#files-body .row');
+  await throttle(THROTTLE);
+  // Both lots have to be in the air at the same time, in every browser,
+  // which is what holding the requests to the server does.
+  const unhold = await holdUploads(p, 1200);
+
+  await drop(p, [{ name: 'bravo.txt', size: 400000, type: 'text/plain' }, { name: 'charlie.txt', size: 400000, type: 'text/plain' }]);
+  await waiting(p, ['bravo.txt', 'charlie.txt']);
+  assert.equal(await level(p, 'bravo.txt'), '0%', 'the first lot is still going out');
+  await shot(p, 'batch-one', await bandOf(p, '#files'));
+
+  // A second drop while the first is in the air, one of the files with a
+  // name the folder already has.
+  await drop(p, [{ name: 'echo.txt', size: 2000, type: 'text/plain' }, { name: 'delta.txt', size: 400000, type: 'text/plain' }]);
+  await waiting(p, ['bravo.txt', 'charlie.txt', 'echo.txt', 'delta.txt']);
+  assert.equal(await p.locator('#files-body .row.up-skel').count(), 4, 'four places held at once');
+  await shot(p, 'batch-two', await bandOf(p, '#files'));
+
+  await joined(p, ['bravo.txt', 'charlie.txt', 'delta.txt']);
+  await p.waitForFunction(() => {
+    const names = Array.from(document.querySelectorAll('#files-body .row')).map((r) => r._file.name);
+    return names.includes('echo_1.txt');
+  }, null, { timeout: 8000 });
+  await throttle(null);
+
+  assert.deepEqual((await listBox(p)).map((r) => r.name),
+    ['alpha.txt', 'bravo.txt', 'charlie.txt', 'delta.txt', 'echo.txt', 'echo_1.txt'],
+    'all of them, and the name that was taken came through with a counter');
+  assert.equal(await p.locator('.up-card.up-bad').count(), 0, 'nothing was refused');
+  const said = await p.evaluate(() => {
+    const t = document.querySelector('.toast');
+    return t && t.classList.contains('show') ? t.textContent : '';
+  });
+  assert.equal(said, '', 'and nothing had to be said about it: ' + said);
+  assert.equal(await p.textContent('#summary'), '6 files', 'the summary counts them');
+  for (const name of ['bravo.txt', 'charlie.txt', 'delta.txt', 'echo_1.txt']) {
+    assert.ok(fs.existsSync(path.join(srv.dir, name)), name + ' is on disk');
+  }
+  await shot(p, 'batch-done', await bandOf(p, '#files'));
+  await unhold();
 });
 
 test('a file the server won\'t take holds its place, red, until the panel goes', async () => {
@@ -308,10 +471,9 @@ test('a file the server won\'t take holds its place, red, until the panel goes',
   });
   assert.equal(row.name, 'large.txt');
   assert.match(row.words, /big|Couldn/i, 'why, in the row as well as the card: ' + row.words);
-  assert.equal(row.meter, '100%', 'it did get through, the server just wouldn\'t keep it');
   assert.equal(await p.evaluate(() => document.querySelectorAll('#files-body .row').length), 3, 'it keeps its place');
   assert.ok(row.top > before[before.length - 1].top, 'at the end of the list, where it sorts');
-  await shot(p, 'list-refused');
+  await shot(p, 'list-refused', await bandOf(p, '#files'));
   // The panel goes when its cards have settled, and the listing closes
   // back over the red place it held.
   await p.waitForFunction(() => !document.querySelector('.row.up-skel'), null, { timeout: 12000 });

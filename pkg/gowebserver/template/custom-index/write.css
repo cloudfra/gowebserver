@@ -1482,27 +1482,6 @@ html.sel-actions #select {
   background: color-mix(in srgb, var(--ink) 7%, var(--tile));
 }
 
-/* The room the file will take, sweeping past: what a placeholder looks
- * like while it isn't the thing yet. */
-.up-skel::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(100deg, transparent 32%, color-mix(in srgb, var(--ink) 9%, transparent) 50%, transparent 68%);
-  background-size: 240% 100%;
-  animation: up-shimmer 1.7s linear infinite;
-}
-
-@keyframes up-shimmer {
-  from {
-    background-position: 120% 0;
-  }
-
-  to {
-    background-position: -120% 0;
-  }
-}
-
 /* How much of the file is up: the meter climbs from the bottom edge. */
 .up-meter {
   position: absolute;
@@ -1522,18 +1501,6 @@ html.sel-actions #select {
   transition: height 0.2s var(--ease-out);
 }
 
-/* All of it is on the server, waiting its window out: the level breathes
- * until the file lands. */
-.up-skel.up-full .up-meter i {
-  animation: up-hold 1.8s ease-in-out infinite;
-}
-
-@keyframes up-hold {
-  50% {
-    border-top-color: color-mix(in srgb, var(--up-go) 45%, transparent);
-  }
-}
-
 /* It isn't coming: the place it held goes red with the card's words. */
 .up-skel.up-bad {
   --up-go: var(--danger);
@@ -1543,7 +1510,9 @@ html.sel-actions #select {
   color: var(--danger);
 }
 
-/* What it will be, and its state in words, until it is that. */
+/* What it will be, and its state in words, until it is that: the tile
+ * stands behind the generic photo or video icon, big enough to read as
+ * the picture that is coming. */
 .up-glyph {
   position: absolute;
   inset: 0;
@@ -1552,10 +1521,10 @@ html.sel-actions #select {
 }
 
 .up-glyph svg {
-  width: 30px;
-  height: 30px;
+  width: 56px;
+  height: 56px;
   color: var(--ink-3);
-  opacity: 0.55;
+  opacity: 0.5;
 }
 
 .row.up-skel .name {
@@ -1579,17 +1548,13 @@ html.sel-actions #select {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .drop-target,
   .up-fold::before,
   .up-act,
   .up-bar i,
   .up-meter i {
     transition: none;
-  }
-
-  .up-skel::after,
-  .up-skel.up-full .up-meter i {
-    animation: none;
   }
 }
 

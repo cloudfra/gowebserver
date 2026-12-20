@@ -16,6 +16,7 @@ package gowebserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -35,13 +36,12 @@ import (
 
 // What became of an upload request, the "result" of
 // upload_request_duration_seconds. The per-file result is ok or the
-// error code; canceled counts files an undo took back from staging.
+// error code.
 const (
-	uploadOK       = "ok"       // every file was staged
-	uploadPartial  = "partial"  // some were
+	uploadOK       = "ok"       // every file joined its folder
+	uploadPartial  = "partial"  // some did
 	uploadRejected = "rejected" // the request's fault: another origin, or not a form
 	uploadFailed   = "failed"   // the server couldn't store a file
-	uploadCanceled = "canceled" // staged files an undo took back
 )
 
 // uploadSeconds are the histogram buckets for how long uploads take,
@@ -69,7 +69,7 @@ func newUploadMetrics(mc *monitoringContext) (*uploadMetrics, error) {
 		um.bytes, errs = noop.Int64Counter{}, errors.Join(errs, err)
 	}
 	if um.files, err = m.Int64Counter("uploaded_files_total",
-		metric.WithDescription("Files dropped on the page, by result (ok, or the error code: too-big, io, unsupported, invalid). Canceled counts files an undo took back from staging.")); err != nil {
+		metric.WithDescription("Files dropped on the page, by result (ok, or the error code: too-big, io, unsupported, invalid).")); err != nil {
 		um.files, errs = noop.Int64Counter{}, errors.Join(errs, err)
 	}
 	if um.duration, err = m.Float64Histogram("upload_request_duration_seconds",
@@ -82,18 +82,19 @@ func newUploadMetrics(mc *monitoringContext) (*uploadMetrics, error) {
 
 // uploadRequest is one file of a POST FOLDER/?upload.
 type uploadRequest struct {
-	// ID names the staged upload to undo and to GET FOLDER/?write&ids=.
-	ID string `json:"id"`
-	// Path is the file's sanitized name, the upload's name in the
-	// folder; on too-big or io the name as the client sent it.
+	// Path is the file's sanitized name in the folder, with a counter
+	// when the name was taken; on too-big or io the name as the client
+	// sent it.
 	Path string `json:"path"`
 	OK   bool   `json:"ok"`
 	// Error is too-big, io, unsupported or invalid.
 	Error   string `json:"error,omitempty"`
 	Message string `json:"message,omitempty"`
-	// Remaining is how long, in ms, the file waits in staging before
-	// joining the folder; 0 when it joined at once.
-	Remaining int64 `json:"remaining,omitempty"`
+	// Entry and Media are the file that joined as the page's file list
+	// and media array take an item, one of the two, so the page can put
+	// it where its skeleton stands without loading the folder again.
+	Entry json.RawMessage `json:"entry,omitempty"`
+	Media json.RawMessage `json:"media,omitempty"`
 }
 
 // uploadResponse is the answer to POST FOLDER/?upload.
@@ -162,17 +163,18 @@ func (h *writeHandler) serveUpload(w http.ResponseWriter, r *http.Request) {
 			closePart(p)
 			continue
 		}
-		id, size, remaining, code, serr := h.ws.uploads.stage(h.ws, dir, name, p)
+		final, size, code, serr := h.ws.uploads.stage(h.ws, dir, name, p)
 		if serr != nil {
 			slog.Debug("staging upload", "name", anonPath(name), "error", serr)
 		}
-		res := uploadRequest{ID: id, Path: name, OK: code == ""}
+		res := uploadRequest{Path: name, OK: code == ""}
 		if code != "" {
 			res.Path = p.FileName()
 			res.Error, res.Message = code, writeMessages[code]
 			um.files.Add(ctx, 1, metric.WithAttributes(attribute.String("result", code)))
 		} else {
-			res.Remaining = remaining
+			res.Path = final
+			res.Entry, res.Media = h.uploadEntry(dir, final)
 			done++
 			um.files.Add(ctx, 1, metric.WithAttributes(attribute.String("result", uploadOK)))
 			um.bytes.Add(ctx, size, metric.WithAttributes(attribute.String("result", uploadOK)))
@@ -219,6 +221,20 @@ func (h *writeHandler) checkUpload(w http.ResponseWriter, r *http.Request, dir s
 func (h *writeHandler) metricsUpload(r *http.Request, start time.Time, result string) {
 	h.upMetrics.duration.Record(context.WithoutCancel(r.Context()), time.Since(start).Seconds(),
 		metric.WithAttributes(attribute.String("result", result)))
+}
+
+// uploadEntry is the file at dir/final (slash paths) as the page's
+// lists take an item: the media array's form for a photo or a video,
+// the file list's for the rest.
+func (h *writeHandler) uploadEntry(dir, final string) (entry, media json.RawMessage) {
+	d := h.pageEntry(dir, final)
+	if d == nil {
+		return nil, nil
+	}
+	if m := d.MediaJS(); m != "" {
+		return nil, json.RawMessage(m)
+	}
+	return json.RawMessage(d.ListJS(false)), nil
 }
 
 // uploadName is the safe name an uploaded file gets in its folder: the

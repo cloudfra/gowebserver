@@ -8144,26 +8144,6 @@
     }
 
      
-    .up-skel::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: linear-gradient(100deg, transparent 32%, color-mix(in srgb, var(--ink) 9%, transparent) 50%, transparent 68%);
-      background-size: 240% 100%;
-      animation: up-shimmer 1.7s linear infinite;
-    }
-
-    @keyframes up-shimmer {
-      from {
-        background-position: 120% 0;
-      }
-
-      to {
-        background-position: -120% 0;
-      }
-    }
-
-     
     .up-meter {
       position: absolute;
       inset: 0;
@@ -8180,17 +8160,6 @@
       background: linear-gradient(to top, color-mix(in srgb, var(--up-go) 34%, transparent),
           color-mix(in srgb, var(--up-go) 12%, transparent));
       transition: height 0.2s var(--ease-out);
-    }
-
-     
-    .up-skel.up-full .up-meter i {
-      animation: up-hold 1.8s ease-in-out infinite;
-    }
-
-    @keyframes up-hold {
-      50% {
-        border-top-color: color-mix(in srgb, var(--up-go) 45%, transparent);
-      }
     }
 
      
@@ -8211,10 +8180,10 @@
     }
 
     .up-glyph svg {
-      width: 30px;
-      height: 30px;
+      width: 56px;
+      height: 56px;
       color: var(--ink-3);
-      opacity: 0.55;
+      opacity: 0.5;
     }
 
     .row.up-skel .name {
@@ -8238,17 +8207,13 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
+
       .drop-target,
       .up-fold::before,
       .up-act,
       .up-bar i,
       .up-meter i {
         transition: none;
-      }
-
-      .up-skel::after,
-      .up-skel.up-full .up-meter i {
-        animation: none;
       }
     }
 
@@ -18962,8 +18927,7 @@
 
       
       
-      
-      var UPLOAD_AT_ONCE = 3, UPLOAD_POLL_MS = 2000, UPLOAD_SETTLE_MS = 6000;
+      var UPLOAD_AT_ONCE = 3, UPLOAD_SETTLE_MS = 6000;
 
       
       
@@ -18973,7 +18937,7 @@
       
       
       
-      var upDrop = null, upDrag = 0, upTimer = 0;
+      var upDrop = null, upDrag = 0, upHideTimer = 0;
 
       
       
@@ -19010,12 +18974,6 @@
       }
 
       
-      function upClock(secs) {
-        var m = Math.floor(secs / 60), s = secs % 60;
-        return m + ':' + (s < 10 ? '0' : '') + s;
-      }
-
-      
       
       function dragsFiles(e) {
         var types = e.dataTransfer && e.dataTransfer.types;
@@ -19044,15 +19002,12 @@
       }
 
       
-      
       function dropTarget() {
         if (upDrop) return upDrop;
         upDrop = doc.createElement('div');
         upDrop.className = 'drop-target';
-        var wait = (CFG.write && CFG.write.uploadDelay) || 0;
         upDrop.innerHTML = '<span class="drop-words">' + svgUse('ui-up', 'drop-icon') +
-          'Drop files to add them here' +
-          (wait > 0 ? '<em>they join in ' + upClock(Math.round(wait / 1000)) + '</em>' : '') + '</span>';
+          'Drop files to add them here</span>';
         doc.body.appendChild(upDrop);
         return upDrop;
       }
@@ -19085,7 +19040,7 @@
       
       function panelWords() {
         if (!upPanel) return;
-        var live = upCards.some(function (c) { return c.state === 'sending' || c.state === 'waiting'; });
+        var live = upCards.some(function (c) { return c.state === 'sending'; });
         if (live) {
           upPanel.querySelector('.up-title').textContent = 'Adding ' + plural(upCards.length, 'file', 'files');
           return;
@@ -19093,7 +19048,11 @@
         upPanel.querySelector('.up-title').textContent = plural(upAdded, 'file', 'files') + ' added' +
           (upRefused ? ' · ' + plural(upRefused, 'file', 'files') + ' refused' : '');
         upPanel.classList.add('up-done');
-        if (!upHideAt) upHideAt = performance.now() + UPLOAD_SETTLE_MS;
+        if (!upHideAt) {
+          upHideAt = performance.now() + UPLOAD_SETTLE_MS;
+          clearTimeout(upHideTimer);
+          upHideTimer = setTimeout(closeUploads, UPLOAD_SETTLE_MS);
+        }
       }
 
       
@@ -19122,7 +19081,7 @@
         el.innerHTML = '<span class="up-thumb"></span>' +
           '<span class="up-info"><span class="up-name"></span><span class="up-words"></span></span>' +
           '<button type="button" class="up-act"></button><span class="up-bar"><i></i></span>';
-        var c = { file: null, name: name, state: 'sending', sent: false, id: '', due: 0, percent: 0, frac: 0, sk: null, el: el };
+        var c = { file: null, name: name, state: 'sending', sent: false, percent: 0, frac: 0, sk: null, el: el };
         el.querySelector('.up-name').textContent = name;
         el.querySelector('.up-act').addEventListener('click', function () {
           
@@ -19170,7 +19129,7 @@
         var el = c.el;
         if (!el.parentNode) return;
         var words = el.querySelector('.up-words'), act = el.querySelector('.up-act'), bar = el.querySelector('.up-bar i');
-        if (c.state === 'sending' || c.state === 'waiting') {
+        if (c.state === 'sending') {
           words.textContent = upWords(c);
           bar.parentNode.hidden = false;
           bar.style.width = Math.round(upFraction(c) * 100) + '%';
@@ -19194,6 +19153,7 @@
       
       
       function uploadFiles(files) {
+        upLand = 0;
         var cards = files.map(function (f) {
           var c = uploadCard(f);
           upSend.push(c);
@@ -19201,10 +19161,9 @@
           return c;
         });
         upRelayout();
-        cards.forEach(upSpread);
+        cards.forEach(function (c) { upState(c); upSpread(c); });
         panelWords();
         sendNext();
-        keepTicks();
       }
 
       
@@ -19219,6 +19178,7 @@
         }
       }
 
+      
       
       
       function sendUpload(c) {
@@ -19241,7 +19201,7 @@
           var r = (body.uploads || [])[0];
           if (xhr.status < 200 || xhr.status >= 300) uploadRefused(c, r || { error: 'http', status: xhr.status });
           else if (!r || !r.ok) uploadRefused(c, r || {});
-          else uploadStaged(c, r);
+          else uploadAdded(c, r);
         };
         xhr.onerror = function () { uploadRefused(c, { error: 'network' }); };
         
@@ -19256,14 +19216,18 @@
 
       
       
-      
-      function uploadStaged(c, r) {
-        c.id = r.id;
+      function uploadAdded(c, r) {
+        if (c.state === 'added') return;
+        c.state = 'added';
+        c.frac = 1;
         c.name = r.path || c.name;
-        c.state = 'waiting';
-        c.due = performance.now() + Math.max(0, r.remaining || 0);
+        c.el.classList.add('up-ok');
+        upAdded++;
+        var sk = c.sk;
+        c.sk = null;
+        quietly(function () { uploadInsert(r, sk); });
         cardWords(c);
-        if (!r.remaining) uploadPoll([c.id]);
+        panelWords();
       }
 
       
@@ -19280,72 +19244,9 @@
       
       
       function uploadCancel(c) {
-        if (c.state === 'sending') {
-          if (c.xhr) c.xhr.abort();
-          else dropCard(c);
-          return;
-        }
-        if (c.state !== 'waiting') return;
-        cardAct(c, true);
-        writePost({ op: 'undo', ids: [c.id] }).then(function (body) {
-          var r = (Array.isArray(body.results) ? body.results : [])[0] || {};
-          quietly(function () { cancelAnswer(c, r); });
-        }, function () { cardAct(c, false); });
-      }
-
-      
-      
-      
-      function cancelAnswer(c, r) {
-        if (r.state === 'committed') {
-          uploadCommitted(c, r);
-          toast('It joined the folder already \u00b7 use Trash to take it out', 'info');
-        } else if (r.state === 'pending') {
-          cardAct(c, false);
-          cardWords(c);
-        } else dropCard(c); 
-      }
-
-      
-      function cardById(id) {
-        for (var i = 0; i < upCards.length; i++) if (upCards[i].id === id) return upCards[i];
-        return null;
-      }
-
-      
-      
-      
-      function uploadPoll(ids) {
-        var live = ids.filter(function (id) { return !!cardById(id); });
-        if (!live.length) return;
-        writeAnswer(fetch('./?write&ids=' + live.map(encodeURIComponent).join(','), { credentials: 'same-origin' })).then(function (body) {
-          quietly(function () {
-            (Array.isArray(body.results) ? body.results : []).forEach(function (r) {
-              var c = cardById(r.id);
-              if (!c || c.state !== 'waiting') return;
-              if (r.state === 'pending') c.due = performance.now() + Math.max(1000, r.remaining || UPLOAD_POLL_MS);
-              else if (r.state === 'committed') uploadCommitted(c, r);
-              else if (r.state === 'canceled') dropCard(c);
-              else uploadRefused(c, r); 
-            });
-            panelWords();
-          });
-        }, function () {   });
-      }
-
-      
-      
-      function uploadCommitted(c, r) {
-        if (c.state === 'added') return;
-        c.state = 'added';
-        c.name = r.name || c.name;
-        c.el.classList.add('up-ok');
-        upAdded++;
-        var sk = c.sk;
-        c.sk = null;
-        quietly(function () { uploadInsert(r, sk); });
-        cardWords(c);
-        panelWords();
+        if (c.state !== 'sending') return;
+        if (c.xhr) c.xhr.abort();
+        else dropCard(c);
       }
 
       
@@ -19374,14 +19275,20 @@
         
         lastQuery = null;
         applyFilter($('filter') ? $('filter').value : '');
-        var el = elementsFor(e.name)[0];
-        if (!el || !el.animate) return;
-        el.animate(reducedMotion.matches ? [{ opacity: 0 }, { opacity: 1 }] : [
-          { transform: 'scale(.94)', opacity: 0 },
-          { transform: 'scale(1.03)', opacity: 1, offset: .6 },
-          { transform: 'scale(1)', opacity: 1 }
-        ], { duration: reducedMotion.matches ? FADE_MS : 360, easing: LAND_EASE, fill: 'backwards' });
+        postedUp(elementsFor(e.name)[0]);
       }
+
+      
+      
+      
+      
+      function postedUp(el) {
+        if (!el || !el.animate) return;
+        flyBack(el, (upLand++ % 6) * 90);
+      }
+
+      
+      var upLand = 0;
 
       
       
@@ -19432,10 +19339,6 @@
       
       
       
-      
-      
-      
-      
 
       
       
@@ -19475,6 +19378,7 @@
       }
 
       
+      
       function upSkeletonTile(a, it) {
         a.innerHTML = '<span class="up-meter"><i></i></span>' +
           '<span class="up-glyph">' + svgUse('icon-' + escapeHTML(it.icon)) + '</span>' +
@@ -19494,10 +19398,6 @@
         if (c.state === 'sending') {
           return !c.sent ? 'Waiting to send' : c.percent >= 100 ? 'The server is taking it' :
             'Sending ' + c.percent + '%';
-        }
-        if (c.state === 'waiting') {
-          var left = c.due - performance.now();
-          return left > 1000 ? 'Adds in ' + upClock(Math.ceil(left / 1000)) : 'Adding';
         }
         if (c.state === 'failed') return c.words || "Couldn't add that file";
         return '';
@@ -19542,6 +19442,7 @@
 
       
       
+      
       function upSpread(c) {
         if (reducedMotion.matches) return;
         upEls(c.sk).forEach(function (el) {
@@ -19549,11 +19450,19 @@
           var box = el.getBoundingClientRect();
           if (el._file) {
             if (!box.height) return;
-            el.animate([{ height: '0px' }, { height: box.height + 'px' }],
-              { duration: UP_SPREAD_MS, easing: 'ease-out' });
+            el.animate([
+              { height: '0px' },
+              { height: box.height + 'px' }
+            ], { duration: UP_SPREAD_MS, easing: 'ease-out' });
+            el.animate([
+              { transform: 'translateY(' + Math.round(box.height / 2) + 'px)', opacity: 0 },
+              { transform: 'translateY(0px)', opacity: 1 }
+            ], { duration: UP_SPREAD_MS, easing: LAND_EASE });
           } else {
-            el.animate([{ transform: 'scale(.4)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }],
-              { duration: UP_SPREAD_MS, easing: LAND_EASE });
+            el.animate([
+              { transform: 'translateY(14px) scale(.4)', opacity: 0 },
+              { transform: 'translateY(0px) scale(1)', opacity: 1 }
+            ], { duration: UP_SPREAD_MS, easing: LAND_EASE });
           }
         });
       }
@@ -19602,13 +19511,6 @@
       }
 
       
-      function cardAct(c, off) {
-        var act = c.el.querySelector('.up-act');
-        act.disabled = !!off;
-        act.textContent = off ? 'Calling off' : 'Cancel';
-      }
-
-      
       function dropCard(c) {
         var i = upCards.indexOf(c);
         if (i >= 0) upCards.splice(i, 1);
@@ -19622,8 +19524,8 @@
       
       
       function closeUploads() {
-        clearTimeout(upTimer);
-        upTimer = 0;
+        clearTimeout(upHideTimer);
+        upHideTimer = 0;
         upCards.forEach(function (c) {
           upRetire(c, true);
           if (c.url) URL.revokeObjectURL(c.url);
@@ -19636,33 +19538,6 @@
         upHideAt = 0;
         if (upPanel && upPanel.parentNode) upPanel.remove();
         upPanel = null;
-      }
-
-      
-      
-      
-      function keepTicks() {
-        if (upTimer) return;
-        upTimer = setTimeout(uploadTick, 1000);
-      }
-
-      function uploadTick() {
-        upTimer = 0;
-        var now = performance.now(), ask = [];
-        upCards.forEach(function (c) {
-          if (c.state !== 'waiting') return;
-          if (now >= c.due + STATUS_LAG_MS) {
-            c.due = now + UPLOAD_POLL_MS;
-            ask.push(c.id);
-          } else cardWords(c);
-        });
-        if (ask.length) uploadPoll(ask);
-        panelWords();
-        if (upHideAt && now >= upHideAt) {
-          closeUploads();
-          return;
-        }
-        if (upCards.length || upSend.length || upSending) keepTicks();
       }
 
       
@@ -19707,36 +19582,6 @@
           }
           if (dropped.files.length) uploadFiles(dropped.files);
           else if (!dropped.folders) toast('There was nothing to add there', 'info');
-        });
-      })();
-
-      
-      
-      
-
-      
-      
-      
-      function stagedCard(p) {
-        var c = newUploadCard(p.name);
-        c.id = p.id;
-        c.state = 'waiting';
-        c.sent = true;
-        c.percent = 100;
-        c.due = performance.now() + Math.max(0, p.remaining || 0);
-        uploadThumb(c);
-        cardWords(c);
-        return c;
-      }
-
-      (function () {
-        var staged = (CFG.write && CFG.write.staged) || [];
-        if (!staged.length) return;
-        
-        holdChecks(function () {
-          staged.forEach(stagedCard);
-          panelWords();
-          keepTicks();
         });
       })();
 

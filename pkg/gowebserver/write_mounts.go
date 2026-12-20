@@ -113,10 +113,9 @@ func writeSetups(w Write, serve []servePath) (all *writeSetup, each map[string]*
 		each[sp.httpPath] = &writeSetup{cfg: w, mounts: map[string]string{"": reason}, locals: map[string]string{"": sp.localPath}, queue: queue}
 	}
 	if w.UploadOn() {
-		// One store for every setup: a staged upload is a file on disk
-		// more than it belongs to one handler, and two stores scanning
-		// the same staging area would each hold a copy of it.
-		uploads := newUploadStore(roots, realClock{})
+		// One store for every setup: uploads pass through the spool on
+		// the served folders' devices, which one server clears once.
+		uploads := newUploadStore(roots)
 		all.uploads = uploads
 		for _, ws := range each {
 			ws.uploads = uploads

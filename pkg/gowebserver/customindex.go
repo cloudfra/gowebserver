@@ -290,14 +290,6 @@ type pageWrite struct {
 	Undo     int64           `json:"undo"`
 	Pending  []pendingStatus `json:"pending"`
 	ReadOnly any             `json:"readOnly"` // false or the reason
-	// UploadDelay is the window of a dropped upload in milliseconds,
-	// what a card counts down before the server tells it the real
-	// remaining; absent when upload is off or joins at once.
-	UploadDelay int64 `json:"uploadDelay,omitempty"`
-	// Staged are this folder's dropped files still waiting in staging,
-	// the same shape as Pending: what a page drawn over that folder shows
-	// as cards again. Absent when there are none.
-	Staged []pendingStatus `json:"staged,omitempty"`
 }
 
 type pageWriteOps struct {
@@ -516,9 +508,6 @@ func (c *customIndexHandler) serveListing(w http.ResponseWriter, r *http.Request
 			Pending:  []pendingStatus{},
 			ReadOnly: false,
 		}
-		if c.ws.cfg.UploadOn() {
-			params.Write.UploadDelay = c.ws.cfg.Upload.Delay.Milliseconds()
-		}
 		dir := path
 		if dir == "." {
 			dir = ""
@@ -527,12 +516,6 @@ func (c *customIndexHandler) serveListing(w http.ResponseWriter, r *http.Request
 			// The write handler keys its queue by the trimmed request path.
 			if p := c.ws.queue.Pending(c.ws, strings.Trim(dir, "/")); len(p) > 0 {
 				params.Write.Pending = p
-			}
-		}
-		if c.ws.uploads != nil {
-			// Keyed the same way as the queue's deletes.
-			if st := c.ws.uploads.Pending(c.ws, strings.Trim(dir, "/")); len(st) > 0 {
-				params.Write.Staged = st
 			}
 		}
 		if reason := folderReason(c.baseFS, c.ws, dir); reason != "" {

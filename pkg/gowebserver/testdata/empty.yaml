@@ -39,7 +39,6 @@ write:
     undo: 0s
   upload:
     enabled: false
-    delay: 0s
     maxBytes: 0
   rename:
     enabled: false

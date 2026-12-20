@@ -25,29 +25,25 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// uploadOn is a write configuration with upload on and no delay: a
-// dropped file joins its folder at once.
+// uploadOn is a write configuration with upload on.
 var uploadOn = Write{Enabled: true, Upload: WriteUpload{Enabled: true}}
 
-// uploadTestSetup is a setup of one mount, dir, with a fake clock, and
-// its store made on that clock.
-func uploadTestSetup(t *testing.T, dir string, cfg Write) (*writeSetup, *fakeClock) {
+// uploadTestSetup is a setup of one mount, dir, with its store.
+func uploadTestSetup(t *testing.T, dir string, cfg Write) *writeSetup {
 	t.Helper()
-	clock := newFakeClock()
 	ws := &writeSetup{
 		cfg:    cfg,
 		mounts: map[string]string{"": mountReason(dir)},
 		locals: map[string]string{"": dir},
-		queue:  newWriteQueue(clock),
+		queue:  newWriteQueue(newFakeClock()),
 	}
-	ws.uploads = newUploadStore([]string{dir}, clock)
-	return ws, clock
+	ws.uploads = newUploadStore([]string{dir})
+	return ws
 }
 
 // uploadTestServer serves dir with the setup ws.
@@ -102,29 +98,13 @@ func uploadAnswer(t *testing.T, a writeAnswer) uploadResponse {
 	return got
 }
 
-// getWriteIDs asks GET FOLDER/?write&ids= for ids.
-func getWriteIDs(t *testing.T, ts *httptest.Server, folder string, ids ...string) []pendingStatus {
-	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, ts.URL+folder+"?write&ids="+strings.Join(ids, ","), nil)
-	require.NoError(t, err)
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	b, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.NoError(t, resp.Body.Close())
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	var got pendingResponse
-	require.NoError(t, json.Unmarshal(b, &got), string(b))
-	return got.Results
-}
-
 // stagedIn is a mount dir's staging area.
 func stagedIn(dir string) string { return filepath.Join(dir, uploadHiddenDir, uploadStagingDir) }
 
 func TestUploadImmediate(t *testing.T) {
 	dir, _ := writeTestDir(t)
 	writeFile(t, filepath.Join(dir, "keep.txt"), "keep")
-	ws, _ := uploadTestSetup(t, dir, uploadOn)
+	ws := uploadTestSetup(t, dir, uploadOn)
 	ts := uploadTestServer(t, dir, ws)
 
 	a := postUpload(t, ts.URL+"/", map[string]string{"photo.jpg": "hello"})
@@ -133,35 +113,29 @@ func TestUploadImmediate(t *testing.T) {
 	require.Len(t, got.Uploads, 1)
 	assert.True(t, got.Uploads[0].OK)
 	assert.Equal(t, "photo.jpg", got.Uploads[0].Path)
-	assert.NotEmpty(t, got.Uploads[0].ID)
-	assert.Zero(t, got.Uploads[0].Remaining)
 
+	// The answer comes only after the file is in the folder.
 	b, err := os.ReadFile(filepath.Join(dir, "photo.jpg")) // #nosec G304 -- a path the test itself chose
 	require.NoError(t, err)
 	assert.Equal(t, "hello", string(b))
-	// The staging area is left empty, and nothing else moved.
 	entries, err := os.ReadDir(stagedIn(dir))
 	require.NoError(t, err)
-	assert.Empty(t, entries)
-
-	st := getWriteIDs(t, ts, "/", got.Uploads[0].ID)
-	require.Len(t, st, 1)
-	assert.Equal(t, pendingStateCommitted, st[0].State)
-	assert.Equal(t, "photo.jpg", st[0].Name)
-	// A photo is grid material, so it comes in the media array's form.
-	assert.NotEmpty(t, st[0].Media)
-	assert.Empty(t, st[0].Entry)
+	assert.Empty(t, entries, "the spool is left empty")
+	_, err = os.ReadFile(filepath.Join(dir, "keep.txt")) // #nosec G304 -- a path the test itself chose
+	require.NoError(t, err)
 }
 
 func TestUploadCollision(t *testing.T) {
 	dir, _ := writeTestDir(t)
 	writeFile(t, filepath.Join(dir, "photo.jpg"), "old")
-	ws, _ := uploadTestSetup(t, dir, uploadOn)
+	ws := uploadTestSetup(t, dir, uploadOn)
 	ts := uploadTestServer(t, dir, ws)
 
 	a := postUpload(t, ts.URL+"/", map[string]string{"photo.jpg": "new"})
 	require.Equal(t, http.StatusOK, a.status)
-	assert.True(t, uploadAnswer(t, a).Uploads[0].OK)
+	got := uploadAnswer(t, a)
+	require.True(t, got.Uploads[0].OK)
+	assert.Equal(t, "photo_1.jpg", got.Uploads[0].Path)
 
 	b, err := os.ReadFile(filepath.Join(dir, "photo.jpg")) // #nosec G304 -- a path the test itself chose
 	require.NoError(t, err)
@@ -169,6 +143,30 @@ func TestUploadCollision(t *testing.T) {
 	b, err = os.ReadFile(filepath.Join(dir, "photo_1.jpg")) // #nosec G304 -- a path the test itself chose
 	require.NoError(t, err)
 	assert.Equal(t, "new", string(b))
+}
+
+// TestUploadTwoBatches posts one batch while another is already in the
+// folder: both join, each under its own name, with no staging in
+// between to collide over.
+func TestUploadTwoBatches(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	ws := uploadTestSetup(t, dir, uploadOn)
+	ts := uploadTestServer(t, dir, ws)
+
+	a := uploadAnswer(t, postUpload(t, ts.URL+"/", map[string]string{"one.txt": "1", "two.txt": "2"}))
+	require.Len(t, a.Uploads, 2)
+	for _, u := range a.Uploads {
+		assert.True(t, u.OK)
+	}
+	b := uploadAnswer(t, postUpload(t, ts.URL+"/", map[string]string{"one.txt": "again"}))
+	require.Len(t, b.Uploads, 1)
+	require.True(t, b.Uploads[0].OK)
+	assert.Equal(t, "one_1.txt", b.Uploads[0].Path)
+
+	for _, name := range []string{"one.txt", "two.txt", "one_1.txt"} {
+		_, err := os.Stat(filepath.Join(dir, name)) // #nosec G304 -- a path the test itself chose
+		require.NoError(t, err, name)
+	}
 }
 
 // TestUploadCopyKeepsAFileThatGotThereFirst checks the copy a
@@ -187,182 +185,38 @@ func TestUploadCopyKeepsAFileThatGotThereFirst(t *testing.T) {
 func TestUploadToSubfolder(t *testing.T) {
 	dir, _ := writeTestDir(t)
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "pics"), 0o0750))
-	ws, _ := uploadTestSetup(t, dir, uploadOn)
+	ws := uploadTestSetup(t, dir, uploadOn)
 	ts := uploadTestServer(t, dir, ws)
 
 	a := postUpload(t, ts.URL+"/pics/", map[string]string{"a.txt": "one"})
 	require.Equal(t, http.StatusOK, a.status)
+	assert.Equal(t, "a.txt", uploadAnswer(t, a).Uploads[0].Path)
 	b, err := os.ReadFile(filepath.Join(dir, "pics", "a.txt")) // #nosec G304 -- a path the test itself chose
 	require.NoError(t, err)
 	assert.Equal(t, "one", string(b))
-
-	st := getWriteIDs(t, ts, "/pics/", uploadAnswer(t, a).Uploads[0].ID)
-	require.Len(t, st, 1)
-	assert.Equal(t, "a.txt", st[0].Name)
-	assert.Contains(t, string(st[0].Entry), `"a.txt"`)
-	assert.Empty(t, st[0].Media)
 }
 
-func TestUploadDelayCommit(t *testing.T) {
+// TestUploadSpoolCleared: a store made over a mount takes away what an
+// earlier run left mid-upload, and nothing else.
+func TestUploadSpoolCleared(t *testing.T) {
 	dir, _ := writeTestDir(t)
-	cfg := Write{Enabled: true, Upload: WriteUpload{Enabled: true, Delay: 30 * time.Second}}
-	ws, clock := uploadTestSetup(t, dir, cfg)
-	ts := uploadTestServer(t, dir, ws)
+	writeFile(t, filepath.Join(dir, "keep.txt"), "keep")
+	stale := filepath.Join(stagedIn(dir), "left", "half.txt")
+	writeFile(t, stale, "half a file")
 
-	a := postUpload(t, ts.URL+"/", map[string]string{"a.txt": "one"})
-	require.Equal(t, http.StatusOK, a.status)
-	got := uploadAnswer(t, a)
-	id := got.Uploads[0].ID
-	assert.EqualValues(t, 30000, got.Uploads[0].Remaining)
+	uploadTestSetup(t, dir, uploadOn) // its store construction is the purge
 
-	_, err := os.Stat(filepath.Join(dir, "a.txt"))
-	assert.True(t, os.IsNotExist(err), "it waits in staging")
-	_, err = os.Stat(filepath.Join(stagedIn(dir), id, "a.txt"))
+	_, err := os.Stat(stale)
+	assert.True(t, os.IsNotExist(err), "the spool is gone")
+	b, err := os.ReadFile(filepath.Join(dir, "keep.txt")) // #nosec G304 -- a path the test itself chose
 	require.NoError(t, err)
-
-	st := getWriteIDs(t, ts, "/", id)
-	require.Equal(t, pendingStatePending, st[0].State)
-	assert.Positive(t, st[0].Remaining)
-
-	clock.Advance(30 * time.Second)
-	st = getWriteIDs(t, ts, "/", id)
-	assert.Equal(t, pendingStateCommitted, st[0].State)
-	assert.Equal(t, "a.txt", st[0].Name)
-	b, err := os.ReadFile(filepath.Join(dir, "a.txt")) // #nosec G304 -- a path the test itself chose
-	require.NoError(t, err)
-	assert.Equal(t, "one", string(b))
-}
-
-func TestUploadPageShowsStaged(t *testing.T) {
-	dir, _ := writeTestDir(t)
-	require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o0750))
-	cfg := Write{Enabled: true, Upload: WriteUpload{Enabled: true, Delay: 30 * time.Second}}
-	ws, _ := uploadTestSetup(t, dir, cfg)
-	ts := uploadTestServer(t, dir, ws)
-
-	a := postUpload(t, ts.URL+"/", map[string]string{"a.txt": "one", "b.txt": "two"})
-	require.Equal(t, http.StatusOK, a.status)
-	require.Len(t, uploadAnswer(t, a).Uploads, 2)
-
-	pw := pageWriteJSON(t, writeListing(t, dir, "/", ws))
-	assert.Equal(t, int64(30000), pw.UploadDelay)
-	require.Len(t, pw.Staged, 2)
-	for _, p := range pw.Staged {
-		assert.Equal(t, pendingStatePending, p.State)
-		assert.NotEmpty(t, p.ID)
-		assert.Positive(t, p.Remaining)
-	}
-	assert.Empty(t, pw.Pending, "a staged upload is not a queued delete")
-
-	// A staged file belongs to the folder it was dropped on, not to one
-	// below it.
-	assert.Empty(t, pageWriteJSON(t, writeListing(t, dir, "/sub/", ws)).Staged)
-}
-
-func TestUploadUndoCancelsStaged(t *testing.T) {
-	dir, _ := writeTestDir(t)
-	cfg := Write{Enabled: true, Upload: WriteUpload{Enabled: true, Delay: 30 * time.Second}}
-	ws, clock := uploadTestSetup(t, dir, cfg)
-	ts := uploadTestServer(t, dir, ws)
-
-	a := postUpload(t, ts.URL+"/", map[string]string{"a.txt": "one"})
-	id := uploadAnswer(t, a).Uploads[0].ID
-
-	body, err := json.Marshal(writeRequest{Op: "undo", IDs: []string{id}})
-	require.NoError(t, err)
-	answer := postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", string(body), nil)
-	require.Equal(t, http.StatusOK, answer.status)
-	var pr pendingResponse
-	require.NoError(t, json.Unmarshal([]byte(answer.body), &pr), answer.body)
-	require.Len(t, pr.Results, 1)
-	assert.Equal(t, pendingStateCanceled, pr.Results[0].State)
-
-	_, err = os.Stat(filepath.Join(dir, "a.txt"))
-	assert.True(t, os.IsNotExist(err))
-	_, err = os.Stat(filepath.Join(stagedIn(dir), id))
-	assert.True(t, os.IsNotExist(err), "the staging is gone")
-	_, err = os.Stat(filepath.Join(stagedIn(dir), id+".json"))
-	assert.True(t, os.IsNotExist(err), "and its manifest")
-
-	clock.Advance(time.Minute) // the canceled timer must not commit
-	st := getWriteIDs(t, ts, "/", id)
-	assert.Equal(t, pendingStateCanceled, st[0].State)
-	_, err = os.Stat(filepath.Join(dir, "a.txt"))
-	assert.True(t, os.IsNotExist(err))
-}
-
-func TestUploadUndoAfterCommitSaysCommitted(t *testing.T) {
-	dir, _ := writeTestDir(t)
-	ws, _ := uploadTestSetup(t, dir, uploadOn) // no delay: committed at once
-	ts := uploadTestServer(t, dir, ws)
-
-	a := postUpload(t, ts.URL+"/", map[string]string{"a.txt": "one"})
-	id := uploadAnswer(t, a).Uploads[0].ID
-
-	body, err := json.Marshal(writeRequest{Op: "undo", IDs: []string{id}})
-	require.NoError(t, err)
-	answer := postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", string(body), nil)
-	var pr pendingResponse
-	require.NoError(t, json.Unmarshal([]byte(answer.body), &pr), answer.body)
-	require.Len(t, pr.Results, 1)
-	assert.Equal(t, pendingStateCommitted, pr.Results[0].State)
-}
-
-func TestUploadRecovery(t *testing.T) {
-	dir, _ := writeTestDir(t)
-	cfg := Write{Enabled: true, Upload: WriteUpload{Enabled: true, Delay: time.Hour}}
-	ws, clock := uploadTestSetup(t, dir, cfg)
-
-	// One upload waiting an hour, one whose time has already gone by,
-	// one whose folder is gone: a store made over the same dir takes
-	// them as they are.
-	id, _, _, code, err := ws.uploads.stage(ws, "", "later.txt", strings.NewReader("later"))
-	require.NoError(t, err)
-	require.Empty(t, code)
-	nowID, _, _, code, err := ws.uploads.stage(ws, "", "now.txt", strings.NewReader("now"))
-	require.NoError(t, err)
-	require.Empty(t, code)
-
-	// Its time gone by while the server was down: the manifest says a
-	// commit at once, whatever this test's clock is.
-	name := filepath.Join(stagedIn(dir), nowID+uploadManifestExt)
-	b, err := os.ReadFile(name) // #nosec G304 -- a path the test itself chose
-	require.NoError(t, err)
-	var man uploadManifest
-	require.NoError(t, json.Unmarshal(b, &man))
-	man.CommitAt = clock.Now().Add(-time.Minute)
-	b, err = json.Marshal(man)
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(name, b, 0o0600))
-
-	gone := filepath.Join(stagedIn(dir), "gone")
-	require.NoError(t, os.MkdirAll(gone, 0o0750))
-	require.NoError(t, os.WriteFile(filepath.Join(gone, "orphan.txt"), []byte("o"), 0o0600))
-	manifest, err := json.Marshal(uploadManifest{Target: filepath.Join(dir, "nope"), Root: stagedIn(dir), Dir: "", Name: "orphan.txt", Size: 1, CommitAt: clock.Now().Add(time.Hour)})
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(stagedIn(dir), "gone.json"), manifest, 0o0600))
-
-	// The new store: the hour-later one keeps waiting, the past-due
-	// one joins at once, and the manifest whose folder is gone stays.
-	fresh, _ := uploadTestSetup(t, dir, cfg)
-	st := fresh.uploads.status(id, fresh)
-	require.Equal(t, pendingStatePending, st.State)
-	assert.Positive(t, st.Remaining)
-	_, err = os.Stat(filepath.Join(dir, "later.txt"))
-	assert.True(t, os.IsNotExist(err), "its hour isn't up")
-	_, err = os.Stat(filepath.Join(stagedIn(dir), id, "later.txt"))
-	require.NoError(t, err, "and it is still staged")
-	_, err = os.Stat(filepath.Join(dir, "now.txt"))
-	require.NoError(t, err, "past its time: joined at startup")
-
-	_, err = os.Stat(filepath.Join(stagedIn(dir), "gone", "orphan.txt"))
-	require.NoError(t, err, "a manifest whose folder is gone is left")
+	assert.Equal(t, "keep", string(b))
 }
 
 func TestUploadTooBig(t *testing.T) {
 	dir, _ := writeTestDir(t)
 	cfg := Write{Enabled: true, Upload: WriteUpload{Enabled: true, MaxBytes: 4}}
-	ws, _ := uploadTestSetup(t, dir, cfg)
+	ws := uploadTestSetup(t, dir, cfg)
 	ts := uploadTestServer(t, dir, ws)
 
 	a := postUpload(t, ts.URL+"/", map[string]string{"big.txt": "too big"})
@@ -372,6 +226,8 @@ func TestUploadTooBig(t *testing.T) {
 	assert.False(t, got.Uploads[0].OK)
 	assert.Equal(t, "too-big", got.Uploads[0].Error)
 	assert.NotEmpty(t, got.Uploads[0].Message)
+	_, err := os.Stat(filepath.Join(dir, "big.txt"))
+	assert.True(t, os.IsNotExist(err))
 	entries, err := os.ReadDir(stagedIn(dir))
 	require.NoError(t, err)
 	assert.Empty(t, entries, "a refused file leaves nothing")
@@ -382,7 +238,7 @@ func TestUploadTooBig(t *testing.T) {
 
 func TestUploadChecks(t *testing.T) {
 	dir, _ := writeTestDir(t)
-	ws, _ := uploadTestSetup(t, dir, uploadOn)
+	ws := uploadTestSetup(t, dir, uploadOn)
 	ts := uploadTestServer(t, dir, ws)
 
 	a := postWrite(t, http.MethodGet, ts.URL+"/?upload", "", "", nil)
@@ -409,7 +265,7 @@ func TestUploadChecks(t *testing.T) {
 
 func TestUploadDisabled(t *testing.T) {
 	dir, _ := writeTestDir(t)
-	ws, _ := uploadTestSetup(t, dir, Write{Enabled: true, Rename: WriteRename{Enabled: true}})
+	ws := uploadTestSetup(t, dir, Write{Enabled: true, Rename: WriteRename{Enabled: true}})
 	ts := uploadTestServer(t, dir, ws)
 
 	a := postUpload(t, ts.URL+"/", map[string]string{"a.txt": "x"}, nil)
@@ -424,7 +280,7 @@ func TestUploadReadOnlyMount(t *testing.T) {
 		mounts: map[string]string{"": "archive"},
 		locals: map[string]string{"": dir},
 	}
-	ws.uploads = newUploadStore([]string{dir}, newFakeClock())
+	ws.uploads = newUploadStore([]string{dir})
 	ts := uploadTestServer(t, dir, ws)
 
 	a := postUpload(t, ts.URL+"/", map[string]string{"a.txt": "x"}, nil)
@@ -491,22 +347,4 @@ func TestStagingRootCrossDevice(t *testing.T) {
 	// The mount root is the filesystem's own: the staging goes there,
 	// which is where the target's device ends anyway.
 	assert.Equal(t, filepath.Join(shm, uploadHiddenDir, uploadStagingDir), stagingRoot(shm, deep))
-}
-
-func TestUploadStoreUnknownID(t *testing.T) {
-	dir, _ := writeTestDir(t)
-	ws, _ := uploadTestSetup(t, dir, uploadOn)
-	ts := uploadTestServer(t, dir, ws)
-
-	st := getWriteIDs(t, ts, "/", "nope")
-	require.Len(t, st, 1)
-	assert.Equal(t, pendingStateUnknown, st[0].State)
-
-	body, err := json.Marshal(writeRequest{Op: "undo", IDs: []string{"nope"}})
-	require.NoError(t, err)
-	a := postWrite(t, http.MethodPost, ts.URL+"/?write", "application/json", string(body), nil)
-	var pr pendingResponse
-	require.NoError(t, json.Unmarshal([]byte(a.body), &pr), a.body)
-	require.Len(t, pr.Results, 1)
-	assert.Equal(t, pendingStateUnknown, pr.Results[0].State)
 }

@@ -308,21 +308,9 @@ func (h *writeHandler) serveStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // status is an id's state: a queued delete's if this handler queued it,
-// else an upload's of this handler's setup, else unknown. A committed
-// upload also carries its file, so a page seeing it for the first time
-// can put it in its list.
+// else unknown.
 func (h *writeHandler) status(id string) pendingStatus {
-	if st := h.pending(id, h.ws.queue.Status); st.State != pendingStateUnknown {
-		return st
-	}
-	if h.ws.uploads == nil {
-		return pendingStatus{ID: id, State: pendingStateUnknown}
-	}
-	st := h.ws.uploads.status(id, h.ws)
-	if st.State == pendingStateCommitted {
-		st.Entry, st.Media = h.ws.uploads.entry(h, id)
-	}
-	return st
+	return h.pending(id, h.ws.queue.Status)
 }
 
 // pending is f(id) for an item this handler queued, else unknown: an id
@@ -335,21 +323,9 @@ func (h *writeHandler) pending(id string, f func(string) pendingStatus) pendingS
 }
 
 // undoUpload is an undo's state for one id: a queued delete's if this
-// handler queued it, else one of this setup's staged uploads, taking
-// its staging away and counting it canceled.
+// handler queued it, else unknown.
 func (h *writeHandler) undoUpload(id string, deadline time.Time) pendingStatus {
-	if st := h.pending(id, func(id string) pendingStatus { return h.ws.queue.UndoBy(id, deadline) }); st.State != pendingStateUnknown {
-		return st
-	}
-	if h.ws.uploads == nil {
-		return pendingStatus{ID: id, State: pendingStateUnknown}
-	}
-	st := h.ws.uploads.undo(id, h.ws, deadline)
-	if st.State == pendingStateCanceled {
-		h.upMetrics.files.Add(context.WithoutCancel(context.Background()), 1,
-			metric.WithAttributes(attribute.String("result", uploadCanceled)))
-	}
-	return st
+	return h.pending(id, func(id string) pendingStatus { return h.ws.queue.UndoBy(id, deadline) })
 }
 
 // undoResult is what became of an undo with these results: ok when
@@ -415,9 +391,9 @@ func (h *writeHandler) check(ctx context.Context, w http.ResponseWriter, r *http
 		}
 	case writeOpUndo:
 		*op = req.Op
-		// Undo is how an upload's cancel undoes its staged file, so
-		// it stands whenever either of the two has something to undo.
-		if !h.ws.cfg.DeleteOn() && !h.ws.cfg.UploadOn() {
+		// Undo is how a delete is called off before it lands in the
+		// trash.
+		if !h.ws.cfg.DeleteOn() {
 			return &writeRefusal{status: http.StatusForbidden, code: "disabled"}
 		}
 		// An undo of nothing is refused, as a status of nothing is.

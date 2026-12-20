@@ -90,7 +90,7 @@ func TestPopulatedConfig(t *testing.T) {
 			Enabled:        true,
 			AllowedOrigins: []string{"https://files.example.com"},
 			Delete:         WriteDelete{Enabled: true},
-			Upload:         WriteUpload{Enabled: true, Delay: 45 * time.Second, MaxBytes: 1 << 20},
+			Upload:         WriteUpload{Enabled: true, MaxBytes: 1 << 20},
 			Rename: WriteRename{
 				Enabled: true,
 				Zone:    "Europe/Paris",
@@ -229,7 +229,7 @@ func TestPopulatedYamlConfig(t *testing.T) {
 			Enabled:        true,
 			AllowedOrigins: []string{"https://files.example.com"},
 			Delete:         WriteDelete{Enabled: true},
-			Upload:         WriteUpload{Enabled: true, Delay: 45 * time.Second, MaxBytes: 1 << 20},
+			Upload:         WriteUpload{Enabled: true, MaxBytes: 1 << 20},
 			Rename: WriteRename{
 				Enabled: true,
 				Zone:    "Europe/Paris",
@@ -298,7 +298,7 @@ func TestDefaultConfiguration(t *testing.T) {
 		Thumbnails: Thumbnails{
 			Enabled: true,
 		},
-		Write:  Write{Delete: WriteDelete{Undo: 15 * time.Second}, Upload: WriteUpload{Delay: 30 * time.Second}},
+		Write:  Write{Delete: WriteDelete{Undo: 15 * time.Second}, Upload: WriteUpload{}},
 		WebDAV: WebDAV{Path: webDAVDefaultPath},
 	}
 
@@ -361,7 +361,7 @@ func TestWriteConfigDefaultsOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff(Write{Delete: WriteDelete{Undo: 15 * time.Second}, Upload: WriteUpload{Delay: 30 * time.Second}}, got.Write); diff != "" {
+	if diff := cmp.Diff(Write{Delete: WriteDelete{Undo: 15 * time.Second}, Upload: WriteUpload{}}, got.Write); diff != "" {
 		t.Errorf("default Write mismatch (-want +got):\n%s", diff)
 	}
 	if got.Write.DeleteOn() {

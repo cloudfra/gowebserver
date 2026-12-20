@@ -87,7 +87,6 @@ var (
 	writeDeleteEnabledFlag  = flag.Bool("write.delete.enabled", false, "Allow moving files and folders to the trash. Requires -write.enabled.")
 	writeDeleteUndoFlag     = flag.Duration("write.delete.undo", defaultDeleteUndo, "How long a delete waits, undoable, before it goes to the trash; 0: at once.")
 	writeUploadEnabledFlag  = flag.Bool("write.upload.enabled", false, "Allow dropping files on a folder's page to add them to it. Requires -write.enabled.")
-	writeUploadDelayFlag    = flag.Duration("write.upload.delay", defaultUploadDelay, "How long a dropped file waits, cancelable, before it joins the folder; 0: at once.")
 	writeUploadMaxBytesFlag = flag.Int64("write.upload.maxbytes", 0, "Largest single file a drop may upload, in bytes; 0: no limit.")
 	writeRenameEnabledFlag  = flag.Bool("write.rename.enabled", false, "Allow renaming files to a name taken from their metadata. Requires -write.enabled.")
 	writeRenameZoneFlag     = flag.String("write.rename.zone", "", "Time zone (an IANA name, Europe/Paris) for the dates files store as UTC only; empty: the server's zone.")
@@ -306,24 +305,15 @@ const defaultDeleteUndo = 15 * time.Second
 // to it.
 type WriteUpload struct {
 	Enabled bool `yaml:"enabled"`
-	// Delay is how long a dropped file waits in staging, cancelable,
-	// before it joins the folder. 0 joins at once; negative is an error.
-	Delay time.Duration `yaml:"delay"`
 	// MaxBytes is the largest single file a drop may upload; 0 is no
 	// limit; negative is an error.
 	MaxBytes int64 `yaml:"maxBytes"`
 }
 
-// defaultUploadDelay is WriteUpload.Delay when none is set.
-const defaultUploadDelay = 30 * time.Second
-
 // validate is an error for a setting that can't be used.
 func (c *Config) validate() error {
 	if c.Write.Delete.Undo < 0 {
 		return fmt.Errorf("write.delete.undo is %v, but can't be negative", c.Write.Delete.Undo)
-	}
-	if c.Write.Upload.Delay < 0 {
-		return fmt.Errorf("write.upload.delay is %v, but can't be negative", c.Write.Upload.Delay)
 	}
 	if c.Write.Upload.MaxBytes < 0 {
 		return fmt.Errorf("write.upload.maxbytes is %d, but can't be negative", c.Write.Upload.MaxBytes)
@@ -578,7 +568,7 @@ func loadFromFlags() (*Config, error) {
 			Enabled:        *writeEnabledFlag,
 			AllowedOrigins: splitList(*writeAllowedOriginsFlag),
 			Delete:         WriteDelete{Enabled: *writeDeleteEnabledFlag, Undo: *writeDeleteUndoFlag},
-			Upload:         WriteUpload{Enabled: *writeUploadEnabledFlag, Delay: *writeUploadDelayFlag, MaxBytes: *writeUploadMaxBytesFlag},
+			Upload:         WriteUpload{Enabled: *writeUploadEnabledFlag, MaxBytes: *writeUploadMaxBytesFlag},
 			Rename:         WriteRename{Enabled: *writeRenameEnabledFlag, Zone: *writeRenameZoneFlag},
 			Mkdir:          WriteMkdir{Enabled: *writeMkdirEnabledFlag},
 		},
