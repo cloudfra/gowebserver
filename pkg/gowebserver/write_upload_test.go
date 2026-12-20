@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -166,6 +167,61 @@ func TestUploadTwoBatches(t *testing.T) {
 	for _, name := range []string{"one.txt", "two.txt", "one_1.txt"} {
 		_, err := os.Stat(filepath.Join(dir, name)) // #nosec G304 -- a path the test itself chose
 		require.NoError(t, err, name)
+	}
+}
+
+// TestUploadManyBatches is what the review ran into: several batches in the
+// air at the same time, with the same name in more than one of them. Every
+// file joins, each taken name with its own counter, none of them refused, and
+// the spool is empty when the last request answers - no half-written state
+// left for the next batch to trip over.
+func TestUploadManyBatches(t *testing.T) {
+	dir, _ := writeTestDir(t)
+	writeFile(t, filepath.Join(dir, "echo.txt"), "already here")
+	ws := uploadTestSetup(t, dir, uploadOn)
+	ts := uploadTestServer(t, dir, ws)
+
+	batches := []map[string]string{
+		{"alpha.txt": "first", "echo.txt": "one"},
+		{"echo.txt": "two", "bravo.txt": "second"},
+		{"echo.txt": "three", "charlie.txt": "third"},
+	}
+	var mu sync.Mutex
+	var paths []string
+	var wg sync.WaitGroup
+	for _, files := range batches {
+		wg.Add(1)
+		go func(files map[string]string) {
+			defer wg.Done()
+			a := postUpload(t, ts.URL+"/", files)
+			if !assert.Equal(t, http.StatusOK, a.status) {
+				return
+			}
+			got := uploadAnswer(t, a)
+			mu.Lock()
+			defer mu.Unlock()
+			for _, u := range got.Uploads {
+				if !assert.True(t, u.OK, "%s: %s", u.Path, u.Message) {
+					continue
+				}
+				paths = append(paths, u.Path)
+			}
+		}(files)
+	}
+	wg.Wait()
+
+	require.Len(t, paths, 6, "every file of every batch answered with a place")
+	assert.ElementsMatch(t, []string{
+		"alpha.txt", "bravo.txt", "charlie.txt",
+		"echo_1.txt", "echo_2.txt", "echo_3.txt",
+	}, paths, "the folder's own echo.txt keeps its name, the drops take counters")
+	assert.Equal(t, []string{
+		"alpha.txt", "bravo.txt", "charlie.txt", "echo.txt",
+		"echo_1.txt", "echo_2.txt", "echo_3.txt",
+	}, folderNames(t, dir))
+	entries, err := os.ReadDir(stagedIn(dir)) // #nosec G304 -- a path the test itself chose
+	if err == nil {
+		assert.Empty(t, entries, "the spool is empty once the requests are done")
 	}
 }
 
