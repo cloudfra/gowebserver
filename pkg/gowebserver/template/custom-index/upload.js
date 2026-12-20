@@ -150,6 +150,9 @@ function upIcon(file) {
   if (/^image\//.test(file.type)) return 'image';
   if (/^video\//.test(file.type)) return 'video';
   if (/^audio\//.test(file.type)) return 'audio';
+  // A text file the browser names: the row stands behind the same icon the
+  // file will have once it is one of the folder's.
+  if (/^text\//.test(file.type)) return 'text';
   return 'unknown';
 }
 

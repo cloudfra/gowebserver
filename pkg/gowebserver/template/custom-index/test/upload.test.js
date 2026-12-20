@@ -199,6 +199,8 @@ test('the stand-in stands behind the generic icon of what it will be', () => {
   const clip = t.d.upEntry({ name: 'c.mp4', file: file('c.mp4', 11, 'video/mp4') });
   assert.equal(photo.icon, 'image');
   assert.equal(clip.icon, 'video');
+  const note = t.d.upEntry({ name: 'mid.txt', file: file('mid.txt', 11, 'text/plain') });
+  assert.equal(note.icon, 'text', 'and a file the browser names stands behind that kind');
   const tile = t.doc.createElement('div');
   t.d.upSkeletonTile(tile, clip);
   assert.ok(tile.innerHTML.includes('#icon-video'), 'the photo and video icons, not a blank tile');
