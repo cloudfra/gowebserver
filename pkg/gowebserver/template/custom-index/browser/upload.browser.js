@@ -253,6 +253,16 @@ test('a dropped file stands in the list while its bytes go up', async () => {
   await watchSkels(p);
   await watchLandings(p);
   await drop(p, [{ name: 'chilly.txt', size: 400000, type: 'text/plain' }]);
+  // A file the browser names stands in the card behind that kind's icon,
+  // drawn as an outline like every other icon of the page.
+  const cardIcon = await p.evaluate(() => {
+    const el = document.querySelector('.up-card .up-thumb .up-icon');
+    const cs = getComputedStyle(el);
+    return { icon: el.querySelector('use').getAttribute('href'), fill: cs.fill, stroke: cs.stroke };
+  });
+  assert.deepEqual(cardIcon.icon, '#icon-text', 'the kind the browser named');
+  assert.equal(cardIcon.fill, 'none', 'and not a filled blob');
+  assert.notEqual(cardIcon.stroke, 'none', JSON.stringify(cardIcon));
   await waiting(p, ['chilly.txt']);
 
   // The band every frame of the clip shows, measured once the skeleton
@@ -349,15 +359,6 @@ test('a photo waits among the tiles, and a cancel closes the grid back', async (
   // 1.2 MB at the throttle's 300 kB/s: several seconds of it on its way, so
   // the frames of a capture run all land while the tile is still a skeleton.
   await drop(p, [{ name: 'aaa-hotel.jpg', size: 1200000, type: 'image/jpeg' }]);
-  // The panel's card draws its icon the same way - the panel is open here,
-  // which the frame run below folds away.
-  const thumb = await p.evaluate(() => {
-    const el = document.querySelector('.up-card .up-icon');
-    const cs = getComputedStyle(el);
-    return { fill: cs.fill, stroke: cs.stroke };
-  });
-  assert.equal(thumb.fill, 'none', "the card's icon is drawn like the page's other icons");
-  assert.notEqual(thumb.stroke, 'none', JSON.stringify(thumb));
   const tileBand = await bandOf(p, '#media');
   if (SHOTS) {
     // The panel sits over the grid's right-hand tiles, which is the part
