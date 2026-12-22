@@ -855,16 +855,17 @@ test('a pointer that stops on its way, or turns away, is where it is: the bubble
   assert.equal(openBubble(u.t), null, 'away from it, at once');
 });
 
-test('the bubble lights up and wobbles with the pointer on it, but for reduced motion', async () => {
+test('the bubble lights up and lifts with the pointer on it, but for reduced motion', async () => {
   const { b } = await bubbled();
   b.fire('pointerenter');
   assert.ok(b.classList.contains('grab'));
   b.fire('pointerleave');
   assert.ok(!b.classList.contains('grab'));
   const css = fs.readFileSync(path.join(__dirname, '../custom-index.css'), 'utf8');
-  assert.match(css, /\.hover-panel\.strip-bubble\.hp-open\.grab \{[^}]*animation: bubble-jiggle/);
+  assert.match(css, /\.hover-panel\.strip-bubble\.hp-open\.grab \{[^}]*translate: 0 -3px;[^}]*\}/);
+  assert.doesNotMatch(css, /bubble-jiggle/, 'the pointer on it does not rock');
   assert.match(css, /\.hover-panel\.strip-bubble\.hp-open \{[^}]*pointer-events: auto;[^}]*cursor: grab;/);
-  assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.hover-panel\.strip-bubble\.hp-open\.grab \{[^}]*animation: none;/);
+  assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.hover-panel\.strip-bubble\.hp-open\.grab \{[^}]*translate: none;/);
 });
 
 // Presses the bubble at (520, 200) and pulls it by (dx, dy).

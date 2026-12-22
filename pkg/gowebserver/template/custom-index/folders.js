@@ -198,6 +198,12 @@ var folderPreviews = (function () {
       if (f.row === row) f.row = null;
       row.querySelectorAll('.row-strip img').forEach(thumbLoader.cancel);
     },
+    // The strip of the row built for f now, its answer already in hand
+    // (write.js's new folder carries its previews), without waiting for
+    // it to come near the screen.
+    previewNow: function (row, f) {
+      if (f.kind === 2 && f.preview && f.row === row) show(row, f);
+    },
     // The density changed (density.js): a strip's thumbnails are another
     // size, so as many fit as did no longer. Each strip in the page is
     // made again from the answer it has, at the new size.
@@ -389,14 +395,14 @@ function stripSlideshow() {
 // nested in the row's (page-theme/hover-panel.js), so the slideshow
 // stays open beneath it. The pointer can go from the picture onto the
 // bubble (hover-panel.js's aim: on its way there, the rows and pictures
-// it crosses are passed over), where it lights up and wobbles a little,
+// it crosses are passed over), where it lights up and lifts a little,
 // to say it can be picked up; leaving both closes it. Dragging it
 // detaches it into a picture in picture (pip, pip.js) that stays on the
 // page. A click on the thumbnail still opens the folder. Its picture is
 // the file's, sized to fit the bubble, ahead of the thumbnail queue;
 // until it's in, the strip's own thumbnail, which is already loaded,
 // shows in its place. With reduced motion asked for it just appears,
-// and doesn't wobble.
+// without the lift.
 function stripBubble(slides) {
   var hp = window.gowsHoverPanel;
   if (!hp) return;
@@ -484,7 +490,7 @@ function stripBubble(slides) {
     cap.textContent = name(item);
     el.appendChild(cap);
     b.name = cap.textContent;
-    // The pointer on it: lit up, a little wobble, a hand to grab it with.
+    // The pointer on it: lit up, lifted a little, a hand to grab it with.
     el.addEventListener('pointerenter', function () { if (bubble === b) el.classList.add('grab'); });
     el.addEventListener('pointerleave', function () { el.classList.remove('grab'); });
     // Pressed and pulled: it comes away as a picture in picture.

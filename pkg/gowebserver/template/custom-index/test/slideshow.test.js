@@ -636,3 +636,86 @@ test('the last item going closes the slideshow, there being nothing left to show
   t.pg.tick(400);
   assert.equal(t.dlg.open, false);
 });
+
+// ---- Typing a new name (write.js) ----
+
+// Nothing to say of the file itself: the panel's details are what the
+// listing already holds.
+const NO_INFO = () => ({ status: 404 });
+
+// A rename that takes the one file named to newName.
+function renamer(newName) {
+  return (url, init) => {
+    if (!init || init.method !== 'POST') return NO_INFO();
+    const b = JSON.parse(init.body);
+    return {
+      status: 200,
+      body: {
+        results: b.paths.map((p) => ({
+          path: p, ok: true, to: newName,
+          entry: [0, encodeURIComponent(newName), newName, 'image', 2000, 1704110400],
+        })),
+      },
+    };
+  };
+}
+
+// The panel's Name row, once it's open.
+const nameRow = (t) => t.$('ss-panel-body').querySelector('.ssi-name');
+
+test('the Name row is editable only while rename is on', () => {
+  const off = setup(3, { write: { ops: { delete: true } }, answer: NO_INFO });
+  off.slideshow.open(off.all, 0, null, false);
+  off.key('i');
+  assert.equal(nameRow(off).querySelector('.ssi-edit'), null, 'the name is only said');
+  assert.ok(nameRow(off).textContent.includes('m0.jpg'));
+  // No rule covers these files, and a name typed by hand needs none.
+  const t = setup(3, { write: { ops: { rename: [] } }, answer: NO_INFO });
+  t.slideshow.open(t.all, 0, null, false);
+  t.key('i');
+  const edit = nameRow(t).querySelector('.ssi-edit');
+  assert.equal(edit.textContent, 'm0.jpg');
+  assert.equal(edit.querySelector('use').getAttribute('href'), '#ui-rename', 'the menu\'s own pencil');
+  // A read-only folder, inside an archive, edits nothing.
+  const ro = setup(3, { write: { ops: { rename: ['images'] }, readOnly: true }, answer: NO_INFO });
+  ro.slideshow.open(ro.all, 0, null, false);
+  ro.key('i');
+  assert.equal(nameRow(ro).querySelector('.ssi-edit'), null);
+});
+
+test('a name typed in the panel renames the current slide, and the slide follows', async () => {
+  const t = setup(3, { write: { ops: { rename: ['images'] } }, answer: renamer('First light.jpg') });
+  t.slideshow.open(t.all.slice(), 1, null, false);
+  t.key('i');
+  nameRow(t).querySelector('.ssi-edit').click();
+  const input = t.$('ss-panel-body').querySelector('.ssi-input');
+  assert.equal(input.value, 'm1.jpg', 'the name it has, to change');
+  assert.deepEqual([input.selectionStart, input.selectionEnd], [0, 2], 'its stem, not its suffix');
+  input.value = 'First light.jpg';
+  input.fire('keydown', { key: 'Enter' });
+  await t.pg.settle();
+  assert.deepEqual(t.posts(), [{ op: 'rename', paths: ['m1.jpg'], to: 'First light.jpg' }], 'one file, the name typed');
+  assert.equal(t.$('ss-name').textContent, 'First light.jpg', 'the slide\'s own caption');
+  assert.equal(t.all[1].name, 'First light.jpg', 'and the item behind them');
+  assert.equal(nameRow(t).querySelector('.ssi-edit').textContent, 'First light.jpg', 'the panel says it too');
+});
+
+test('Escape, walking away, or the name it already has, asks for nothing', () => {
+  const t = setup(3, { write: { ops: { rename: ['images'] } }, answer: NO_INFO });
+  t.slideshow.open(t.all, 0, null, false);
+  t.key('i');
+  const ways = [
+    ['Escape', (i) => i.fire('keydown', { key: 'Escape' })],
+    ['walking away', (i) => i.fire('blur')],
+    ['no name at all', (i) => { i.value = ''; i.fire('keydown', { key: 'Enter' }); }],
+    ['the name it has', (i) => i.fire('keydown', { key: 'Enter' })],
+  ];
+  for (const [how, type] of ways) {
+    nameRow(t).querySelector('.ssi-edit').click();
+    const input = t.$('ss-panel-body').querySelector('.ssi-input');
+    type(input);
+    assert.equal(t.posts().length, 0, how);
+    assert.equal(t.$('ss-panel-body').querySelector('.ssi-input'), null, how + ': the input is gone');
+    assert.equal(nameRow(t).querySelector('.ssi-edit').textContent, 'm0.jpg', how + ': the name is said again');
+  }
+});
