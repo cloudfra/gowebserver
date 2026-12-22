@@ -58,7 +58,7 @@ var (
 
 	// Monitoring Flags
 	monitoringTraceURIFlag = flag.String("monitoring.trace.uri", "", "OTLP HTTP endpoint URL for tracing (e.g. http://host:4318).")
-	monitoringMetricsPath  = flag.String("monitoring.metrics.path", "/metrics", "The URL path for exporting server metrics for Prometheus monitoring.")
+	monitoringMetricsPath  = flag.String("monitoring.metrics.path", "/metrics", "The URL path for exporting server metrics for Prometheus monitoring. Empty turns them off.")
 
 	// Debug Flags
 	debugEndpointFlag    = flag.String("debug.endpoint", "", "URL path prefix for the pprof and OpenTelemetry tracez debug endpoints. Empty turns them off.")
@@ -419,6 +419,10 @@ func Load() (*Config, error) {
 		if err != nil {
 			slog.Warn("Error Loading File", "error", err, "configFile", *configFileFlag)
 		}
+	}
+	// The path is what serves the metrics, and what is let past Auth.
+	if !conf.Monitoring.Metrics.Enabled {
+		conf.Monitoring.Metrics.Path = ""
 	}
 	if err := conf.validate(); err != nil {
 		return nil, err
