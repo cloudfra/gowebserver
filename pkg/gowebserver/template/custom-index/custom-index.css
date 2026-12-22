@@ -759,7 +759,7 @@ main {
   position: absolute;
   top: 6px;
   right: 6px;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   gap: 4px;
 }
@@ -840,14 +840,15 @@ main {
 
 /* The whole edge, for a pointer that hovers: eight invisible handles
    (pip.js), the corners squares, the edges strips, meeting the
-   grip's corner without covering it. */
+   grip's corner without covering it. They lie inside the PIP, whose
+   overflow cuts off anything past its edge. */
 .pip-h {
   position: absolute;
   z-index: 1;
 }
 
 .pip-h[data-edge="n"] {
-  top: -3px;
+  top: 0;
   left: 14px;
   right: 14px;
   height: 6px;
@@ -855,7 +856,7 @@ main {
 }
 
 .pip-h[data-edge="s"] {
-  bottom: -3px;
+  bottom: 0;
   left: 14px;
   right: 14px;
   height: 6px;
@@ -863,7 +864,7 @@ main {
 }
 
 .pip-h[data-edge="w"] {
-  left: -3px;
+  left: 0;
   top: 14px;
   bottom: 14px;
   width: 6px;
@@ -871,7 +872,7 @@ main {
 }
 
 .pip-h[data-edge="e"] {
-  right: -3px;
+  right: 0;
   top: 14px;
   bottom: 14px;
   width: 6px;
@@ -879,32 +880,32 @@ main {
 }
 
 .pip-h[data-edge="nw"] {
-  left: -3px;
-  top: -3px;
+  left: 0;
+  top: 0;
   width: 14px;
   height: 14px;
   cursor: nwse-resize;
 }
 
 .pip-h[data-edge="ne"] {
-  right: -3px;
-  top: -3px;
+  right: 0;
+  top: 0;
   width: 14px;
   height: 14px;
   cursor: nesw-resize;
 }
 
 .pip-h[data-edge="sw"] {
-  left: -3px;
-  bottom: -3px;
+  left: 0;
+  bottom: 0;
   width: 14px;
   height: 14px;
   cursor: nesw-resize;
 }
 
 .pip-h[data-edge="se"] {
-  right: -3px;
-  bottom: -3px;
+  right: 0;
+  bottom: 0;
   width: 14px;
   height: 14px;
   cursor: nwse-resize;
