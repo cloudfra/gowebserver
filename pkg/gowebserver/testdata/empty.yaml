@@ -1,4 +1,5 @@
 verbose: false
+qrcode: false
 serve: []
 http:
   port: 0
@@ -33,3 +34,23 @@ debug:
   endpoint: ""
   shutdown: false
   diagnostics: ""
+write:
+  enabled: false
+  allowedOrigins: []
+  delete:
+    enabled: false
+    undo: 0s
+  rename:
+    enabled: false
+    zone: ""
+    rules: []
+  mkdir:
+    enabled: false
+auth:
+  username: ""
+  password: ""
+  apiKey: ""
+webdav:
+  enabled: false
+  path: ""
+  readOnly: false

@@ -126,6 +126,19 @@ Narrower while iterating: `make lint-go`, `make lint-shell`,
 Report only what was actually run, with its output. A check that was not
 run is reported as not run.
 
+## Show the change in the pull request
+
+A change that alters how the page looks goes into the pull request
+description with screenshots: the same view from `main` and from the
+branch, labeled before and after. The images live in the description
+only - attach them there, never commit them to the branch, so history
+stays small and the diff stays what a reviewer reads.
+
+Where any animation or transition is involved, also attach a short clip
+or GIF showing it move; a still cannot show timing. Be generous about
+what counts as animation, and attach the clip when unsure: an unneeded
+GIF costs nothing, guessing at a transition costs a review round.
+
 ## This file
 
 `AGENTS.md` is copied into a new project and never overwritten by

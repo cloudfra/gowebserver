@@ -340,7 +340,7 @@ func (d *downloader) fetch(ctx context.Context, u *url.URL, sub string) (string,
 	if err != nil {
 		return fail(err)
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o0750); err != nil {
 		return fail(err)
 	}
 	archive, err := os.CreateTemp(dir, "download-*")
@@ -374,7 +374,7 @@ func (d *downloader) fetch(ctx context.Context, u *url.URL, sub string) (string,
 	case ".tar.gz", ".tgz":
 		err = extractTar(archive, func(r io.Reader) (io.Reader, error) { return gzip.NewReader(r) }, dir)
 	default:
-		err = extractTar(archive, func(r io.Reader) (io.Reader, error) { return xz.NewReader(r) }, dir)
+		err = extractTar(archive, func(r io.Reader) (io.Reader, error) { return xz.ReaderConfig{DictCap: 1 << 30}.NewReader(r) }, dir)
 	}
 	if err != nil {
 		return fail(err)

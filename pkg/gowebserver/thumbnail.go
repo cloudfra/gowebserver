@@ -1043,7 +1043,7 @@ func (h *thumbnailHandler) videoFrame(ctx context.Context, name string, spec *th
 		return nil, nil, err
 	}
 	defer func() {
-		if err := os.Remove(tmp); err != nil {
+		if err := os.Remove(tmp); err != nil { // #nosec G703 -- the copy copyToTemp made in the temporary directory
 			slog.Error("failed to remove temporary video copy", "path", tmp, "error", err)
 		}
 	}()
@@ -1068,7 +1068,7 @@ func localFilePath(f fs.File, info fs.FileInfo) (string, bool) {
 	if !filepath.IsAbs(name) {
 		return "", false
 	}
-	onDisk, err := os.Stat(name)
+	onDisk, err := os.Stat(name) // #nosec G703 -- the name of the file that is already open
 	if err != nil || !os.SameFile(info, onDisk) {
 		return "", false
 	}
@@ -1098,7 +1098,7 @@ func (h *thumbnailHandler) copyToTemp(ctx context.Context, name string) (string,
 	h.t.metrics.videoCopyBytes.Add(context.WithoutCancel(ctx), n)
 	err = errors.Join(err, tmp.Close())
 	if err != nil {
-		return "", errors.Join(err, os.Remove(tmp.Name()))
+		return "", errors.Join(err, os.Remove(tmp.Name())) // #nosec G703 -- the temporary file CreateTemp just made
 	}
 	return tmp.Name(), nil
 }
@@ -1471,8 +1471,8 @@ func shrinkYCbCr(m *image.YCbCr, k int) *image.RGBA {
 							cn++
 						}
 					}
-					yn := uint32((yb - ya) * (xb - xa))
-					cr, cg, cb := color.YCbCrToRGB(uint8((ys+yn/2)/yn), uint8((cbs+cn/2)/cn), uint8((crs+cn/2)/cn))
+					yn := uint32((yb - ya) * (xb - xa))                                                             // #nosec G115 -- a block of the source, k by k at most
+					cr, cg, cb := color.YCbCrToRGB(uint8((ys+yn/2)/yn), uint8((cbs+cn/2)/cn), uint8((crs+cn/2)/cn)) // #nosec G115 -- the average of samples no bigger than 255
 					px[ox*4], px[ox*4+1], px[ox*4+2], px[ox*4+3] = cr, cg, cb, 0xff
 				}
 			}
@@ -1707,7 +1707,7 @@ func openBoltThumbnailStore(dbPath string) (*thumbnailStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o0750); err != nil {
 		return nil, err
 	}
 	s, err := openThumbnailStore("bolt:" + dbPath)

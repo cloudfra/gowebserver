@@ -371,7 +371,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_time_to_first_byte_seconds_bucket{job=~\"$job\", instance=~\"$instance\", handler!~\"thumbnail|videometa|mediainfo|upload|proxy\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_time_to_first_byte_seconds_bucket{job=~\"$job\", instance=~\"$instance\", handler!~\"thumbnail|videometa|mediainfo|details|upload|proxy\"}[$__rate_interval])))",
           "legendFormat": "",
           "range": true,
           "instant": false,
@@ -468,7 +468,7 @@
     {
       "type": "timeseries",
       "title": "Requests by handler",
-      "description": "What answered: file (a file's bytes), listing (the file browser's page), thumbnail, videometa (a video's metadata, preview sprite or subtitles), mediainfo (a photo's, video's or song's details for the slideshow's info panel, and its world map), richview (the text viewer), upload, proxy, index (the list of served paths).",
+      "description": "What answered: file (a file's bytes), listing (the file browser's page), thumbnail, videometa (a video's metadata, preview sprite or subtitles), mediainfo (a photo's, video's or song's details for the slideshow's info panel, and its world map), richview (the text viewer), write (a change to a folder's files: moving to the trash, undoing it, what became of it), details (the select mode's facts per item), upload, proxy, index (the list of served paths).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -952,103 +952,6 @@
     },
     {
       "type": "timeseries",
-      "title": "Bytes sent by handler",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "barAlignment": 0,
-            "drawStyle": "line",
-            "fillOpacity": 25,
-            "gradientMode": "none",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "insertNulls": false,
-            "lineInterpolation": "linear",
-            "lineWidth": 1,
-            "pointSize": 5,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "showPoints": "never",
-            "spanNulls": false,
-            "stacking": {
-              "group": "A",
-              "mode": "normal"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "Bps",
-          "min": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "calcs": [
-            "mean",
-            "max"
-          ],
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "editorMode": "code",
-          "expr": "sum by (handler) (rate(http_server_response_body_size_bytes_sum{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval]))",
-          "legendFormat": "{{handler}}",
-          "range": true,
-          "instant": false,
-          "refId": "A"
-        }
-      ],
-      "id": 13,
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 13
-      }
-    },
-    {
-      "type": "timeseries",
       "title": "Requests being served",
       "description": "By the handler a request was first routed to: everything under a served path counts as file here, whatever answers it.",
       "datasource": {
@@ -1139,7 +1042,7 @@
       "id": 14,
       "gridPos": {
         "h": 8,
-        "w": 16,
+        "w": 24,
         "x": 0,
         "y": 21
       }
@@ -1238,7 +1141,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 21
+        "y": 13
       }
     },
     {
@@ -2317,6 +2220,116 @@
     },
     {
       "type": "row",
+      "title": "Writes",
+      "collapsed": false,
+      "panels": [],
+      "id": 39,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 64
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Items moved to the trash by result",
+      "description": "Each name a write request gave: ok, or why it was left where it is (not-found, permission, locked, no-trash, read-only, invalid, io). Alert: GowebserverWriteFailures (no-trash, io).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 25,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (result) (rate(write_items_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{result}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "id": 40,
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 65
+      }
+    },
+    {
+      "type": "row",
       "title": "Reverse proxy",
       "collapsed": false,
       "panels": [],
@@ -2325,7 +2338,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 64
+        "y": 73
       }
     },
     {
@@ -2422,7 +2435,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 65
+        "y": 74
       }
     },
     {
@@ -2519,7 +2532,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 65
+        "y": 74
       }
     },
     {
@@ -2532,7 +2545,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 73
+        "y": 82
       }
     },
     {
@@ -2629,7 +2642,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 74
+        "y": 83
       }
     },
     {
@@ -2738,7 +2751,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 74
+        "y": 83
       }
     },
     {
@@ -2835,7 +2848,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 74
+        "y": 83
       }
     },
     {
@@ -2932,7 +2945,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 82
+        "y": 91
       }
     },
     {
@@ -3041,7 +3054,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 82
+        "y": 91
       }
     },
     {
@@ -3150,7 +3163,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 82
+        "y": 91
       }
     }
   ],

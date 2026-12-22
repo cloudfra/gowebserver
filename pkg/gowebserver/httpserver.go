@@ -15,6 +15,7 @@
 package gowebserver
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net"
@@ -55,6 +56,11 @@ type webServerImpl struct {
 	monitoringCtx       *monitoringContext
 	requestMetrics      *requestMetrics
 	ffmpeg              *ffmpeg.FFmpeg // nil when ffmpeg is unavailable
+	write               Write
+	auth                Auth
+	webdav              WebDAV
+	qrCode              bool
+	certificateHosts    string
 
 	httpListenPort  int
 	httpsListenPort int
@@ -151,14 +157,27 @@ func (ws *webServerImpl) Serve(wait func()) error {
 	}
 	allCleanups = append(allCleanups, thumbs.close)
 
+	setup, mountSetups := writeSetups(ws.write, ws.fileSystemServePath)
+	// With delete on, a writable local directory is opened in ufs's trash
+	// mode, so that whatever removes from it moves to the trash.
+	open := func(localPath string) string {
+		if ws.write.DeleteOn() {
+			if uri, ok := trashURI(localPath); ok {
+				return uri
+			}
+		}
+		return localPath
+	}
+
 	mounts := map[string]string{}
 	rootPath := ""
 	for _, paths := range ws.fileSystemServePath {
 		slog.Info("Endpoint", "localPath", paths.localPath, "http", paths.httpPath)
+		key := strings.Trim(paths.httpPath, "/")
 		if paths.httpPath == "" || paths.httpPath == "/" {
-			rootPath = paths.localPath
+			rootPath = open(paths.localPath)
 		} else {
-			mounts[strings.TrimLeft(paths.httpPath, "/")] = paths.localPath
+			mounts[key] = open(paths.localPath)
 		}
 	}
 
@@ -176,7 +195,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		ws.addHandler(serverMux, "/", indexHandler, handlerIndex)
 
 		for _, paths := range ws.fileSystemServePath {
-			fsHandler, cleanup, err := newHandlerFromFS(paths.localPath, ws.monitoringCtx, thumbs, ws.ffmpeg)
+			fsHandler, cleanup, err := newHandlerFromFS(open(paths.localPath), ws.monitoringCtx, thumbs, ws.ffmpeg, mountSetups[paths.httpPath])
 			if err != nil {
 				return err
 			}
@@ -193,7 +212,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		if err != nil {
 			return err
 		}
-		fsHandler, cleanup, err := newHandlerFromFS(fsSpec, ws.monitoringCtx, thumbs, ws.ffmpeg)
+		fsHandler, cleanup, err := newHandlerFromFS(fsSpec, ws.monitoringCtx, thumbs, ws.ffmpeg, setup)
 		if err != nil {
 			return err
 		}
@@ -217,6 +236,23 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		ws.addHandler(serverMux, ws.uploadHTTPPath, uploadHandler, handlerUpload)
 	}
 
+	if ws.webdav.Enabled {
+		if local, ok := webDAVSource(ws.fileSystemServePath); ok {
+			davPath := normalizeHTTPPath(ws.webdav.Path)
+			if davPath == "/" {
+				davPath = webDAVDefaultPath
+			}
+			davHandler, err := newWebDAVHandler(local, ws.webdav.ReadOnly)
+			if err != nil {
+				return err
+			}
+			slog.Info("Endpoint", "webdav", davPath, "localPath", local)
+			ws.addHandler(serverMux, davPath, http.StripPrefix(strings.TrimRight(davPath, "/"), davHandler), handlerWebDAV)
+		} else {
+			slog.Warn("WebDAV is on, but no served path is a local directory to mount")
+		}
+	}
+
 	if ws.diagnosticsPath != "" {
 		diagHandler, closeDiag, err := startDiagnostics(ws.diagnosticsPath)
 		if err != nil {
@@ -226,7 +262,12 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		serverMux.Handle("/"+diagEndpoint, diagHandler)
 	}
 
-	httpSocket, err := net.Listen("tcp", ws.httpAddr)
+	// Serve's public API takes no context of its own, so the sockets are
+	// opened with a listen that has nothing to cancel against.
+	listenCtx := context.Background()
+	var listenConfig net.ListenConfig
+
+	httpSocket, err := listenConfig.Listen(listenCtx, "tcp", ws.httpAddr)
 	if err != nil {
 		return err
 	}
@@ -237,7 +278,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		}
 	}()
 
-	httpsSocket, err := net.Listen("tcp", ws.httpsAddr)
+	httpsSocket, err := listenConfig.Listen(listenCtx, "tcp", ws.httpsAddr)
 	if err != nil {
 		return err
 	}
@@ -266,7 +307,10 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		}
 	}()
 
-	httpHandler := cors.Default().Handler(gzipHandler(serverMux))
+	// Auth is inside CORS: a preflight OPTIONS carries no credentials, and
+	// cors answers it without calling the wrapped handler, so cross-origin
+	// writes still start. See authHandler.
+	httpHandler := cors.Default().Handler(authHandler(ws.auth, ws.metricsServePath, gzipHandler(serverMux)))
 
 	httpPort, err := getPort(httpSocket)
 	if err != nil {
@@ -280,6 +324,12 @@ func (ws *webServerImpl) Serve(wait func()) error {
 	slog.Info("Serving", "HTTP", fmt.Sprintf("http://localhost:%d/", httpPort), "HTTPS", fmt.Sprintf("https://localhost:%d/", httpsPort))
 
 	ws.setPorts(httpPort, httpsPort)
+
+	if ws.qrCode {
+		if err := printStartupQRCode(os.Stderr, httpPort, ws.certificateHosts); err != nil {
+			slog.Error("cannot print the startup QR code", "error", err)
+		}
+	}
 
 	if ws.certificateFilePath != "" {
 		// A plain HTTP request to the HTTPS port is redirected to https://.
@@ -296,6 +346,11 @@ func (ws *webServerImpl) Serve(wait func()) error {
 	}()
 
 	wait()
+	// What's queued is committed now, while the filesystems it trashes
+	// through are still open: the cleanups close them.
+	if setup != nil {
+		setup.queue.Close()
+	}
 	return nil
 }
 
@@ -326,6 +381,11 @@ func newHTTPServer(h http.Handler) *http.Server {
 func New(conf *Config) (WebServer, error) {
 	if conf == nil {
 		conf = &Config{}
+	}
+	// A Config can reach here without Load, so the check that turns a
+	// half-set credential into a startup error runs here too.
+	if err := conf.Auth.validate(); err != nil {
+		return nil, err
 	}
 	sp := []servePath{}
 	for _, paths := range conf.Serve {
@@ -377,6 +437,11 @@ func New(conf *Config) (WebServer, error) {
 		uploadHTTPPath:      conf.Upload.Endpoint,
 		verbose:             conf.Verbose,
 		ffmpeg:              ff,
+		write:               conf.Write,
+		auth:                conf.Auth,
+		webdav:              conf.WebDAV,
+		qrCode:              conf.QRCode,
+		certificateHosts:    conf.HTTPS.Certificate.CertificateHosts,
 	}
 
 	return ws, nil

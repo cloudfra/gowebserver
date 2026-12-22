@@ -29,7 +29,14 @@ JAVASCRIPT_SERVER = build/bin/$(HOST_OS)/$(HOST_ARCH)/gowebserver$(EXE)
 
 # Before Makefile_build.mk: it adds test-js to the TEST_TARGETS that the test
 # rule there is made from.
-include Makefile_javascript.mk
+#
+# TODO(template-go#187): named javascript.mk, not Makefile_javascript.mk, so
+# sync-template.sh leaves it alone. The sync treats every root
+# Makefile_*.mk as template-managed and deletes the ones upstream does not
+# ship, which would take this file with it and leave the include below
+# dangling. Rename it back once template-go teaches the sync to keep
+# project-owned fragments: https://github.com/cloudfra/template-go/issues/187
+include javascript.mk
 include Makefile_build.mk
 
 # ffmpeg, for the tests that run the real one (thumbnails of photos and

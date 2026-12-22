@@ -144,14 +144,51 @@ test('the filmstrip stays when the other controls fade, except in full screen', 
   await b.page.waitForFunction(() => !document.getElementById('ss').open);
 });
 
-test('the theme button switches the page and remembers', async () => {
-  await b.page.click('#theme');
-  assert.equal(await b.page.evaluate(() => document.documentElement.dataset.theme), 'light');
-  await b.page.click('#theme');
-  assert.equal(await b.page.evaluate(() => document.documentElement.dataset.theme), 'dark');
-  assert.equal(await b.page.evaluate(() => localStorage.getItem('gows-theme')), 'dark');
+test('the theme button switches between light and dark, keeping only a choice against the system', async () => {
+  // The browser's system theme is light.
+  const theme = () => b.page.evaluate(() => document.documentElement.dataset.theme);
+  const kept = () => b.page.evaluate(() => localStorage.getItem('gows-theme'));
+  const bg = () => b.page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
+  // The switch is made inside a view transition, a moment after the click.
+  const click = async (want) => {
+    await b.page.click('#theme');
+    await b.page.waitForFunction((w) => (document.documentElement.dataset.theme || null) === w, want);
+    await b.page.waitForFunction(() => !document.documentElement.classList.contains('theme-wipe'));
+  };
+  const light = await bg();
+  await click('dark');
+  assert.equal(await kept(), 'dark');
   await b.page.reload();
-  assert.equal(await b.page.evaluate(() => document.documentElement.dataset.theme), 'dark', 'before the page draws');
+  assert.equal(await theme(), 'dark', 'before the page draws');
+  assert.notEqual(await bg(), light);
+  await click(null);
+  assert.equal(await theme(), undefined, 'light is the system\'s: following it again');
+  assert.equal(await kept(), null);
+  assert.equal(await bg(), light);
+  // A dark system: the kept dark is the system's now, so it's let go.
+  await click('dark');
+  await b.page.emulateMedia({ colorScheme: 'dark' });
+  await b.page.waitForFunction(() => document.documentElement.dataset.theme === undefined && localStorage.getItem('gows-theme') === null);
+  assert.equal(await b.page.getAttribute('#theme', 'aria-label'), 'Switch to light theme');
+  await b.page.emulateMedia({ colorScheme: 'light' });
+  assert.equal(await theme(), undefined, 'following the system back to light');
+});
+
+test('switching the theme reveals it through a circle growing from the button', async (t) => {
+  if (!(await b.page.evaluate(() => !!document.startViewTransition))) return t.skip('no view transitions in this browser');
+  await b.page.click('#theme');
+  const anim = await b.page.waitForFunction(() => {
+    const a = document.getAnimations().find((x) => x.effect && x.effect.pseudoElement === '::view-transition-new(root)');
+    return a && a.effect.getKeyframes().map((k) => k.clipPath);
+  });
+  const frames = await anim.jsonValue();
+  const box = await b.page.locator('#theme').boundingBox();
+  const at = 'at ' + Math.round(box.x + box.width / 2) + 'px ' + Math.round(box.y + box.height / 2) + 'px';
+  assert.match(frames[0], new RegExp('^circle\\(0px ' + at + '\\)$'), frames[0]);
+  assert.match(frames[1], new RegExp('^circle\\(\\d+px ' + at + '\\)$'), frames[1]);
+  await b.page.waitForFunction(() => !document.documentElement.classList.contains('theme-wipe'));
+  await b.page.click('#theme');
+  await b.page.waitForFunction(() => !document.documentElement.classList.contains('theme-wipe'));
 });
 
 test('nothing went wrong along the way', () => {

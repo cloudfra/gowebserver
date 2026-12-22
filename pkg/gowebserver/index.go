@@ -31,8 +31,22 @@ type indexHTTPHandler struct {
 }
 
 func newIndexHTTPHandler(servePaths []string) (*indexHTTPHandler, error) {
+	params, folders := indexReport(servePaths)
 	w := &bytes.Buffer{}
+	slog.Debug("newIndexHTTPHandler", "params", params)
+	if err := executeTemplate(customIndexHTML, params, w); err != nil {
+		return nil, err
+	}
 
+	return &indexHTTPHandler{
+		page:    w.Bytes(),
+		folders: folders,
+	}, nil
+}
+
+// indexReport is the page that lists servePaths, and the answer to
+// "/?folders".
+func indexReport(servePaths []string) (*customIndexReport, []subfolder) {
 	entries := make([]*DirEntry, len(servePaths))
 	folders := make([]subfolder, len(servePaths))
 	for idx, servePath := range servePaths {
@@ -45,24 +59,14 @@ func newIndexHTTPHandler(servePaths []string) (*indexHTTPHandler, error) {
 			ModTime:   time.Time{},
 		}
 	}
-	params := &customIndexReport{
+	return &customIndexReport{
 		Root:             "/",
 		RootName:         "/",
 		DirEntries:       entries,
 		SortBy:           "name",
 		UseTimestamp:     false,
 		HasNonMediaEntry: true,
-	}
-
-	slog.Debug("newIndexHTTPHandler", "params", params)
-	if err := executeTemplate(customIndexHTML, params, w); err != nil {
-		return nil, err
-	}
-
-	return &indexHTTPHandler{
-		page:    w.Bytes(),
-		folders: folders,
-	}, nil
+	}, folders
 }
 
 func (h *indexHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -71,7 +75,7 @@ func (h *indexHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Add("Content-Type", "text/html")
-	if _, err := w.Write(h.page); err != nil {
+	if _, err := w.Write(h.page); err != nil { // #nosec G705 -- the page is built once, from the configured servePaths, not from a request
 		slog.Warn("cannot write index response", "error", err)
 	}
 }

@@ -116,6 +116,44 @@ test('with reduced motion the strip stays still', async () => {
   await b.page.emulateMedia({ reducedMotion: 'no-preference' });
 });
 
+test('resting on a strip\'s picture bubbles it out, larger, at its own ratio', async () => {
+  await b.page.mouse.move(5, 5);
+  const pic = row('Trip').locator('.row-strip > img.ready').first();
+  const small = await pic.boundingBox();
+  await pic.hover();
+  await b.page.waitForSelector('.strip-bubble.hp-open img:not(.low).ready');
+  // Once it has grown out.
+  await b.page.waitForTimeout(600);
+  const big = await b.page.locator('.strip-bubble.hp-open').boundingBox();
+  assert.ok(big.width > small.width * 4, 'larger: ' + big.width);
+  assert.ok(Math.abs(big.width - big.height) < 2, 'square, as its photo is');
+  assert.ok(big.y + big.height <= small.y, 'above the picture');
+  // A click on the picture still opens the folder.
+  const hit = await b.page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest('a').className,
+    [small.x + small.width / 2, small.y + small.height / 2]);
+  assert.equal(hit, 'row-main');
+  await b.page.mouse.move(5, 5);
+  await b.page.waitForFunction(() => !document.querySelector('.strip-bubble'));
+});
+
+test('a picture in the slideshow holds it still and bubbles out over it', async () => {
+  await b.page.mouse.move(5, 5);
+  await row('Trip').locator('.name').hover();
+  await b.page.waitForSelector('.strip-show.hp-open');
+  const box = await row('Trip').locator('.strip-show').boundingBox();
+  await b.page.mouse.move(box.x + box.width - 20, box.y + box.height / 2);
+  await b.page.waitForSelector('.strip-bubble.hp-open');
+  const held = await shift();
+  await b.page.waitForTimeout(1600);
+  assert.equal(await shift(), held, 'held still');
+  assert.equal(await b.page.locator('.strip-show.hp-open').count(), 1, 'the slideshow stays open beneath');
+  // Back onto the name: the bubble goes, the slideshow steps on.
+  await row('Trip').locator('.name').hover();
+  await b.page.waitForFunction(() => !document.querySelector('.strip-bubble'));
+  await b.page.waitForFunction((was) => getComputedStyle(document.querySelector('.strip-track')).transform !== was, held, { timeout: 3000 });
+  await b.page.mouse.move(5, 5);
+});
+
 test('nothing went wrong along the way', () => {
   assert.deepEqual(b.problems, []);
 });

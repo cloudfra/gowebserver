@@ -42,9 +42,7 @@ func script(t *testing.T, body string) (bin, argsFile string) {
 	argsFile = filepath.Join(dir, "args.txt")
 	bin = filepath.Join(dir, "ffmpeg")
 	src := "#!/bin/sh\necho \"$@\" > '" + argsFile + "'\n" + body + "\n"
-	if err := os.WriteFile(bin, []byte(src), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeAt(t, bin, []byte(src), 0o700)
 	return bin, argsFile
 }
 
@@ -136,10 +134,7 @@ func TestRun(t *testing.T) {
 	if string(out) != "in\nout\n" {
 		t.Errorf("stdout = %q, want stdin then \"out\"", out)
 	}
-	args, err := os.ReadFile(argsFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	args := readAt(t, argsFile)
 	if strings.TrimSpace(string(args)) != "-a b" {
 		t.Errorf("args = %q, want \"-a b\"", args)
 	}
@@ -174,10 +169,7 @@ func TestFrame(t *testing.T) {
 	if r, _, _, a := img.At(0, 0).RGBA(); r != 0xffff || a != 0xffff {
 		t.Errorf("top left pixel = %v, want red", img.At(0, 0))
 	}
-	args, err := os.ReadFile(argsFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	args := readAt(t, argsFile)
 	for _, want := range []string{"-threads 1 ", "-ss 1.500 -i pipe:0", "-frames:v 1", "-c:v pam -pix_fmt rgba pipe:1"} {
 		if !strings.Contains(string(args), want) {
 			t.Errorf("args %q missing %q", args, want)
@@ -200,10 +192,7 @@ func TestFrameWith(t *testing.T) {
 	if _, err := f.FrameWith(t.Context(), "clip.mp4", nil, FrameOptions{At: 10 * time.Second, Keyframe: true, Width: 512, Height: 288}); err != nil {
 		t.Fatal(err)
 	}
-	args, err := os.ReadFile(argsFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	args := readAt(t, argsFile)
 	for _, want := range []string{
 		// Keyframes only is a decoder option, so it comes before the input.
 		"-skip_frame nokey -ss 10.000 -i clip.mp4",
@@ -277,10 +266,7 @@ func TestFrameWebP(t *testing.T) {
 	if string(out) != "RIFF" {
 		t.Errorf("FrameWebP = %q, want what ffmpeg wrote", out)
 	}
-	args, err := os.ReadFile(argsFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	args := readAt(t, argsFile)
 	if want := "-c:v libwebp -quality 70 -compression_level 2 -f webp pipe:1"; !strings.Contains(string(args), want) {
 		t.Errorf("args %q missing %q", args, want)
 	}
@@ -387,7 +373,7 @@ func cornersJPEG(t *testing.T) string {
 		0, 0, 0, 0, // no next IFD
 	}
 	payload := append([]byte("Exif\x00\x00"), tiff...)
-	exif := append([]byte{0xFF, 0xE1, byte((len(payload) + 2) >> 8), byte(len(payload) + 2)}, payload...)
+	exif := append([]byte{0xFF, 0xE1, byte((len(payload) + 2) >> 8), byte(len(payload) + 2)}, payload...) // #nosec G115 -- fixture data, far below the limit
 	p := filepath.Join(t.TempDir(), "corners.jpg")
 	if err := os.WriteFile(p, append(append(append([]byte{}, jpg[:2]...), exif...), jpg[2:]...), 0o600); err != nil {
 		t.Fatal(err)
@@ -554,10 +540,7 @@ exit 1`)
 	if want := time.Hour + 2*time.Minute + 3500*time.Millisecond; d != want {
 		t.Errorf("Duration = %v, want %v", d, want)
 	}
-	args, err := os.ReadFile(argsFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	args := readAt(t, argsFile)
 	if !strings.Contains(string(args), "-i pipe:0") {
 		t.Errorf("args = %q", args)
 	}

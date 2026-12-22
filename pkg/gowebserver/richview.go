@@ -79,6 +79,8 @@ type RichViewReport struct {
 	AvailableThemes    []string
 	ChromaCSS          template.CSS
 	HighlightedHTML    template.HTML
+	MarkdownHTML       template.HTML
+	IsMarkdown         bool
 	ApplicationVersion string
 	Oversized          bool
 }
@@ -103,6 +105,7 @@ const (
 // richview_requests_total.
 const (
 	richViewHighlighted = "highlighted"
+	richViewMarkdown    = "markdown"  // rendered as prose
 	richViewOversized   = "oversized" // too large to show
 	richViewBinary      = "binary"    // not text; served as the file
 	richViewDirectory   = "directory" // redirected to its listing
@@ -130,7 +133,7 @@ func newRichViewMetrics(mc *monitoringContext) (*richViewMetrics, error) {
 	}
 	rm := &richViewMetrics{stageMetrics: stages}
 	if rm.requests, err = m.Int64Counter("richview_requests_total",
-		metric.WithDescription("Text viewer requests, by result (highlighted, oversized, binary, directory, failed).")); err != nil {
+		metric.WithDescription("Text viewer requests, by result (highlighted, markdown, oversized, binary, directory, failed).")); err != nil {
 		return nil, err
 	}
 	if rm.sourceSize, err = m.Int64Histogram("richview_source_bytes",
@@ -219,7 +222,7 @@ func (h *richViewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fileName := path.Base(r.URL.Path)
 	rawURL := relativeURL(fileName)
 	parentPath := "./"
-	size := humanize.Bytes(uint64(stat.Size()))
+	size := humanize.Bytes(uint64(stat.Size())) // #nosec G115 -- a file's size is not negative
 
 	if len(content) > richViewMaxFileSize {
 		result = richViewOversized
@@ -301,6 +304,17 @@ func (h *richViewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if cfg := lexer.Config(); cfg != nil {
 		language = cfg.Name
 	}
+
+	// A Markdown file gets the prose view beside the source it just colored.
+	asMarkdown := isMarkdown(fileName)
+	var mdBuf bytes.Buffer
+	if asMarkdown {
+		if err := markdown.Convert(content, &mdBuf); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+
 	highlightSpan.SetAttributes(attribute.String("language", language), attribute.Int("html_bytes", htmlBuf.Len()))
 	highlighted()
 
@@ -313,12 +327,18 @@ func (h *richViewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Lines:              strings.Count(contentStr, "\n") + boolToInt(!strings.HasSuffix(contentStr, "\n") && contentStr != ""),
 		Theme:              themeName,
 		AvailableThemes:    richViewThemes,
-		ChromaCSS:          template.CSS(chromaCSS),
-		HighlightedHTML:    template.HTML(htmlBuf.String()),
+		ChromaCSS:          template.CSS(chromaCSS),         // #nosec G203 -- the CSS chroma writes is what colors the code
+		HighlightedHTML:    template.HTML(htmlBuf.String()), // #nosec G203 -- the highlighted code is chroma's own HTML
+		MarkdownHTML:       template.HTML(mdBuf.String()),   // #nosec G203 -- the rendered markdown is the point of the page
+		IsMarkdown:         asMarkdown,
 		ApplicationVersion: internal.Version(),
 	}
 
-	result = richViewHighlighted
+	if asMarkdown {
+		result = richViewMarkdown
+	} else {
+		result = richViewHighlighted
+	}
 	_, _, rendered := h.metrics.stage(ctx, richViewStageRender)
 	defer rendered()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

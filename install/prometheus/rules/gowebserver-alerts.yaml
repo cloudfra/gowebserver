@@ -53,13 +53,14 @@ groups:
       # Time to first byte is the server's own work; the request's
       # duration also has the client's download in it. Thumbnails, a
       # video's metadata and preview sprite and a file's details for
-      # the info panel (ffmpeg, on a video's first request), uploads
-      # and proxied requests wait on other things and have their own
-      # alerts.
+      # the info panel (ffmpeg, on a video's first request), the select
+      # mode's details for up to 200 files at a time (their headers, and
+      # ffmpeg for a video without them), uploads and proxied requests
+      # wait on other things and have their own alerts.
       - alert: GowebserverSlowResponses
         expr: |
           histogram_quantile(0.95, sum by (instance, handler, le) (
-            rate(http_server_time_to_first_byte_seconds_bucket{job="gowebserver", handler!~"thumbnail|videometa|mediainfo|upload|proxy"}[5m])
+            rate(http_server_time_to_first_byte_seconds_bucket{job="gowebserver", handler!~"thumbnail|videometa|mediainfo|details|upload|proxy"}[5m])
           )) > 1
         for: 10m
         labels:
@@ -170,6 +171,17 @@ groups:
         annotations:
           summary: Uploads to gowebserver {{ $labels.instance }} are failing
           description: '{{ $value | humanize }} uploads could not be stored in 15 minutes. Check the space and permissions of the upload directory.'
+
+  - name: gowebserver-writes
+    rules:
+      - alert: GowebserverWriteFailures
+        expr: sum by (instance) (increase(write_items_total{job="gowebserver", result=~"no-trash|io"}[15m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: gowebserver {{ $labels.instance }} can't move files to the trash
+          description: '{{ $value | humanize }} items could not be moved to the trash in 15 minutes. Check that the served disks have a trash the server can use (no-trash) and their health (io).'
 
   - name: gowebserver-resources
     rules:

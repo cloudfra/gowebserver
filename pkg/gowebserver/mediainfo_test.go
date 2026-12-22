@@ -196,7 +196,7 @@ func TestMediaInfoWebP(t *testing.T) {
 	exif := buildTIFF([]tiffField{tASCII(0x010F, "Google"), tASCII(0x0110, "Pixel 8")}, nil,
 		[]tiffField{tASCII(0x01, "S"), tRational(0x02, 33, 1, 51, 1, 0, 1), tASCII(0x03, "E"), tRational(0x04, 151, 1, 12, 1, 0, 1)})
 	chunk := func(typ string, data []byte) []byte {
-		out := append([]byte(typ), byte(len(data)), byte(len(data)>>8), byte(len(data)>>16), byte(len(data)>>24))
+		out := append([]byte(typ), sz8(len(data)), sz8(len(data)>>8), sz8(len(data)>>16), sz8(len(data)>>24))
 		out = append(out, data...)
 		if len(data)%2 == 1 {
 			out = append(out, 0)
@@ -206,7 +206,7 @@ func TestMediaInfoWebP(t *testing.T) {
 	vp8x := []byte{0x08 | 0x10, 0, 0, 0, 0x7F, 0x07, 0, 0x37, 0x04, 0} // 1920x1080, EXIF and alpha
 	vp8l := append([]byte{0x2f}, make([]byte, 100)...)
 	body := append(append(append([]byte("WEBP"), chunk("VP8X", vp8x)...), chunk("VP8L", vp8l)...), chunk("EXIF", exif)...)
-	file := append(append([]byte("RIFF"), byte(len(body)), byte(len(body)>>8), byte(len(body)>>16), byte(len(body)>>24)), body...)
+	file := append(append([]byte("RIFF"), sz8(len(body)), sz8(len(body)>>8), sz8(len(body)>>16), sz8(len(body)>>24)), body...)
 	doc := mediaInfoOf(t, "harbour.webp", file)
 	if doc.Format != "WebP" || doc.Width != 1920 || doc.Height != 1080 {
 		t.Errorf("format, size = %s %dx%d", doc.Format, doc.Width, doc.Height)
@@ -536,7 +536,7 @@ func TestMediaInfoFFmpeg(t *testing.T) {
 	}
 	dir := t.TempDir()
 	out := filepath.Join(dir, "clip.mkv")
-	if b, err := exec.Command(bin, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10:duration=2",
+	if b, err := exec.CommandContext(t.Context(), bin, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10:duration=2", // #nosec G204 -- a command the test itself builds
 		"-metadata", "LYRICS=Line one\nLine two", "-metadata", "title=A clip", "-pix_fmt", "yuv420p", out).CombinedOutput(); err != nil {
 		t.Skipf("ffmpeg can't make a test video: %v: %s", err, b)
 	}
@@ -590,14 +590,14 @@ func TestWriteMediaFixtures(t *testing.T) {
 		t.Skip("set GOWS_WRITE_MEDIA_FIXTURES to remake the fixtures")
 	}
 	dir := filepath.Join("..", "..", "internal", "gowebserver", "testing", "media")
-	if err := os.WriteFile(filepath.Join(dir, "eiffel-tower.jpg"), testJPEG(t, 1200, 800, photoExifWith(1), photoXMP, testICC("Display P3")), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "eiffel-tower.jpg"), testJPEG(t, 1200, 800, photoExifWith(1), photoXMP, testICC("Display P3")), 0o0600); err != nil {
 		t.Fatal(err)
 	}
 	bin, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Fatal("ffmpeg is not installed")
 	}
-	cmd := exec.Command(bin, "-hide_banner", "-loglevel", "error", "-y",
+	cmd := exec.CommandContext(t.Context(), bin, "-hide_banner", "-loglevel", "error", "-y", // #nosec G204 -- a command the test itself builds
 		"-f", "lavfi", "-i", "gradients=s=640x360:c0=0x1b2a6b:c1=0xff7a59:c2=0x2bd2ff:speed=0.02:duration=4:rate=24",
 		"-f", "lavfi", "-i", "sine=frequency=330:duration=4",
 		"-pix_fmt", "yuv420p", "-c:v", "libvpx-vp9", "-b:v", "120k", "-c:a", "libopus", "-b:a", "48k",

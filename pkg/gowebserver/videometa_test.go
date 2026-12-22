@@ -178,7 +178,7 @@ func videoMetaServer(t *testing.T, dir, bin string, thumbs bool) http.Handler {
 			t.Fatal(err)
 		}
 	}
-	h, closeFS, err := newHandlerFromFS(dir, &monitoringContext{}, th, ff)
+	h, closeFS, err := newHandlerFromFS(dir, &monitoringContext{}, th, ff, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	for name, content := range files {
 		p := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(p), 0o0750); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
@@ -515,7 +515,7 @@ func makeTestVideo(t *testing.T, bin, out string, chapters bool) {
 		args = append(args, "-i", meta, "-map", "0:v", "-map_metadata", "1", "-map_chapters", "1")
 	}
 	args = append(args, "-g", "10", "-pix_fmt", "yuv420p", out)
-	if b, err := exec.Command(bin, args...).CombinedOutput(); err != nil {
+	if b, err := exec.CommandContext(t.Context(), bin, args...).CombinedOutput(); err != nil {
 		t.Skipf("ffmpeg can't make a test video: %v: %s", err, b)
 	}
 }
@@ -606,7 +606,7 @@ func TestVideoMetaDiagnostics(t *testing.T) {
 	_, read := withDiagnostics(t)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"Secret Vacation/Alice beach.mp4":          "x",
+		"Secret Vacation/Alice beach.mp4":          "x", // #nosec G101 -- a folder name a test made up
 		"Secret Vacation/Alice beach.en.vtt":       "WEBVTT\n",
 		"Secret Vacation/Alice beach.markers.json": `{"markers":[{"time":1,"label":"Bob's birthday"}]}`,
 	})
@@ -639,9 +639,7 @@ func TestVideoMetaFFmpegLater(t *testing.T) {
 	writeFiles(t, dir, map[string]string{"talk.mp4": "x"})
 	script := "#!/bin/sh\necho '  Duration: 00:10:00.00, start: 0.000000, bitrate: 1 kb/s' >&2\n" +
 		"printf ';FFMETADATA1\\n[CHAPTER]\\nTIMEBASE=1/1000\\nSTART=0\\nEND=600000\\ntitle=Part 1\\n'\n"
-	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeAt(t, bin, []byte(script), 0o700)
 	h := videoMetaServer(t, dir, bin, false)
 	// It can't be run now.
 	if err := os.Chmod(bin, 0o600); err != nil {
@@ -652,7 +650,7 @@ func TestVideoMetaFFmpegLater(t *testing.T) {
 		t.Fatalf("meta without ffmpeg = %d %s", w.Code, body)
 	}
 	etag := w.Header().Get("ETag")
-	if err := os.Chmod(bin, 0o700); err != nil {
+	if err := os.Chmod(bin, 0o700); err != nil { // #nosec G302 -- the stub ffmpeg has to be executable
 		t.Fatal(err)
 	}
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/talk.mp4?meta", nil)

@@ -297,7 +297,7 @@ test('the keys move the lit scene and the bar\'s mark; Escape folds the strip an
   assert.ok(insets(s.clip)[3] > 0, 'narrowing back to the card: ' + s.clip);
   assert.equal(s.gone, true, 'and going');
   assert.equal(s.u, '0');
-  assert.equal(s.scan, null, 'the mark goes');
+  assert.ok(s.scan === null, 'the mark goes');
   assert.equal(s.up, false);
   t.pg.tick(800);
   s = t.panel();
@@ -327,7 +327,7 @@ test('a scene picked grows over the video, which goes there and plays', async ()
   assert.equal(v.paused, false, 'there, and playing');
   assert.equal(zoom.classList.contains('fade'), true);
   t.pg.tick(400);
-  assert.equal(t.q('.vd-zoom'), null);
+  assert.ok(t.q('.vd-zoom') === null);
 });
 
 test('a click on a scene picks it', async () => {
@@ -338,7 +338,7 @@ test('a click on a scene picks it', async () => {
   assert.equal(v.currentTime, 240);
   // A seek that never comes back doesn't leave the picture up.
   t.pg.tick(2200);
-  assert.equal(t.q('.vd-zoom'), null);
+  assert.ok(t.q('.vd-zoom') === null);
   assert.equal(v.paused, false);
 });
 
@@ -510,7 +510,7 @@ test('the scenes are drawn from the sprite once it has loaded', async () => {
   await t.open(600);
   t.key('s');
   assert.equal(t.images.length, 1, 'the sprite, asked for once');
-  assert.equal(t.q('.vd-scene.ready'), null, 'nothing drawn while it loads');
+  assert.ok(t.q('.vd-scene.ready') === null, 'nothing drawn while it loads');
   t.images[0].onload();
   const at2 = t.draws.find((d) => d.canvas._t === 120);
   assert.ok(at2, 'scene 2:00 drawn');

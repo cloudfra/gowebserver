@@ -167,7 +167,7 @@ func TestThumbnailFFmpegVideo(t *testing.T) {
 	}
 	dir := t.TempDir()
 	video := filepath.Join(dir, "clip.mp4")
-	if out, err := exec.Command(bin, "-hide_banner", "-loglevel", "error", "-nostdin",
+	if out, err := exec.CommandContext(t.Context(), bin, "-hide_banner", "-loglevel", "error", "-nostdin", // #nosec G204 -- a command the test itself builds
 		"-f", "lavfi", "-i", "color=c=green:size=320x180:rate=10:duration=12",
 		"-c:v", "libx264", "-g", "30", "-pix_fmt", "yuv420p", video).CombinedOutput(); err != nil {
 		t.Skipf("cannot make a test video: %v: %s", err, out)
@@ -200,9 +200,7 @@ func TestThumbnailFFmpegFallsBack(t *testing.T) {
 	// An ffmpeg that lists encoders, and fails at everything else.
 	bin := filepath.Join(t.TempDir(), "ffmpeg")
 	script := "#!/bin/sh\ncase \"$*\" in *-encoders*) printf ' ------\\n V....D mjpeg  MJPEG\\n'; exit 0;; esac\nexit 1\n"
-	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeAt(t, bin, []byte(script), 0o700)
 	h, _ := newTestThumbnailHandler(t, fstest.MapFS{"a.jpg": {Data: encodeJPEG(t, stripes(40, 20))}}, bin)
 	if tools := waitForPhotoTools(t, h); !tools.jpeg || tools.webp {
 		t.Fatalf("photo tools = %+v, want JPEG decoding only", tools)

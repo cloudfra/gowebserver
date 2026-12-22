@@ -24,6 +24,8 @@ function createGrid(el) {
     rows = [];
     var y = 0;
     var narrow = width < 600;
+    // The listing's density makes tiles smaller or larger (util.js).
+    var scale = density().tile;
     var push = function (r) { r.y = y; y += r.h; rows.push(r); return rows.length - 1; };
 
     function section(kind, list, cols, gap, tileW, tileH) {
@@ -49,13 +51,13 @@ function createGrid(el) {
 
     if (vis.videos.length) {
       var vGap = narrow ? 6 : 12;
-      var vCols = Math.max(1, Math.round((width + vGap) / (narrow ? 360 : 400)));
+      var vCols = Math.max(1, Math.round((width + vGap) / ((narrow ? 360 : 400) * scale)));
       var vW = (width - vGap * (vCols - 1)) / vCols;
       section('video', vis.videos, vCols, vGap, vW, Math.round(vW * 9 / 16));
     }
     if (vis.photos.length) {
       var pGap = narrow ? 2 : 4;
-      var target = narrow ? 116 : width < 1100 ? 172 : 208;
+      var target = (narrow ? 116 : width < 1100 ? 172 : 208) * scale;
       var pCols = Math.max(3, Math.round((width + pGap) / (target + pGap)));
       var pW = (width - pGap * (pCols - 1)) / pCols;
       section('photo', vis.photos, pCols, pGap, pW, pW);
@@ -249,13 +251,21 @@ function createGrid(el) {
     accent.from('page', onScreen.map(function (el) { return { el: el, w: el === best ? 2 : 1 }; }));
   }
 
+  // The item of the row at the top of the window and how far into that
+  // row the window starts, for relayout to keep in place.
+  function anchorNow() {
+    if (!rows.length) return null;
+    var viewTop = scrollY - top();
+    var r = rows[rowAt(Math.max(0, viewTop))];
+    return r && r.items ? { item: r.items[0], offset: viewTop - r.y } : null;
+  }
+
+  // Lays the grid out again; keepAnchor true keeps the row at the top of
+  // the window there, and an anchor from anchorNow (read before something
+  // above the grid changed) keeps that one.
   function relayout(keepAnchor) {
-    var anchor = null, anchorOffset = 0;
-    if (keepAnchor && rows.length) {
-      var viewTop = scrollY - top();
-      var r = rows[rowAt(Math.max(0, viewTop))];
-      if (r && r.items) { anchor = r.items[0]; anchorOffset = viewTop - r.y; }
-    }
+    var at = keepAnchor === true ? anchorNow() : keepAnchor || null;
+    var anchor = at && at.item, anchorOffset = at ? at.offset : 0;
     mounted.forEach(unmountRow);
     mounted.clear();
     layout();
@@ -298,6 +308,12 @@ function createGrid(el) {
   }
 
   el.addEventListener('click', function (e) {
+    // The click a pull or a pinch ends in isn't the tile's.
+    if (swallow && performance.now() < swallow) {
+      swallow = 0;
+      e.preventDefault();
+      return;
+    }
     var play = e.target.closest('[data-play]');
     if (play) {
       var list = play.dataset.play === 'video' ? vis.videos : vis.photos;
@@ -307,6 +323,7 @@ function createGrid(el) {
     var a = e.target.closest('.tile');
     if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
+    if (a === framed) setFrame(null);
     var it = a._item;
     slideshow.open(it.video ? vis.videos : vis.photos, it.pos, a, false);
   });
@@ -332,6 +349,202 @@ function createGrid(el) {
     previewVideo(a, false);
   });
 
+  // ===== Pulling a tile off as a picture in picture (pip.js) =====
+  // With a mouse (or a pen: fine pointers only), the top TEAR_BAND px
+  // of a tile show a frame (.tear), and pressing there and pulling
+  // stretches a copy of its picture toward the pointer (pip.pull) until,
+  // TEAR_PX away (pip.js's PIP_TEAR_PX), it snaps free into a picture in
+  // picture the same pointer drags on. Let go of before then, it springs
+  // back. A press that doesn't move is a click, and opens the slideshow;
+  // one that pulled never does. On touch, two fingers on a tile spread
+  // LIFT times as far apart as they began lift it out the same way,
+  // centered on them; one finger never does (it scrolls, and a tap
+  // opens), nor does a pinch in. A focused tile's P lifts it where it
+  // is, as the item menu's Picture in picture does (select.js). None of
+  // it in the select mode (mode.js). The listeners are the grid's, for
+  // all of its tiles; a tile is only read from, never held: what comes
+  // off is a copy (tileSource).
+  // The click a pull let go of early ends in (the grid holds the
+  // pointer, so it's the grid's), until when it's swallowed. A pull that
+  // came free ends on its PIP, never here.
+  var swallow = 0;
+  // The tile showing its frame, the mouse's pull {id, x, y, a, pull},
+  // the touch pointers on tiles (id -> {x, y, a}), the pinch
+  // {a, ids, d0, pull}, and the fingers of a pinch that lifted a tile,
+  // while they're down (the first drags its PIP).
+  var framed = null, tearing = null, touches = new Map(), pinching = null, lifted = new Set();
+
+  function selecting() {
+    return typeof inMode === 'function' && inMode();
+  }
+
+  function setFrame(a) {
+    if (framed === a) return;
+    if (framed) framed.classList.remove('tear');
+    framed = a;
+    if (a) a.classList.add('tear');
+  }
+
+  function inBand(a, e) {
+    var y = e.clientY - a.getBoundingClientRect().top;
+    return y >= 0 && y < TEAR_BAND;
+  }
+
+  function tileOf(e) {
+    var a = e.target && e.target.closest ? e.target.closest('.tile') : null;
+    return a && a._item && el.contains(a) ? a : null;
+  }
+
+  // What a picture in picture of tile a is made from (pip.add): the
+  // item, its thumbnail if loaded, its ratio and box, and for a video
+  // where its hover preview was.
+  function tileSource(a) {
+    var it = a._item, r = a.getBoundingClientRect();
+    var img = a.querySelector('img'), v = a.querySelector('video');
+    var ready = !!img && a.classList.contains('ready');
+    var ratio = ready && img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight :
+      v && v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : r.width / r.height;
+    var at = v && (a._warm || a._plain) && v.currentTime > 0 ? v.currentTime : 0;
+    return {
+      kind: 'item', name: it.name, url: it.url, video: !!it.video, low: ready ? img.currentSrc || img.src : '',
+      ratio: ratio, at: at, rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+      item: { list: it.video ? vis.videos : vis.photos, pos: it.pos }
+    };
+  }
+
+  // Lifts the tile of item it into a picture in picture where it is.
+  function lift(it) {
+    var a = tileFor(it) || reveal(it);
+    return a ? pip.add(tileSource(a)) : null;
+  }
+
+  function untear() {
+    var t = tearing;
+    tearing = null;
+    if (!t) return;
+    if (t.pull) {
+      t.pull.back();
+      swallow = performance.now() + SWALLOW_MS;
+      try { el.releasePointerCapture(t.id); } catch (err) { }
+    }
+  }
+
+  function tearMove(e) {
+    var t = tearing, dx = e.clientX - t.x, dy = e.clientY - t.y, d = Math.sqrt(dx * dx + dy * dy);
+    // Not held any more (its pointerup was lost), or the tile's gone.
+    if (!(e.buttons & 1) || selecting() || !t.a.isConnected) { untear(); return; }
+    if (!t.pull) {
+      if (d < TEAR_SLOP) return;
+      setFrame(null);
+      t.pull = pip.pull(tileSource(t.a));
+      try { el.setPointerCapture(t.id); } catch (err) { }
+    }
+    e.preventDefault();
+    if (d < PIP_TEAR_PX) { t.pull.move(dx, dy); return; }
+    // Free: the PIP takes the pointer, and the click with it.
+    tearing = null;
+    t.pull.free({ id: t.id, x: t.x, y: t.y }, e);
+  }
+
+  function unpinch() {
+    var p = pinching;
+    pinching = null;
+    if (p && p.pull) p.pull.back();
+  }
+
+  function pinchDown(e, a) {
+    touches.forEach(function (t, id) { if (!t.a.isConnected) touches.delete(id); });
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY, a: a });
+    if (pinching || selecting()) return;
+    var ids = [];
+    touches.forEach(function (t, id) { if (t.a === a) ids.push(id); });
+    if (ids.length !== 2) return;
+    var p1 = touches.get(ids[0]), p2 = touches.get(ids[1]);
+    var d0 = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    if (d0 > 0) pinching = { a: a, ids: ids, d0: d0, pull: null };
+  }
+
+  function pinchMove(e) {
+    var t = touches.get(e.pointerId);
+    if (!t) return;
+    t.x = e.clientX;
+    t.y = e.clientY;
+    var p = pinching;
+    if (!p || p.ids.indexOf(e.pointerId) < 0) return;
+    if (selecting() || !p.a.isConnected) { unpinch(); return; }
+    var p1 = touches.get(p.ids[0]), p2 = touches.get(p.ids[1]);
+    var vx = p2.x - p1.x, vy = p2.y - p1.y, d = Math.hypot(vx, vy), k = d / p.d0;
+    e.preventDefault();
+    // Pinched in: nothing (what stretched settles).
+    if (k <= 1) { if (p.pull) p.pull.move(0, 0, true); return; }
+    if (!p.pull) p.pull = pip.pull(tileSource(p.a));
+    if (k < LIFT) { p.pull.move(vx / d * (d - p.d0), vy / d * (d - p.d0), true); return; }
+    // Free, over the fingers; the first goes on dragging it. They're
+    // the PIP's now: no longer counted on the tile.
+    pinching = null;
+    p.ids.forEach(function (id) { touches.delete(id); lifted.add(id); });
+    var at = { id: p.ids[0], x: p1.x, y: p1.y };
+    p.pull.free(at, { clientX: p1.x, clientY: p1.y }, { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 });
+  }
+
+  // Heard on the document: a finger may be lifted over a PIP that took
+  // it, and a pull's pointer over anything.
+  function pointerEnd(e) {
+    if (e.pointerType === 'touch') {
+      touches.delete(e.pointerId);
+      lifted.delete(e.pointerId);
+      if (pinching && pinching.ids.indexOf(e.pointerId) >= 0) unpinch();
+      return;
+    }
+    if (tearing && e.pointerId === tearing.id) untear();
+  }
+
+  el.addEventListener('pointerdown', function (e) {
+    swallow = 0;
+    var a = tileOf(e);
+    if (e.pointerType === 'touch') {
+      if (a) pinchDown(e, a);
+      return;
+    }
+    untear();
+    if (!a || e.button || selecting() || !finePointer.matches || !inBand(a, e)) return;
+    tearing = { id: e.pointerId, x: e.clientX, y: e.clientY, a: a, pull: null };
+  });
+  el.addEventListener('pointermove', function (e) {
+    if (e.pointerType === 'touch') { pinchMove(e); return; }
+    if (tearing && e.pointerId === tearing.id) { tearMove(e); return; }
+    if (e.buttons || selecting() || !finePointer.matches) { setFrame(null); return; }
+    var a = tileOf(e);
+    setFrame(a && inBand(a, e) ? a : null);
+  });
+  el.addEventListener('pointerout', function (e) {
+    if (framed && !framed.contains(e.relatedTarget)) setFrame(null);
+  });
+  doc.addEventListener('pointerup', pointerEnd, true);
+  doc.addEventListener('pointercancel', pointerEnd, true);
+  // A click anywhere else (a PIP's, a key's on another element) leaves
+  // no swallow armed for the grid's next one.
+  doc.addEventListener('click', function (e) {
+    if (!el.contains(e.target)) swallow = 0;
+  }, true);
+  // The tiles let one finger scroll (pan-y); while two pinch one, or the
+  // fingers that lifted it drag its PIP, the page doesn't scroll under
+  // them.
+  el.addEventListener('touchmove', function (e) {
+    if ((pinching || lifted.size) && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  // A tile is a link: pulled, it isn't dragged as one.
+  el.addEventListener('dragstart', function (e) {
+    if (tearing || framed) e.preventDefault();
+  });
+  el.addEventListener('keydown', function (e) {
+    if ((e.key !== 'p' && e.key !== 'P') || e.repeat || e.ctrlKey || e.metaKey || e.altKey || selecting()) return;
+    var a = e.target;
+    if (!a.classList || !a.classList.contains('tile') || !a._item) return;
+    e.preventDefault();
+    pip.add(tileSource(a));
+  });
+
   var lastWidth = 0;
   new ResizeObserver(function () {
     if (el.clientWidth !== lastWidth) { lastWidth = el.clientWidth; relayout(true); }
@@ -341,8 +554,10 @@ function createGrid(el) {
 
   return {
     relayout: relayout,
+    anchor: anchorNow,
     render: render,
     reveal: reveal,
+    lift: lift,
     labelAt: labelAt,
     setFast: function (v) { pinned = fast = v; if (!v) schedule(); },
     // Drops every hover preview, for the slideshow, whose videos come
@@ -362,6 +577,12 @@ function createGrid(el) {
 
 // How long after a scroll event the page still counts as scrolling.
 var SCROLL_SETTLE = 150;
+
+// A tile's frame: its top TEAR_BAND px, for a mouse. A press there
+// moving TEAR_SLOP px starts the pull. Two fingers spread LIFT times as
+// far apart lift a tile. The click a pull ends in comes within
+// SWALLOW_MS of it.
+var TEAR_BAND = 28, TEAR_SLOP = 3, LIFT = 1.15, SWALLOW_MS = 1000;
 
 // Shows tile a's picture (cls is ready) or placeholder (err). A
 // picture fades in, and quickly (.quick) while the page is scrolling:

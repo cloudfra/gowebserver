@@ -60,7 +60,7 @@ test('slash focuses the filter, unless typing or in a dialog', () => {
   const t = setup();
   const doc = t.pg.document;
   assert.equal(doc.body.fire('keydown', { key: '/' }).defaultPrevented, true);
-  assert.equal(doc.activeElement, t.input);
+  assert.ok(doc.activeElement === t.input);
   assert.equal(t.input.fire('keydown', { key: '/' }).defaultPrevented, false, 'a slash typed into the filter is a slash');
 
   doc.activeElement = doc.body;

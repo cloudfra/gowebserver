@@ -46,6 +46,7 @@ func TestEmptyConfig(t *testing.T) {
 func TestPopulatedConfig(t *testing.T) {
 	conf := &Config{
 		Verbose: true,
+		QRCode:  true,
 		Serve: []Serve{{
 			Source:   "/home/folder",
 			Endpoint: "/serving",
@@ -89,6 +90,25 @@ func TestPopulatedConfig(t *testing.T) {
 			CachePath: "/var/cache/gowebserver/thumbnails.db",
 		},
 		Debug: Debug{Endpoint: "/debugging", Shutdown: true, Diagnostics: "/var/log/gowebserver-diagnostics.log"},
+		Write: Write{
+			Enabled:        true,
+			AllowedOrigins: []string{"https://files.example.com"},
+			Delete:         WriteDelete{Enabled: true},
+			Rename: WriteRename{
+				Enabled: true,
+				Zone:    "Europe/Paris",
+				Rules: []RenameRule{
+					{File: RenameFiles{"images"}, Pattern: "YYYY-MM-DD $original"},
+					{File: RenameFiles{".xlsx", ".docx"}, Pattern: "$original"},
+				},
+			},
+			Mkdir: WriteMkdir{Enabled: true},
+		},
+		WebDAV: WebDAV{
+			Enabled:  true,
+			Path:     "/webdav",
+			ReadOnly: true,
+		},
 	}
 
 	if diff := cmp.Diff(populatedConfigYaml, conf.String(), gowsTesting.IgnoreCarriageReturns()); diff != "" {
@@ -168,6 +188,7 @@ func TestPopulatedYamlConfig(t *testing.T) {
 
 	want := &Config{
 		Verbose: true,
+		QRCode:  true,
 		Serve: []Serve{
 			{
 				Source:   "/home/folder",
@@ -215,6 +236,25 @@ func TestPopulatedYamlConfig(t *testing.T) {
 			CachePath: "/var/cache/gowebserver/thumbnails.db",
 		},
 		Debug: Debug{Endpoint: "/debugging", Shutdown: true, Diagnostics: "/var/log/gowebserver-diagnostics.log"},
+		Write: Write{
+			Enabled:        true,
+			AllowedOrigins: []string{"https://files.example.com"},
+			Delete:         WriteDelete{Enabled: true},
+			Rename: WriteRename{
+				Enabled: true,
+				Zone:    "Europe/Paris",
+				Rules: []RenameRule{
+					{File: RenameFiles{"images"}, Pattern: "YYYY-MM-DD $original"},
+					{File: RenameFiles{".xlsx", ".docx"}, Pattern: "$original"},
+				},
+			},
+			Mkdir: WriteMkdir{Enabled: true},
+		},
+		WebDAV: WebDAV{
+			Enabled:  true,
+			Path:     "/webdav",
+			ReadOnly: true,
+		},
 	}
 
 	if diff := cmp.Diff(want, got, gowsTesting.IgnoreCarriageReturns()); diff != "" {
@@ -272,6 +312,8 @@ func TestDefaultConfiguration(t *testing.T) {
 		Thumbnails: Thumbnails{
 			Enabled: true,
 		},
+		Write:  Write{Delete: WriteDelete{Undo: 15 * time.Second}},
+		WebDAV: WebDAV{Path: webDAVDefaultPath},
 	}
 
 	if diff := cmp.Diff(want, got, gowsTesting.IgnoreCarriageReturns()); diff != "" {
@@ -321,5 +363,273 @@ func TestMovedSettings(t *testing.T) {
 		if err := loadWithConfigFile(filename, &Config{}); err != nil {
 			t.Errorf("loading %q: %v", ok, err)
 		}
+	}
+}
+
+func TestWriteConfigDefaultsOff(t *testing.T) {
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(Write{Delete: WriteDelete{Undo: 15 * time.Second}}, got.Write); diff != "" {
+		t.Errorf("default Write mismatch (-want +got):\n%s", diff)
+	}
+	if got.Write.DeleteOn() {
+		t.Error("DeleteOn() = true by default")
+	}
+}
+
+func writeConfigFromYAML(t *testing.T, contents string) *Config {
+	t.Helper()
+	filename := filepath.Join(t.TempDir(), "config.yaml")
+	gowsTesting.MustFile(t, filename, []byte(contents))
+	got := &Config{}
+	if err := loadWithConfigFile(filename, got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestWriteConfigYAML(t *testing.T) {
+	got := writeConfigFromYAML(t, `
+write:
+  enabled: true
+  allowedOrigins: [https://a.example]
+  delete:
+    enabled: true
+`)
+	want := Write{
+		Enabled:        true,
+		AllowedOrigins: []string{"https://a.example"},
+		Delete:         WriteDelete{Enabled: true},
+	}
+	if diff := cmp.Diff(want, got.Write); diff != "" {
+		t.Errorf("Write mismatch (-want +got):\n%s", diff)
+	}
+	if !got.Write.DeleteOn() {
+		t.Error("DeleteOn() = false, want true")
+	}
+}
+
+func TestWriteDeleteNeedsMaster(t *testing.T) {
+	got := writeConfigFromYAML(t, `
+write:
+  enabled: false
+  delete:
+    enabled: true
+`)
+	if got.Write.DeleteOn() {
+		t.Error("DeleteOn() = true with write.enabled false")
+	}
+}
+
+func TestWriteConfigString(t *testing.T) {
+	s := (&Config{}).String()
+	for _, want := range []string{"write:", "delete:", "allowedOrigins:"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("String() lacks %q:\n%s", want, s)
+		}
+	}
+}
+
+func TestWriteAllowedOriginsFlag(t *testing.T) {
+	old := *writeAllowedOriginsFlag
+	t.Cleanup(func() { *writeAllowedOriginsFlag = old })
+	*writeAllowedOriginsFlag = "https://a.example,, https://b.example ,"
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"https://a.example", "https://b.example"}
+	if diff := cmp.Diff(want, got.Write.AllowedOrigins); diff != "" {
+		t.Errorf("AllowedOrigins mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestWriteDeleteUndoDefault(t *testing.T) {
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := 15 * time.Second; got.Write.Delete.Undo != want {
+		t.Errorf("default Undo = %v, want %v", got.Write.Delete.Undo, want)
+	}
+}
+
+func TestWriteDeleteUndoYAML(t *testing.T) {
+	for yamlValue, want := range map[string]time.Duration{"3s": 3 * time.Second, "0s": 0} {
+		got := writeConfigFromYAML(t, "write:\n  delete:\n    undo: "+yamlValue+"\n")
+		if got.Write.Delete.Undo != want {
+			t.Errorf("undo: %s gave %v, want %v", yamlValue, got.Write.Delete.Undo, want)
+		}
+	}
+}
+
+func TestWriteDeleteUndoFlag(t *testing.T) {
+	old := *writeDeleteUndoFlag
+	t.Cleanup(func() { *writeDeleteUndoFlag = old })
+	*writeDeleteUndoFlag = 2 * time.Second
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := 2 * time.Second; got.Write.Delete.Undo != want {
+		t.Errorf("Undo = %v, want %v", got.Write.Delete.Undo, want)
+	}
+}
+
+func TestWriteDeleteUndoNegative(t *testing.T) {
+	t.Run("flag", func(t *testing.T) {
+		old := *writeDeleteUndoFlag
+		t.Cleanup(func() { *writeDeleteUndoFlag = old })
+		*writeDeleteUndoFlag = -time.Second
+		_, err := loadFromFlags()
+		if err == nil || !strings.Contains(err.Error(), "write.delete.undo") {
+			t.Errorf("negative flag: err = %v, want one naming write.delete.undo", err)
+		}
+	})
+	t.Run("yaml", func(t *testing.T) {
+		oldFile := *configFileFlag
+		t.Cleanup(func() { *configFileFlag = oldFile })
+		filename := filepath.Join(t.TempDir(), "config.yaml")
+		gowsTesting.MustFile(t, filename, []byte("write:\n  delete:\n    undo: -1s\n"))
+		*configFileFlag = filename
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "write.delete.undo") {
+			t.Errorf("negative YAML: err = %v, want one naming write.delete.undo", err)
+		}
+	})
+}
+
+func TestAuthConfigDefaultsOff(t *testing.T) {
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(Auth{}, got.Auth); diff != "" {
+		t.Errorf("default Auth mismatch (-want +got):\n%s", diff)
+	}
+	if got.Auth.On() {
+		t.Error("On() = true by default")
+	}
+}
+
+func TestAuthConfigYAML(t *testing.T) {
+	got := writeConfigFromYAML(t, `
+auth:
+  username: files
+  password: hunter2
+  apiKey: share-key
+`)
+	want := Auth{Username: "files", Password: "hunter2", APIKey: "share-key"}
+	if diff := cmp.Diff(want, got.Auth); diff != "" {
+		t.Errorf("Auth mismatch (-want +got):\n%s", diff)
+	}
+	if !got.Auth.BasicOn() || !got.Auth.APIKeyOn() || !got.Auth.On() {
+		t.Errorf("BasicOn() = %v, APIKeyOn() = %v, On() = %v, want all true", got.Auth.BasicOn(), got.Auth.APIKeyOn(), got.Auth.On())
+	}
+}
+
+func TestAuthFlags(t *testing.T) {
+	oldUser, oldPass, oldKey := *authUsernameFlag, *authPasswordFlag, *authAPIKeyFlag
+	t.Cleanup(func() {
+		*authUsernameFlag, *authPasswordFlag, *authAPIKeyFlag = oldUser, oldPass, oldKey
+	})
+	*authUsernameFlag = "files"
+	*authPasswordFlag = "hunter2"
+	*authAPIKeyFlag = "share-key"
+
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Auth{Username: "files", Password: "hunter2", APIKey: "share-key"}
+	if diff := cmp.Diff(want, got.Auth); diff != "" {
+		t.Errorf("Auth mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// A credential that is only half set reads as Basic Auth being on while it
+// is off, so it stops the server instead.
+func TestAuthHalfCredential(t *testing.T) {
+	t.Run("flag", func(t *testing.T) {
+		oldUser := *authUsernameFlag
+		t.Cleanup(func() { *authUsernameFlag = oldUser })
+		*authUsernameFlag = "files"
+		_, err := loadFromFlags()
+		if err == nil || !strings.Contains(err.Error(), "auth.password") {
+			t.Errorf("username without a password: err = %v, want one naming auth.password", err)
+		}
+	})
+	t.Run("yaml", func(t *testing.T) {
+		oldFile := *configFileFlag
+		t.Cleanup(func() { *configFileFlag = oldFile })
+		filename := filepath.Join(t.TempDir(), "config.yaml")
+		gowsTesting.MustFile(t, filename, []byte("auth:\n  password: hunter2\n"))
+		*configFileFlag = filename
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "auth.username") {
+			t.Errorf("password without a username: err = %v, want one naming auth.username", err)
+		}
+	})
+}
+
+// The config is logged with -verbose, so the secrets must not be in how it
+// renders; the values they stand for stay as they were loaded.
+func TestAuthSecretsOutOfConfigString(t *testing.T) {
+	conf := &Config{Auth: Auth{Username: "files", Password: "hunter2", APIKey: "share-key"}}
+	s := conf.String()
+	for _, secret := range []string{"hunter2", "share-key"} {
+		if strings.Contains(s, secret) {
+			t.Errorf("String() renders the secret %q:\n%s", secret, s)
+		}
+	}
+	if !strings.Contains(s, "username: files") || !strings.Contains(s, redactedSecret) {
+		t.Errorf("String() lacks the username and %s:\n%s", redactedSecret, s)
+	}
+	if conf.Auth.Password != "hunter2" || conf.Auth.APIKey != "share-key" {
+		t.Errorf("String() changed the config: %+v", conf.Auth)
+	}
+}
+
+func TestWebDAVConfigDefaultsOff(t *testing.T) {
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(WebDAV{Path: webDAVDefaultPath}, got.WebDAV); diff != "" {
+		t.Errorf("default WebDAV mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestWebDAVConfigYAML(t *testing.T) {
+	got := writeConfigFromYAML(t, `
+webdav:
+  enabled: true
+  path: /dav
+  readOnly: true
+`)
+	want := WebDAV{Enabled: true, Path: "/dav", ReadOnly: true}
+	if diff := cmp.Diff(want, got.WebDAV); diff != "" {
+		t.Errorf("WebDAV mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestWebDAVFlags(t *testing.T) {
+	oldEnabled, oldPath, oldReadOnly := *webDAVEnabledFlag, *webDAVPathFlag, *webDAVReadOnlyFlag
+	t.Cleanup(func() {
+		*webDAVEnabledFlag, *webDAVPathFlag, *webDAVReadOnlyFlag = oldEnabled, oldPath, oldReadOnly
+	})
+	*webDAVEnabledFlag = true
+	*webDAVPathFlag = "/dav"
+	*webDAVReadOnlyFlag = true
+
+	got, err := loadFromFlags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := WebDAV{Enabled: true, Path: "/dav", ReadOnly: true}
+	if diff := cmp.Diff(want, got.WebDAV); diff != "" {
+		t.Errorf("WebDAV mismatch (-want +got):\n%s", diff)
 	}
 }

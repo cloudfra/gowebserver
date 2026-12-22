@@ -100,7 +100,7 @@ test('the panel asks for nothing until it is opened, then for the slide on scree
   assert.ok(t.body.querySelector('.ssi-skel'), 'a placeholder while it loads');
   await t.flush();
   assert.deepEqual(t.infos(), ['p1.jpg?info']);
-  assert.equal(t.body.querySelector('.ssi-skel'), null);
+  assert.ok(t.body.querySelector('.ssi-skel') === null);
 });
 
 test('it shows the place first, then the date, name and size, and the details after, unfolded', async () => {

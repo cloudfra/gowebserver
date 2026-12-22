@@ -326,11 +326,6 @@ func TestWriteSensorFixture(t *testing.T) {
 		t.Skip("set GOWS_WRITE_MEDIA_FIXTURES to remake the fixtures")
 	}
 	dir := filepath.Join("..", "..", "internal", "gowebserver", "testing", "media")
-	src, err := os.ReadFile(filepath.Join(dir, "night-walk.mp4"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, sensorFixtureName), sensorVideo(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	src := readInRoot(t, dir, "night-walk.mp4")
+	writeInRoot(t, dir, sensorFixtureName, sensorVideo(src), 0o0600)
 }

@@ -17,27 +17,88 @@ function label(s) { s = decode(s); return s.slice(-2) === '.d' ? s.slice(0, -2) 
 var SEP ='<svg class="sep" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg>';
 
 // ===== Theme =====
+// The button switches between light and dark. A choice that's the
+// system's own isn't kept: the page goes back to following the system
+// (no data-theme), so it changes when the system does. A choice against
+// the system is kept (gows-theme, which the page's <head> applies before
+// it draws) until the button is pressed again or the system comes round
+// to it. The new theme is revealed through a circle that grows from the
+// button over the page (a view transition); without view transitions,
+// or with reduced motion asked for, it just changes.
 (function () {
   var btn = $('theme');
-  var modes = ['auto', 'light', 'dark'];
-  var labels = { auto: 'Theme: automatic', light: 'Theme: light', dark: 'Theme: dark' };
+  var dark = matchMedia('(prefers-color-scheme: dark)');
+  var reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  // How long the circle takes to cover the page.
+  var WIPE = 550;
+  var labels = { light: 'Switch to dark theme', dark: 'Switch to light theme' };
   var icons = {
-    auto: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 010 16z" fill="currentColor"/></svg>',
     light: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
     dark: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/></svg>'
   };
-  function apply(mode) {
-    if (mode === 'auto') delete root.dataset.theme; else root.dataset.theme = mode;
+  function system() { return dark.matches ? 'dark' : 'light'; }
+  // The theme the page shows.
+  function shown() { return root.dataset.theme === 'light' || root.dataset.theme === 'dark' ? root.dataset.theme : system(); }
+  // Shows mode: kept only when it isn't the system's.
+  function set(mode) {
+    if (mode === system()) {
+      delete root.dataset.theme;
+      store('gows-theme', null);
+    } else {
+      root.dataset.theme = mode;
+      store('gows-theme', mode);
+    }
+    draw();
+  }
+  // The button shows the theme the page has, and says what it switches to.
+  function draw() {
+    var mode = shown();
     btn.innerHTML = icons[mode];
     btn.setAttribute('aria-label', labels[mode]);
     btn.title = labels[mode];
   }
-  var mode = root.dataset.theme || 'auto';
-  apply(mode);
+  // Runs change, revealing what it does through a circle growing from
+  // the button.
+  function wipe(change) {
+    if (!doc.startViewTransition || reduced.matches) { change(); return; }
+    var r = btn.getBoundingClientRect();
+    var x = r.left + r.width / 2, y = r.top + r.height / 2;
+    var w = window.innerWidth, h = window.innerHeight;
+    // To the window's farthest corner.
+    var far = Math.ceil(Math.sqrt(Math.pow(Math.max(x, w - x), 2) + Math.pow(Math.max(y, h - y), 2)));
+    var at = ' at ' + Math.round(x) + 'px ' + Math.round(y) + 'px)';
+    // The class keeps the browser's own cross-fade off (page-theme.css).
+    root.classList.add('theme-wipe');
+    var t;
+    try {
+      t = doc.startViewTransition(change);
+    } catch (e) {
+      root.classList.remove('theme-wipe');
+      change();
+      return;
+    }
+    t.ready.then(function () {
+      root.animate({ clipPath: ['circle(0px' + at, 'circle(' + far + 'px' + at] }, {
+        duration: WIPE,
+        easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
+        pseudoElement: '::view-transition-new(root)',
+      });
+    }).catch(function () { });
+    t.finished.then(done, done);
+    function done() { root.classList.remove('theme-wipe'); }
+  }
+
+  // A choice kept from before that's now the system's own: follow it.
+  if (root.dataset.theme === system()) set(system());
+  else draw();
   btn.addEventListener('click', function () {
-    mode = modes[(modes.indexOf(mode) + 1) % modes.length];
-    store('gows-theme', mode === 'auto' ? null : mode);
-    apply(mode);
+    var next = shown() === 'dark' ? 'light' : 'dark';
+    wipe(function () { set(next); });
+  });
+  // The system changed: a kept choice it has come round to is let go.
+  dark.addEventListener('change', function () {
+    if (root.dataset.theme === system()) set(system());
+    else draw();
   });
 })();
 

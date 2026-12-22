@@ -74,7 +74,7 @@ func readSubfolders(fsys fs.FS, dir, sortBy string) ([]subfolder, error) {
 			// As serveListing has it: one it can't stat is new.
 			entry.ModTime = now
 			if info, err := e.Info(); err == nil {
-				entry.Size = uint64(info.Size())
+				entry.Size = uint64(info.Size()) // #nosec G115 -- a file's size is not negative
 				entry.ModTime = info.ModTime()
 			}
 		}

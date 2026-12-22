@@ -59,12 +59,12 @@ func run(out, cache, source string) error {
 
 // copyFile copies src to dst, executable, replacing dst whole.
 func copyFile(src, dst string) (err error) {
-	in, err := os.Open(src)
+	in, err := os.Open(src) // #nosec G304 -- the file the tool is told to install
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, in.Close()) }()
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o0750); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(dst), ".ffmpeg-*")

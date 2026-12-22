@@ -33,7 +33,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -107,7 +107,7 @@ func setupMonitoring(m Monitoring, debugEndpoint string) (*monitoringContext, er
 
 		if err := runtime.Start(
 			runtime.WithMeterProvider(promProvider),
-			runtime.WithMinimumReadMemStatsInterval(10*time.Second),
+			runtime.WithMinimumRefreshInterval(10*time.Second),
 		); err != nil {
 			mc.shutdown()
 			return nil, err

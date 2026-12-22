@@ -27,7 +27,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-const testFileMode = os.FileMode(0o644)
+const testFileMode = os.FileMode(0o0600)
 
 var (
 	//go:embed nodir-testassets.zip
@@ -178,7 +178,7 @@ func mustWriteTempFileWithName(tb testing.TB, filename string, content []byte) s
 
 func assertFile(tb testing.TB, filename string, want []byte) {
 	tb.Helper()
-	got, err := os.ReadFile(filename)
+	got, err := os.ReadFile(filename) // #nosec G304 -- a file the test asked for
 	if err != nil {
 		tb.Error(err)
 	}

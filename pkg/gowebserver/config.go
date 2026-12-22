@@ -35,6 +35,7 @@ var (
 	servePathFlag  = flag.String("servepath", "/", "The HTTP/HTTPS serving root path for the hosted path.")
 	configFileFlag = flag.String("configfile", "", "YAML formatted configuration file. (overrides flag values)")
 	verboseFlag    = flag.Bool("verbose", false, "Print out extra information.")
+	qrCodeFlag     = flag.Bool("qrcode", false, "Print a QR code of the LAN address on startup, for a phone to scan.")
 
 	// Upload Flags
 	uploadPathFlag     = flag.String("upload.path", "uploaded-files", "Local filesystem path where uploaded files are placed.")
@@ -73,6 +74,25 @@ var (
 	// Thumbnail Flags
 	thumbnailsEnabledFlag   = flag.Bool("thumbnails.enabled", true, "Serve resized images and video frames when a file is requested with width or height query parameters.")
 	thumbnailsCachePathFlag = flag.String("thumbnails.cachepath", "", "BoltDB file that caches thumbnails across restarts. Empty uses <user cache dir>/gowebserver/thumbnails.db; \"memory:\" keeps them in memory only.")
+
+	// Auth Flags
+	authUsernameFlag = flag.String("auth.username", "", "Username for HTTP Basic Auth. Needs -auth.password. Empty turns Basic Auth off.")
+	authPasswordFlag = flag.String("auth.password", "", "Password for HTTP Basic Auth. Needs -auth.username. Empty turns Basic Auth off.")
+	authAPIKeyFlag   = flag.String("auth.apikey", "", "Static key a client must send in the X-API-Key header to be let in. Empty turns it off.")
+
+	// WebDAV Flags
+	webDAVEnabledFlag  = flag.Bool("webdav.enabled", false, "Serve the first local served folder over WebDAV, so it can be mounted as a network drive.")
+	webDAVPathFlag     = flag.String("webdav.path", "/webdav/", "The URL path for the WebDAV endpoint. Needs -webdav.enabled.")
+	webDAVReadOnlyFlag = flag.Bool("webdav.readonly", false, "Serve WebDAV read-only: PUT, DELETE, MKCOL, PROPPATCH, MOVE and COPY answer 403. Needs -webdav.enabled.")
+
+	// Write Flags
+	writeEnabledFlag        = flag.Bool("write.enabled", false, "Allow changes to served folders (the master switch for -write.delete.enabled). Without -auth.username/-auth.password or -auth.apikey there is no login: put the server behind a proxy that controls access.")
+	writeAllowedOriginsFlag = flag.String("write.allowedorigins", "", "Comma-separated origins (scheme://host[:port]) besides the server's own that may make write requests.")
+	writeDeleteEnabledFlag  = flag.Bool("write.delete.enabled", false, "Allow moving files and folders to the trash. Requires -write.enabled.")
+	writeDeleteUndoFlag     = flag.Duration("write.delete.undo", defaultDeleteUndo, "How long a delete waits, undoable, before it goes to the trash; 0: at once.")
+	writeRenameEnabledFlag  = flag.Bool("write.rename.enabled", false, "Allow renaming files to a name taken from their metadata. Requires -write.enabled.")
+	writeRenameZoneFlag     = flag.String("write.rename.zone", "", "Time zone (an IANA name, Europe/Paris) for the dates files store as UTC only; empty: the server's zone.")
+	writeMkdirEnabledFlag   = flag.Bool("write.mkdir.enabled", false, "Allow making a new folder from a selection and moving the selection into it. Requires -write.enabled.")
 )
 
 // HTTP holds the configuration for HTTP serving.
@@ -131,6 +151,7 @@ type Metrics struct {
 // Config is the root of the server configuration.
 type Config struct {
 	Verbose           bool    `yaml:"verbose"`
+	QRCode            bool    `yaml:"qrcode"`
 	Serve             []Serve `yaml:"serve"`
 	ConfigurationFile string  `yaml:"-"`
 
@@ -141,6 +162,179 @@ type Config struct {
 	FFmpeg     FFmpeg     `yaml:"ffmpeg"`
 	Thumbnails Thumbnails `yaml:"thumbnails"`
 	Debug      Debug      `yaml:"debug"`
+	Write      Write      `yaml:"write"`
+	Auth       Auth       `yaml:"auth"`
+	WebDAV     WebDAV     `yaml:"webdav"`
+}
+
+// WebDAV configures serving the first local served folder over WebDAV, so
+// it can be mounted as a network drive from Windows, macOS or Linux. It's
+// off unless enabled, and its requests pass through [Auth] like every
+// other endpoint.
+type WebDAV struct {
+	// Enabled turns the WebDAV endpoint on.
+	Enabled bool `yaml:"enabled"`
+	// Path is the URL path prefix served; empty uses /webdav/.
+	Path string `yaml:"path"`
+	// ReadOnly answers the methods that change files — PUT, DELETE,
+	// MKCOL, PROPPATCH, MOVE, COPY — with 403.
+	ReadOnly bool `yaml:"readOnly"`
+}
+
+// Auth configures who may reach the server: HTTP Basic Auth, a static API
+// key, both, or neither. It covers every endpoint but the metrics path, so
+// Prometheus can still scrape; see auth.go.
+type Auth struct {
+	// Username and Password are the HTTP Basic Auth credentials. Both are
+	// needed for Basic Auth, and each is a plain value: it shows in the
+	// command line and the configuration file.
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
+	// APIKey is the static key a client sends in the X-API-Key header.
+	APIKey string `yaml:"apiKey"`
+}
+
+// On is whether any access control is set.
+func (a Auth) On() bool {
+	return a.BasicOn() || a.APIKeyOn()
+}
+
+// BasicOn is whether HTTP Basic Auth is checked: both halves of the
+// credential are set.
+func (a Auth) BasicOn() bool {
+	return a.Username != "" && a.Password != ""
+}
+
+// APIKeyOn is whether the X-API-Key header is checked.
+func (a Auth) APIKeyOn() bool {
+	return a.APIKey != ""
+}
+
+// validate is an error for auth settings that can't be used: one half of
+// the Basic Auth credential without the other, which reads as Basic Auth
+// being on while it is off.
+func (a Auth) validate() error {
+	if (a.Username == "") == (a.Password == "") {
+		return nil
+	}
+	missing := "auth.password"
+	if a.Username == "" {
+		missing = "auth.username"
+	}
+	return fmt.Errorf("%s is missing: Basic Auth needs both a username and a password, and turns off with neither", missing)
+}
+
+// Write configures changes to served folders. All of it is off unless set,
+// and without [Auth] there is no login: it belongs behind a proxy that
+// controls access, or behind -auth.username/-auth.password or
+// -auth.apikey.
+type Write struct {
+	// Enabled is the master switch; each operation also needs its own.
+	Enabled bool `yaml:"enabled"`
+	// AllowedOrigins are the origins (scheme://host[:port]), besides the
+	// server's own, that may make write requests.
+	AllowedOrigins []string `yaml:"allowedOrigins"`
+	// Delete configures moving files and folders to the trash.
+	Delete WriteDelete `yaml:"delete"`
+	// Rename configures renaming files to a name taken from their
+	// metadata.
+	Rename WriteRename `yaml:"rename"`
+	// Mkdir configures making a new folder from a selection.
+	Mkdir WriteMkdir `yaml:"mkdir"`
+}
+
+// WriteMkdir configures making a new folder from a selection.
+type WriteMkdir struct {
+	Enabled bool `yaml:"enabled"`
+}
+
+// WriteRename configures renaming files to a name taken from their
+// metadata.
+type WriteRename struct {
+	Enabled bool `yaml:"enabled"`
+	// Zone is an IANA time zone name (Europe/Paris) used for the dates
+	// files store as UTC only; empty is the server's zone.
+	Zone string `yaml:"zone"`
+	// Rules give each kind of file its name pattern, first match wins;
+	// empty is the built-in rules. YAML only: a list doesn't fit a flag.
+	Rules []RenameRule `yaml:"rules"`
+}
+
+// RenameRule is the name pattern for a kind of file or a list of
+// extensions.
+type RenameRule struct {
+	// File is "images", "videos" or "audio", or extensions (".xlsx",
+	// case-insensitive); in YAML one string or a list.
+	File RenameFiles `yaml:"file"`
+	// Pattern is the new name without its extension: literal text,
+	// the date tokens YYYY, MM and DD, and the $ names of a rename.
+	Pattern string `yaml:"pattern"`
+}
+
+// RenameFiles is what a rule covers: a kind or extension, or a list of
+// them, as YAML allows either.
+type RenameFiles []string
+
+// UnmarshalYAML reads a rule's file as one string or a list.
+func (f *RenameFiles) UnmarshalYAML(node *yaml.Node) error {
+	var one string
+	if err := node.Decode(&one); err == nil {
+		*f = RenameFiles{one}
+		return nil
+	}
+	var list []string
+	if err := node.Decode(&list); err != nil {
+		return err
+	}
+	*f = list
+	return nil
+}
+
+// WriteDelete configures deleting to the trash.
+type WriteDelete struct {
+	Enabled bool `yaml:"enabled"`
+	// Undo is how long a delete waits, undoable, before it goes to the
+	// trash. 0 trashes at once; negative is an error.
+	Undo time.Duration `yaml:"undo"`
+}
+
+// defaultDeleteUndo is WriteDelete.Undo when none is set.
+const defaultDeleteUndo = 15 * time.Second
+
+// validate is an error for a setting that can't be used.
+func (c *Config) validate() error {
+	if c.Write.Delete.Undo < 0 {
+		return fmt.Errorf("write.delete.undo is %v, but can't be negative", c.Write.Delete.Undo)
+	}
+	if err := validateRename(c.Write.Rename); err != nil {
+		return err
+	}
+	if err := c.Auth.validate(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// DeleteOn is whether deleting is allowed: Enabled and Delete.Enabled.
+func (w Write) DeleteOn() bool {
+	return w.Enabled && w.Delete.Enabled
+}
+
+// RenameOn is whether renaming is allowed: Enabled and Rename.Enabled.
+func (w Write) RenameOn() bool {
+	return w.Enabled && w.Rename.Enabled
+}
+
+// MkdirOn is whether a selection can get a new folder: Enabled and
+// Mkdir.Enabled.
+func (w Write) MkdirOn() bool {
+	return w.Enabled && w.Mkdir.Enabled
+}
+
+// AnyOn is whether any operation is allowed: what the select mode, and so
+// FOLDER/?details, is for.
+func (w Write) AnyOn() bool {
+	return w.DeleteOn() || w.RenameOn() || w.MkdirOn()
 }
 
 // FFmpeg configures the ffmpeg binary used for video features.
@@ -182,12 +376,24 @@ type Serve struct {
 	Endpoint string `yaml:"endpoint"`
 }
 
-// String returns a string representation of the config.
+// redactedSecret stands in for a secret in the rendered config, so that
+// logging the config with -verbose doesn't print it.
+const redactedSecret = "[redacted]"
+
+// String returns a string representation of the config, with the auth
+// secrets replaced so they don't end up in the log.
 func (c *Config) String() string {
+	hidden := *c
+	if hidden.Auth.Password != "" {
+		hidden.Auth.Password = redactedSecret
+	}
+	if hidden.Auth.APIKey != "" {
+		hidden.Auth.APIKey = redactedSecret
+	}
 	b := &bytes.Buffer{}
 	e := yaml.NewEncoder(b)
 	e.SetIndent(2)
-	if err := e.Encode(c); err != nil {
+	if err := e.Encode(&hidden); err != nil {
 		return err.Error()
 	}
 	if err := e.Close(); err != nil {
@@ -214,11 +420,14 @@ func Load() (*Config, error) {
 			slog.Warn("Error Loading File", "error", err, "configFile", *configFileFlag)
 		}
 	}
+	if err := conf.validate(); err != nil {
+		return nil, err
+	}
 	return conf, nil
 }
 
 func loadWithConfigFile(filePath string, conf *Config) error {
-	contents, err := os.ReadFile(filePath)
+	contents, err := os.ReadFile(filePath) // #nosec G304 -- the configuration file named on the command line
 	if err != nil {
 		return err
 	}
@@ -288,8 +497,9 @@ func loadFromFlags() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Config{
+	conf := &Config{
 		Verbose:           *verboseFlag,
+		QRCode:            *qrCodeFlag,
 		Serve:             sl,
 		ConfigurationFile: *configFileFlag,
 		HTTP: HTTP{
@@ -336,7 +546,28 @@ func loadFromFlags() (*Config, error) {
 			Enabled:   *thumbnailsEnabledFlag,
 			CachePath: *thumbnailsCachePathFlag,
 		},
-	}, nil
+		Write: Write{
+			Enabled:        *writeEnabledFlag,
+			AllowedOrigins: splitList(*writeAllowedOriginsFlag),
+			Delete:         WriteDelete{Enabled: *writeDeleteEnabledFlag, Undo: *writeDeleteUndoFlag},
+			Rename:         WriteRename{Enabled: *writeRenameEnabledFlag, Zone: *writeRenameZoneFlag},
+			Mkdir:          WriteMkdir{Enabled: *writeMkdirEnabledFlag},
+		},
+		Auth: Auth{
+			Username: *authUsernameFlag,
+			Password: *authPasswordFlag,
+			APIKey:   *authAPIKeyFlag,
+		},
+		WebDAV: WebDAV{
+			Enabled:  *webDAVEnabledFlag,
+			Path:     *webDAVPathFlag,
+			ReadOnly: *webDAVReadOnlyFlag,
+		},
+	}
+	if err := conf.validate(); err != nil {
+		return nil, err
+	}
+	return conf, nil
 }
 
 func serveList(paths string, servePaths string) ([]Serve, error) {
@@ -356,4 +587,16 @@ func serveList(paths string, servePaths string) ([]Serve, error) {
 	}
 
 	return sl, nil
+}
+
+// splitList splits a comma-separated list, trimming each item and dropping
+// the empty ones. It returns nil for no items.
+func splitList(s string) []string {
+	var items []string
+	for _, item := range strings.Split(s, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			items = append(items, item)
+		}
+	}
+	return items
 }

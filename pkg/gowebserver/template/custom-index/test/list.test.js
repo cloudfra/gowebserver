@@ -38,7 +38,7 @@ function setup(files, opts) {
       return el;
     };
   }
-  const d = load(pg, ['custom-index/util.js', 'custom-index/data.js', 'custom-index/folders.js', 'custom-index/list.js'], ['applyFilter', 'fileList']);
+  const d = load(pg, ['custom-index/util.js', 'custom-index/data.js', 'custom-index/pip.js', 'custom-index/folders.js', 'custom-index/list.js'], ['applyFilter', 'fileList']);
   d.applyFilter('');
   const rows = () => body.querySelectorAll('.row');
   return {
@@ -80,7 +80,7 @@ test('a name is text, never markup', () => {
   const t = setup([[0, '%3Cb%3E', '<b>"x" & \'y\'', 'unknown', 1, '2024-01-01']]);
   const row = t.rows()[0];
   assert.equal(row.querySelector('.name').textContent, '<b>"x" & \'y\'');
-  assert.equal(row.querySelector('b'), null);
+  assert.ok(row.querySelector('b') === null);
   assert.equal(row.querySelector('.row-main').getAttribute('title'), '<b>"x" & \'y\'');
 });
 
@@ -189,11 +189,11 @@ test('the row with the keyboard focus stays in the page, at its place, while the
   assert.ok(row.classList.contains('parked'));
   assert.equal(row.style.top, 3 * 57 + 'px', 'at its place in the list');
   assert.ok(!t.list.rows().includes(row), 'outside the rows built');
-  assert.equal(t.pg.document.activeElement, row.querySelector('.row-main'), 'with the focus');
+  assert.ok(t.pg.document.activeElement === row.querySelector('.row-main'), 'with the focus');
   t.pg.scroll(0);
   assert.equal(t.list.rows()[3], row, 'back among them');
   assert.ok(!row.classList.contains('parked') && row.style.top === '');
-  assert.equal(t.pg.document.activeElement, row.querySelector('.row-main'));
+  assert.ok(t.pg.document.activeElement === row.querySelector('.row-main'));
 });
 
 test('a filter puts the focused row at its new place, or lets it go when it no longer shows', () => {
@@ -218,6 +218,6 @@ test('a parked row goes once the focus leaves it', () => {
   t.body.fire('focusout');
   t.pg.tick(0);
   assert.ok(!row.isConnected);
-  assert.equal(t.list.parked(), null);
+  assert.ok(t.list.parked() === null);
 });
 

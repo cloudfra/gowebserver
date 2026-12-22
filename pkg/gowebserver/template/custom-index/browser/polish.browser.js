@@ -130,10 +130,10 @@ test('the info panel is one solid panel, rounded, with a shadow; its close butto
   await p.waitForTimeout(450);
   const hover = await p.evaluate(() => {
     const btn = document.getElementById('ss-panel-close');
-    return { disc: getComputedStyle(btn, '::before').opacity, turn: getComputedStyle(btn.querySelector('svg')).rotate };
+    return { disc: getComputedStyle(btn, '::before').opacity, off: getComputedStyle(btn.querySelector('.i-x1')).animationName };
   });
   assert.equal(hover.disc, '1', 'a disc behind it');
-  assert.equal(hover.turn, '90deg', 'its X turns');
+  assert.equal(hover.off, 'x-tv-off-1', 'its X switches off like an old TV');
   assert.deepEqual(await rect(p, '#ss-panel-close'), x, 'its box the same');
   await p.click('#ss-panel-close');
   await p.waitForFunction(() => getComputedStyle(document.getElementById('ss-panel')).visibility === 'hidden');

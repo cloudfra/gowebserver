@@ -99,7 +99,7 @@ func parseISOBMFF(s *mediaSource, c *mediaCollector) error {
 			if err != nil {
 				return err
 			}
-			n, hl = int64(binary.BigEndian.Uint64(l)), 16
+			n, hl = int64(binary.BigEndian.Uint64(l)), 16 // #nosec G115 -- a size above MaxInt64 reads as a negative, and the length check below rejects the box
 		case 0:
 			n = s.size - s.pos + 8
 		}
@@ -372,7 +372,7 @@ func parseIloc(d []byte, item func(uint32) *heifItem) {
 		if !ok {
 			return
 		}
-		it := item(uint32(id))
+		it := item(uint32(id)) // #nosec G115 -- the identifier is read from at most four bytes
 		if v == 1 || v == 2 {
 			cm, ok := read(2)
 			if !ok {
@@ -400,7 +400,13 @@ func parseIloc(d []byte, item func(uint32) *heifItem) {
 			if !ok1 || !ok2 {
 				return
 			}
-			it.extents = append(it.extents, heifExtent{off: int64(base + off), n: int64(l)})
+			// An extent has to be a place and a length in a file: read back as
+			// an int64, further than that is a negative a reader would use as
+			// an offset.
+			if base > math.MaxInt64 || off > uint64(math.MaxInt64)-base || l > math.MaxInt64 {
+				continue
+			}
+			it.extents = append(it.extents, heifExtent{off: int64(base + off), n: int64(l)}) // #nosec G115 -- bounded by the test above
 		}
 	}
 }
@@ -510,6 +516,10 @@ func first(it *heifItem) int64 {
 // macEpoch is when MP4's times count from.
 var macEpoch = time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC)
 
+// macTimeMax is the largest MP4 time that still makes a date: seconds since
+// 1904 only stay inside a time.Duration to about the year 2176.
+const macTimeMax = 1 << 33
+
 type mp4Track struct {
 	handler, codec, lang string
 	width, height        float64
@@ -547,7 +557,7 @@ func parseMoov(c *mediaCollector, moov []byte) {
 			c.raw("moov/mvhd", "modification time", macTime(modified))
 			c.raw("moov/mvhd", "timescale", strconv.FormatUint(timescale, 10))
 			c.raw("moov/mvhd", "duration", strconv.FormatUint(duration, 10))
-			if created > 0 {
+			if created > 0 && created <= macTimeMax {
 				t := macEpoch.Add(time.Duration(created) * time.Second)
 				if t.Year() > 1970 {
 					c.tag("MP4", "Created", t.Format(time.RFC3339))
@@ -621,7 +631,7 @@ func parseTrak(d []byte) *mp4Track {
 			off = 52
 		}
 		if off+44 <= len(tk) {
-			a, b := int32(binary.BigEndian.Uint32(tk[off:])), int32(binary.BigEndian.Uint32(tk[off+4:]))
+			a, b := int32(binary.BigEndian.Uint32(tk[off:])), int32(binary.BigEndian.Uint32(tk[off+4:])) // #nosec G115 -- the matrix is signed fixed point
 			switch {
 			case a == 0 && b > 0:
 				t.rotation = 90
@@ -1030,12 +1040,16 @@ func mp3Frame(c *mediaCollector, b []byte, audioBytes int64) bool {
 			if d := float64(frames) * float64(samples) / float64(rate); d > 0 {
 				c.doc.Duration = math.Round(d*1000) / 1000
 				if string(b[x:x+4]) == "Xing" {
+					c.audioBps = int(float64(audioBytes) * 8 / d)
 					c.add("Audio", "Bit rate", "Variable, about "+strconv.Itoa(int(float64(audioBytes)*8/d/1000))+" kb/s")
 				}
 			}
 		}
 	}
 	c.add("Audio", "Bit rate", strconv.Itoa(kbps)+" kb/s")
+	if c.audioBps == 0 {
+		c.audioBps = kbps * 1000
+	}
 	if c.doc.Duration == 0 && kbps > 0 && audioBytes > 0 {
 		c.doc.Duration = math.Round(float64(audioBytes)*8/float64(kbps*1000)*1000) / 1000
 	}
@@ -1455,7 +1469,7 @@ func parseOgg(s *mediaSource, c *mediaCollector) error {
 		c.add("Audio", "Channels", channels(int(id[11])))
 		rate = int(binary.LittleEndian.Uint32(id[12:]))
 		if len(id) >= 24 {
-			if br := int(int32(binary.LittleEndian.Uint32(id[20:]))); br > 0 {
+			if br := int(int32(binary.LittleEndian.Uint32(id[20:]))); br > 0 { // #nosec G115 -- a signed bit rate, and only a positive one is used
 				c.add("Audio", "Bit rate", strconv.Itoa(br/1000)+" kb/s")
 			}
 		}
@@ -1486,7 +1500,7 @@ func parseOgg(s *mediaSource, c *mediaCollector) error {
 		if err := s.seek(s.size - back); err == nil {
 			if tail, err := s.bytes(back); err == nil {
 				if i := bytes.LastIndex(tail, []byte("OggS")); i >= 0 && i+14 <= len(tail) {
-					g := int64(binary.LittleEndian.Uint64(tail[i+6:]))
+					g := int64(binary.LittleEndian.Uint64(tail[i+6:])) // #nosec G115 -- a granule position that wrapped is negative, which the test below rejects
 					if d := float64(g-int64(preskip)) / float64(rate); g > 0 && d > 0 {
 						c.doc.Duration = math.Round(d*1000) / 1000
 					}

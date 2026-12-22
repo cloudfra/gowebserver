@@ -31,6 +31,15 @@ func previewBody(body []byte) string {
 }
 
 func TestWebServer_Serve_SpecialCharFiles(t *testing.T) {
+	// Five archives, each in a server of its own and decoded by its own
+	// reader, times GO_TEST_COUNT: with TestWebServer_Serve already out of the
+	// deflake pass, these five are the largest part left in it, and on a
+	// runner the pass is still past go test's ten minute default. The odd
+	// names are served in the short pass by the zip tests beside this one.
+	if testing.Short() {
+		t.Skip("over the deflake pass's ten minute budget")
+	}
+
 	specialPaths := []struct {
 		urlPath string
 		desc    string
@@ -67,7 +76,7 @@ func TestWebServer_Serve_SpecialCharFiles(t *testing.T) {
 			for _, sp := range specialPaths {
 				url := baseURL + sp.urlPath
 				t.Run(sp.desc, func(t *testing.T) {
-					resp, err := http.Get(url)
+					resp, err := getURL(t.Context(), http.DefaultClient, url)
 					if err != nil {
 						t.Fatalf("GET %s error: %v", url, err)
 					}
@@ -95,7 +104,7 @@ func TestWebServer_DirectoryWithHash_Redirect(t *testing.T) {
 	tmpDir := mustTempDir(t)
 
 	dirPath := filepath.Join(tmpDir, "test#dir")
-	if err := os.MkdirAll(dirPath, 0o766); err != nil {
+	if err := os.MkdirAll(dirPath, 0o0750); err != nil {
 		t.Fatal(err)
 	}
 	filePath := filepath.Join(dirPath, "file.txt")
@@ -119,7 +128,7 @@ func TestWebServer_DirectoryWithHash_Redirect(t *testing.T) {
 	}
 
 	// Access directory without trailing / to trigger redirect
-	resp, err := client.Get(baseURL + "/test%23dir")
+	resp, err := getURL(t.Context(), client, baseURL+"/test%23dir")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +147,7 @@ func TestWebServer_DirectoryWithHash_Redirect(t *testing.T) {
 	}
 
 	// Access with trailing / should work
-	resp2, err := http.Get(baseURL + "/test%23dir/")
+	resp2, err := getURL(t.Context(), http.DefaultClient, baseURL+"/test%23dir/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +161,7 @@ func TestWebServer_DirectoryWithHash_Redirect(t *testing.T) {
 	t.Logf("GET /test%%23dir/ => status %d, body length: %d", resp2.StatusCode, len(body2))
 
 	// Access file inside the directory
-	resp3, err := http.Get(baseURL + "/test%23dir/file.txt")
+	resp3, err := getURL(t.Context(), http.DefaultClient, baseURL+"/test%23dir/file.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +202,7 @@ func TestWebServer_NestedArchive_SpecialCharFiles(t *testing.T) {
 	for _, tp := range testPaths {
 		url := baseURL + tp.path
 		t.Run(tp.desc, func(t *testing.T) {
-			resp, err := http.Get(url)
+			resp, err := getURL(t.Context(), http.DefaultClient, url)
 			if err != nil {
 				t.Errorf("[%s] GET %s error: %v", tp.desc, url, err)
 				return
@@ -226,7 +235,7 @@ func TestWebServer_Serve_SpecialCharDirListing(t *testing.T) {
 	baseURL, closer := serveAsync(t, cfg)
 	defer closer()
 
-	resp, err := http.Get(baseURL + "/")
+	resp, err := getURL(t.Context(), http.DefaultClient, baseURL+"/")
 	if err != nil {
 		t.Fatalf("GET / error: %v", err)
 	}

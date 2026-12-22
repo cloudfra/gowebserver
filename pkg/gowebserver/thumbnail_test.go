@@ -106,7 +106,7 @@ func withOrientation(jpg []byte, o byte) []byte {
 	}
 	payload := append([]byte("Exif\x00\x00"), tiff...)
 	seg := make([]byte, 0, 4+len(payload))
-	seg = append(seg, 0xFF, 0xE1, byte((len(payload)+2)>>8), byte(len(payload)+2))
+	seg = append(seg, 0xFF, 0xE1, sz8((len(payload)+2)>>8), sz8(len(payload)+2))
 	seg = append(seg, payload...)
 	out := append([]byte{}, jpg[:2]...)
 	out = append(out, seg...)
@@ -740,19 +740,14 @@ func fakeFFmpeg(t *testing.T, frame image.Image, duration string) (bin, argsFile
 		// for want of an output, as ffmpeg does.
 		"case \"$*\" in *-frames:v*) ;; *) echo '  Duration: " + duration + ", start: 0.000000' >&2; exit 1;; esac\n" +
 		"cat '" + framePath + "'\n"
-	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeAt(t, bin, []byte(script), 0o700)
 	return bin, argsFile
 }
 
 // frameArgs returns the arguments of the runs that asked for a frame.
 func frameArgs(t *testing.T, argsFile string) []string {
 	t.Helper()
-	data, err := os.ReadFile(argsFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := readAt(t, argsFile)
 	var runs []string
 	for _, run := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 		if strings.Contains(run, "-frames:v") {
@@ -779,10 +774,7 @@ func TestThumbnailVideo(t *testing.T) {
 		if b := img.Bounds(); b.Dx() != 32 || b.Dy() != 18 {
 			t.Errorf("size = %dx%d, want 32x18", b.Dx(), b.Dy())
 		}
-		args, err := os.ReadFile(argsFile)
-		if err != nil {
-			t.Fatal(err)
-		}
+		args := readAt(t, argsFile)
 		if !strings.Contains(string(args), "-i pipe:0") {
 			t.Errorf("ffmpeg args %q: want the file piped to stdin", args)
 		}
@@ -803,20 +795,12 @@ func TestThumbnailVideo(t *testing.T) {
 		// Stands in for an MP4 with its index at the end: ffmpeg fails on a
 		// pipe but reads a file by path.
 		bin, argsFile := fakeFFmpeg(t, stripes(64, 36), "00:00:20.00")
-		script, err := os.ReadFile(bin)
-		if err != nil {
-			t.Fatal(err)
-		}
+		script := readAt(t, bin)
 		refusePipe := strings.Replace(string(script), "#!/bin/sh\n", "#!/bin/sh\ncase \"$*\" in *pipe:0*) cat > /dev/null; exit 1;; esac\n", 1)
-		if err := os.WriteFile(bin, []byte(refusePipe), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		writeAt(t, bin, []byte(refusePipe), 0o700)
 		h, _ := newTestThumbnailHandler(t, video, bin)
 		decodeThumb(t, thumbGet(t, h, "/clip.mp4?width=32", nil))
-		args, err := os.ReadFile(argsFile)
-		if err != nil {
-			t.Fatal(err)
-		}
+		args := readAt(t, argsFile)
 		if !strings.Contains(string(args), "gowebserver-video-") {
 			t.Errorf("ffmpeg args %q: want a temporary copy's path", args)
 		}
@@ -834,10 +818,7 @@ func TestThumbnailVideo(t *testing.T) {
 		bin, argsFile := fakeFFmpeg(t, stripes(64, 36), "00:00:20.00")
 		h, _ := newTestThumbnailHandler(t, os.DirFS(dir), bin)
 		decodeThumb(t, thumbGet(t, h, "/clip.mp4?width=32&height=32", nil))
-		args, err := os.ReadFile(argsFile)
-		if err != nil {
-			t.Fatal(err)
-		}
+		args := readAt(t, argsFile)
 		if !strings.Contains(string(args), "-i "+filepath.Join(dir, "clip.mp4")) {
 			t.Errorf("ffmpeg args %q: want the file's path so ffmpeg can seek", args)
 		}
@@ -855,18 +836,13 @@ func TestThumbnailVideo(t *testing.T) {
 	// does when asked to seek past the end.
 	noFrameExcept := func(t *testing.T, bin string, ok ...string) {
 		t.Helper()
-		script, err := os.ReadFile(bin)
-		if err != nil {
-			t.Fatal(err)
-		}
+		script := readAt(t, bin)
 		pattern := ""
 		for _, o := range ok {
 			pattern += "*'" + o + "'*) ;; "
 		}
 		only := strings.Replace(string(script), "cat > /dev/null\n", "cat > /dev/null\ncase \"$*\" in *-frames:v*) case \"$*\" in "+pattern+"*) exit 0;; esac;; esac\n", 1)
-		if err := os.WriteFile(bin, []byte(only), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		writeAt(t, bin, []byte(only), 0o700)
 	}
 
 	t.Run("a video shorter than that", func(t *testing.T) {

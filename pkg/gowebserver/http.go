@@ -62,8 +62,13 @@ func newHTTPReverseProxy(httpPath string, mc *monitoringContext) (http.Handler, 
 	}), nil
 }
 
+// isSupportedHTTP tells whether filePath names a server to serve by proxying,
+// which - like ufs, which opens anything without a scheme as a local file
+// system - only a scheme says: a local folder whose name merely begins with
+// the same letters ("httpdocs") is a folder.
 func isSupportedHTTP(filePath string) bool {
-	return strings.HasPrefix(strings.ToLower(filePath), "http")
+	p := strings.ToLower(filePath)
+	return strings.HasPrefix(p, "http://") || strings.HasPrefix(p, "https://")
 }
 
 func mustURLParse(u string) *url.URL {

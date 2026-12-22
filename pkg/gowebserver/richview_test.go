@@ -222,7 +222,7 @@ func TestRichViewHandler_InvalidTheme(t *testing.T) {
 // the prefix: /e/apps/README.md linked back to /apps/.
 func TestWebServer_ServePathPrefix_RelativeLinks(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "apps"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "apps"), 0o0750); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "apps", "README.md"), []byte("# hi\n"), 0o600); err != nil {
@@ -261,7 +261,7 @@ func TestWebServer_ServePathPrefix_RelativeLinks(t *testing.T) {
 	} {
 		t.Run(tc.reqPath, func(t *testing.T) {
 			reqURL := baseURL + tc.reqPath
-			resp, err := client.Get(reqURL)
+			resp, err := getURL(t.Context(), client, reqURL)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -278,7 +278,7 @@ func TestWebServer_ServePathPrefix_RelativeLinks(t *testing.T) {
 	}
 
 	reqURL := baseURL + "/e/apps/README.md?view=rich"
-	resp, err := http.Get(reqURL)
+	resp, err := getURL(t.Context(), http.DefaultClient, reqURL)
 	if err != nil {
 		t.Fatal(err)
 	}

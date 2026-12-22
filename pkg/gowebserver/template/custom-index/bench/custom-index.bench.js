@@ -49,7 +49,7 @@ function files(n) {
   const pg = page('<p id="summary"></p><p id="no-match"></p><div id="files-body"></div>', {
     globals: Object.assign(stubs(), { GOWS: { sort: 'name', thumbs: true, videoThumbs: true, files: files(N), media: media(N) }, grid: null }),
   });
-  const { applyFilter } = load(pg, FILES.concat('custom-index/folders.js', 'custom-index/list.js'), ['applyFilter']);
+  const { applyFilter } = load(pg, FILES.concat('custom-index/pip.js', 'custom-index/folders.js', 'custom-index/list.js'), ['applyFilter']);
   applyFilter('');
   let i = 0;
   // Alternates so each call is a new filter: one that hides most rows,
@@ -64,7 +64,7 @@ function files(n) {
   });
   const body = pg.document.getElementById('files-body');
   body.getBoundingClientRect = () => ({ top: 100 - pg.scrollY });
-  const l = load(pg, FILES.concat('custom-index/folders.js', 'custom-index/list.js'), ['fileList', 'applyFilter']);
+  const l = load(pg, FILES.concat('custom-index/pip.js', 'custom-index/folders.js', 'custom-index/list.js'), ['fileList', 'applyFilter']);
   l.applyFilter('');
   bench('ListBuild50k', () => l.fileList.relayout());
   let y = 0;
@@ -88,7 +88,7 @@ function files(n) {
   const el = pg.document.getElementById('media');
   el.clientWidth = 1280;
   el.getBoundingClientRect = () => ({ top: 100 - pg.scrollY });
-  const g = load(pg, FILES.concat('custom-index/grid.js'), ['grid', 'applyFilter']);
+  const g = load(pg, FILES.concat('custom-index/pip.js', 'custom-index/grid.js'), ['grid', 'applyFilter']);
   g.applyFilter('');
   bench('GridLayout50k', () => g.grid.relayout(false));
 

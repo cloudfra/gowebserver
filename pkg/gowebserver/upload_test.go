@@ -61,10 +61,7 @@ func TestUpload(t *testing.T) {
 
 	baseURL, closer := serveAsync(t, cfg)
 	defer closer()
-	fp, err := os.Open(zipPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	fp := openAt(t, zipPath)
 	defer gowsTesting.DeferClose(t, fp)()
 
 	req, err := newUploadFormRequest(ctx, baseURL+"/upload", "test.zip", fp, map[string]string{})
@@ -111,6 +108,76 @@ func TestUpload(t *testing.T) {
 	}
 }
 
+// Many files in one request used to keep every file handle open until the
+// request ended, because the loop deferred their Close calls to ServeHTTP.
+func TestUpload_ManyFilesInOneRequest(t *testing.T) {
+	ctx := t.Context()
+	tmpDir, closer, err := createTempDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closer()
+
+	cfg := &Config{
+		Serve: []Serve{
+			{
+				Source:   tmpDir,
+				Endpoint: "/",
+			},
+		},
+		Upload: Serve{
+			Source:   tmpDir,
+			Endpoint: "/upload",
+		},
+	}
+
+	baseURL, closer := serveAsync(t, cfg)
+	defer closer()
+
+	const count = 100
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	for i := range count {
+		part, err := writer.CreateFormFile(uploadFileFormName, fmt.Sprintf("note-%03d.txt", i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fmt.Fprintf(part, "contents of note %03d\n", i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/upload", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+
+	hc := &http.Client{}
+	resp, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeLogged(t, resp.Body)
+
+	if resp.StatusCode != http.StatusOK {
+		body, err := io.ReadAll(resp.Body)
+		t.Fatalf("http status code is '%d' (%q, %v), want %d", resp.StatusCode, body, err, http.StatusOK)
+	}
+
+	for i := range count {
+		name := fmt.Sprintf("note-%03d.txt", i)
+		got := readInRoot(t, tmpDir, name)
+		want := fmt.Sprintf("contents of note %03d\n", i)
+		if diff := cmp.Diff(want, string(got)); diff != "" {
+			t.Errorf("uploaded %s mismatch (-want +got):\n%s", name, diff)
+		}
+	}
+}
+
 func TestUpload_CrossOriginRejected(t *testing.T) {
 	ctx := t.Context()
 	zipPath := gowsTesting.MustZipFilePath(t)
@@ -135,10 +202,7 @@ func TestUpload_CrossOriginRejected(t *testing.T) {
 
 	baseURL, closer := serveAsync(t, cfg)
 	defer closer()
-	fp, err := os.Open(zipPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	fp := openAt(t, zipPath)
 	defer gowsTesting.DeferClose(t, fp)()
 
 	req, err := newUploadFormRequest(ctx, baseURL+"/upload", "evil.zip", fp, map[string]string{})
@@ -152,7 +216,7 @@ func TestUpload_CrossOriginRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer gowsTesting.DeferClose(t, resp.Body)()
+	defer closeLogged(t, resp.Body)
 
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("http status code is '%d', want %d", resp.StatusCode, http.StatusForbidden)
@@ -161,17 +225,10 @@ func TestUpload_CrossOriginRejected(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(tmpDir, "evil.zip")); !os.IsNotExist(err) {
 		t.Errorf("cross-origin upload should not have been written, stat err = %v", err)
 	}
-
-	if err := resp.Body.Close(); err != nil {
-		t.Errorf("cannot close response body, %s", err)
-	}
 }
 
 func sha256File(tb testing.TB, localPath string) string {
-	f, err := os.Open(localPath)
-	if err != nil {
-		tb.Fatal(err)
-	}
+	f := openAt(tb, localPath)
 	defer gowsTesting.DeferClose(tb, f)()
 
 	h := sha256.New()
