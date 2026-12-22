@@ -48,22 +48,22 @@ type webServerImpl struct {
 	certificateFilePath string
 	privateKeyFilePath  string
 	verbose             bool
-	uploadPath          string
-	uploadHTTPPath      string
-	enableDebugMethods  bool
-	diagnosticsPath     string
-	thumbnails          Thumbnails
-	monitoringCtx       *monitoringContext
-	requestMetrics      *requestMetrics
-	ffmpeg              *ffmpeg.FFmpeg // nil when ffmpeg is unavailable
-	write               Write
-	auth                Auth
-	webdav              WebDAV
-	qrCode              bool
-	certificateHosts    string
 	// secretGuard makes the guard of a tree of sources by mount point, nil
 	// when secrets are served.
-	secretGuard func(sources map[string]string) *secretGuard
+	secretGuard        func(sources map[string]string) *secretGuard
+	uploadPath         string
+	uploadHTTPPath     string
+	enableDebugMethods bool
+	diagnosticsPath    string
+	thumbnails         Thumbnails
+	monitoringCtx      *monitoringContext
+	requestMetrics     *requestMetrics
+	ffmpeg             *ffmpeg.FFmpeg // nil when ffmpeg is unavailable
+	write              Write
+	auth               Auth
+	webdav             WebDAV
+	qrCode             bool
+	certificateHosts   string
 
 	httpListenPort  int
 	httpsListenPort int
@@ -441,15 +441,15 @@ func New(conf *Config) (WebServer, error) {
 		uploadPath:          uploadPath,
 		uploadHTTPPath:      conf.Upload.Endpoint,
 		verbose:             conf.Verbose,
-		ffmpeg:              ff,
-		write:               conf.Write,
-		auth:                conf.Auth,
-		webdav:              conf.WebDAV,
-		qrCode:              conf.QRCode,
-		certificateHosts:    conf.HTTPS.Certificate.CertificateHosts,
 		secretGuard: func(sources map[string]string) *secretGuard {
 			return newSecretGuard(conf, sources)
 		},
+		ffmpeg:           ff,
+		write:            conf.Write,
+		auth:             conf.Auth,
+		webdav:           conf.WebDAV,
+		qrCode:           conf.QRCode,
+		certificateHosts: conf.HTTPS.Certificate.CertificateHosts,
 	}
 
 	return ws, nil
