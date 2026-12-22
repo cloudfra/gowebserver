@@ -556,7 +556,7 @@ test('a file the server won\'t take holds its place, red, until the panel goes',
     };
   });
   assert.equal(row.name, 'large.txt');
-  assert.match(row.words, /big|Couldn/i, 'why, in the row as well as the card: ' + row.words);
+  assert.match(row.words, /big|Couldn't/i, 'why, in the row as well as the card: ' + row.words);
   assert.equal(await p.evaluate(() => document.querySelectorAll('#files-body .row').length), 3, 'it keeps its place');
   assert.ok(row.top > before[before.length - 1].top, 'at the end of the list, where it sorts');
   await shot(p, 'list-refused', await bandOf(p, '#files'));
