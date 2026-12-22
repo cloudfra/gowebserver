@@ -28,6 +28,15 @@ var slideshow = (function () {
     return !!(w && w.ops && w.ops.delete && !w.readOnly);
   }
 
+  // Whether a name can be typed for an item (info.js): the rename
+  // operation is on and the folder isn't read-only. The rules say what
+  // the Rename button covers; a typed name is the person's own, so they
+  // say nothing here.
+  function canRename() {
+    var w = CFG.write;
+    return !!(w && w.ops && w.ops.rename && !w.readOnly) && typeof renameTo === 'function';
+  }
+
   function isFullscreen() {
     return !!(doc.fullscreenElement || doc.webkitFullscreenElement);
   }
@@ -73,7 +82,10 @@ var slideshow = (function () {
         { transform: 'translate(' + (a.left + a.width / 2 - b.left - b.width / 2) + 'px,' + (a.top + a.height / 2 - b.top - b.height / 2) + 'px) scale(' + s + ')' },
         { transform: m.style.transform || 'none' }
       ], { duration: 380, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
-    }
+    },
+    // The panel's Name is editable while rename is on (info.js): the
+    // name typed goes to the server as the item's new one (write.js).
+    rename: canRename() ? renameTo : null
   });
 
   function posKey(it) {
@@ -1359,6 +1371,21 @@ var slideshow = (function () {
     for (var k = list.length - 1; k >= 0; k--) if (names.indexOf(list[k].name) >= 0) cutItem(k);
   }
 
+  // One of this folder's items was just renamed (write.js), from to
+  // now: its entry in the list is patched already, so the new name is
+  // the one to find. The words, links, hash and filmstrip around the
+  // slide follow it, and the info panel shows it.
+  function renamed(from, to) {
+    if (!isOpen) return;
+    var k = -1;
+    for (var i = 0; i < list.length; i++) if (list[i].name === to) { k = i; break; }
+    if (k < 0) return;
+    if (k !== idx) { renderStrip(); return; }
+    var m = currentMedia();
+    if (m && m.tagName === 'VIDEO') setHash(list[k], m.currentTime || 0);
+    updateInfo();
+  }
+
   // What is after place k moves up a place: the slides and the
   // thumbnails are keyed by place, and so are re-keyed whole.
   function cutItem(k) {
@@ -1577,5 +1604,5 @@ var slideshow = (function () {
   }
   addEventListener('resize', function () { if (isOpen) { relayoutSlides(); renderStrip(); } });
 
-  return { open: open, openFromHash: openFromHash, isOpen: function () { return isOpen; }, dock: dock, info: info, tombChanged: tombChanged, dropped: dropped };
+  return { open: open, openFromHash: openFromHash, isOpen: function () { return isOpen; }, dock: dock, info: info, tombChanged: tombChanged, dropped: dropped, renamed: renamed };
 })();
