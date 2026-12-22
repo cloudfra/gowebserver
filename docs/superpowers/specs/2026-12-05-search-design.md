@@ -5,30 +5,32 @@
 
 ## Overview
 
-A background indexer walks every mounted source, reads the metadata each
-file already carries, and stores it in a Bleve index. A `/search` endpoint
-queries that index and returns hits; a results page renders them as the
-same rows the file browser already produces, so thumbnails, icons,
-`?view=rich` and the info panel keep working on a search result exactly as
-they do on a listing row.
+Two background workers feed a Bleve index: a collector walks each mount and
+keeps every file's metadata in a cache, and an indexer turns what is cached
+into index documents. A `:search` verb on any folder, `FOLDER/:search?q=…`,
+answers for that folder and everything below it, and the file browser's
+filter box becomes the search box: hits show in the page as the rows and
+tiles it already has, so thumbnails, icons, `?view=rich` and the info panel
+keep working on a result exactly as they do on a listing row.
 
 Scope agreed up front:
 
-- **Engine:** `github.com/blevesearch/bleve/v2`.
-- **What is indexed:** paths, names and the structured metadata gowebserver
-  already extracts. File *contents* are not read or tokenized.
+- **Engine:** `github.com/blevesearch/bleve/v2`, behind an interface.
+- **What is indexed:** paths, names, descriptions and the metadata
+  gowebserver already extracts, including text found in unusual places in a
+  video. Document *contents* are not read or tokenized.
 - **Freshness:** incremental, keyed on each file's size and modification
   time, with a periodic rescan.
-- **UI:** a JSON endpoint plus a results page reusing the listing rows.
+- **Query:** words, `"quoted phrases"` and `-excluded` words. Everything
+  else (kind, size, dates) is a control, not syntax.
 
-Two constraints discovered during research reshape the design and are
-recorded first, because they contradict the original premise.
+Three constraints shape the design and are recorded first.
 
 ---
 
 ## Constraints found in research
 
-### 1. The index cannot live in a bbolt file behind `bolt://`
+### 1. The index cannot live in a bbolt file, but the metadata can
 
 The original idea was to store the index in a bbolt database, reachable
 through ufs as `bolt://path/to/index.db`. **Bleve cannot be backed that
@@ -49,12 +51,17 @@ So the index is an OS directory. It follows the thumbnail cache's
 convention instead: `<user cache dir>/gowebserver/search/`, overridable,
 with a `"memory:"` sentinel — the same shape as
 `Thumbnails.CachePath` (`config.go`), which today defaults to
-`<user cache dir>/gowebserver/thumbnails.db` (`thumbnail.go:1675`).
+`<user cache dir>/gowebserver/thumbnails.db` (`thumbnail.go`).
 
 Worth stating plainly: this means the index is **not** portable through
 ufs. It cannot be served from a zip, a GCS bucket, or an archive, and it
 cannot be mounted read-only into another process. It is a local cache,
 exactly like the thumbnail cache.
+
+What *does* belong in bbolt is the metadata the index is made from. It is
+expensive to collect and cheap to index, so it is kept in the store that
+already holds the thumbnails and the ffmpeg probes; see
+[The metadata cache](#the-metadata-cache).
 
 ### 2. Bleve breaks three of this repo's build targets
 
@@ -86,19 +93,39 @@ is built for. This is precisely why ufs works today where raw bbolt does
 not: ufs ships `boltfs_wasm.go` as a stub for this exact problem. Adding
 bleve imports bbolt raw.
 
-**Consequence:** search is gated out of `js/wasm`, `wasip1/wasm` and
-`plan9/*` at the file level, following the pattern the repo already uses
-for tracing (`monitoring_with_tracing.go:17` /
-`monitoring_without_tracing.go:17`). Those builds keep working and simply
-report search as unavailable.
+**Consequence:** search does not ship on `js/wasm`, `wasip1/wasm` and
+`plan9/*`. The rest of the server only knows an interface, and on those
+three its constructor returns an error saying the feature is not supported:
 
-### 3. Dependency cost
+```go
+// searchEngine finds files by what is known about them.
+type searchEngine interface {
+	Put(docs []searchDocument) error
+	Delete(ids []string) error
+	Search(ctx context.Context, q searchQuery) (searchResult, error)
+	Close() error
+}
+```
 
-Bleve v2.6.4 pulls **53 modules** — eight `zapx` versions, `go-faiss`,
-`snowballstem`, `stempel`, `vellum`, `gtreap`, `mmap-go`, `segment`,
-`geo`, plus bbolt. This is a large addition against `AGENTS.md`'s "smallest
-change that satisfies the request". It is accepted deliberately, for the
-analysis, phrase, fuzzy, facet and geo query support it provides.
+- `search_bleve.go` (`//go:build !(js || wasip1 || plan9)`) holds
+  `newSearchEngine` and is the only file that imports Bleve.
+- `search_unsupported.go` (`//go:build js || wasip1 || plan9`) holds a
+  `newSearchEngine` that returns `errSearchUnsupported`.
+
+`Serve` logs that error once and goes on without search: no collector, no
+indexer, no `:search` verb, and the page's box stays the filter it is
+today. Nothing else needs a build tag, and a fake engine is what the tests
+of the handler and the workers use.
+
+### 3. Pure Go
+
+Bleve v2.6.4 pulls 53 modules, eight `zapx` versions, `vellum`, `segment`
+and `geo` among them, plus bbolt. The number is not a concern. What matters
+is that the server stays pure Go, and it does: `go-faiss` is in the module
+list but is compiled only under Bleve's `vectors` build tag, which this
+design does not set. That tag is how Bleve does vector (semantic) search,
+and it needs cgo and the FAISS library, so semantic search would be a
+decision of its own and not something to slide in here.
 
 ---
 
@@ -106,56 +133,79 @@ analysis, phrase, fuzzy, facet and geo query support it provides.
 
 ### Where it sits
 
-Search is cross-tree, so it is **not** part of the per-mount handler chain
-in `newHandlerFromFS` (`customindex.go:57-84`). It is registered on the
-root mux beside upload and diagnostics (`httpserver.go:212-228`), via the
-existing `addHandler` (`httpserver.go:83`), so it gets the same request
-metrics and tracing as every other endpoint. That needs a new handler-kind
-constant beside the others in `request_metrics.go:34-45`.
+Search belongs to a folder, so it is a verb **inside** the mount's handler
+chain, answered in `serveListing` (`customindex.go`) next to `?preview` and
+`?folders`, where the mount's `fs.FS` is already in hand:
 
 ```text
-serverMux
-  ├─ /<mount>       → newHandlerFromFS(...)   (per serve entry)
-  ├─ /upload.asp    → uploadHandler
-  ├─ /search        → searchHandler           (new)
-  └─ /metrics
+GET /:search?q=beach             everything the server serves
+GET /photos/2026/:search?q=beach photos/2026 and below
 ```
 
-**Reaching every mount is not one code path.** `Serve` partitions the
-configured serve entries into a root and a mount table
-(`httpserver.go:151-158`), and then branches:
+A separate `/search` endpoint would take the place of a folder called
+`search` at the root. `:search` cannot be confused with one in practice, and
+where a file or folder really is called `:search` (possible on Linux, not on
+Windows) the real one wins, so nothing served today changes.
 
-- **Single root** (`httpserver.go:188-202`), the normal case:
-  `ufs.CreateURI(rootPath, mounts)` builds one URI encoding the root *and
-  every nested mount*, so a single `fs.FS` already spans all of them. One
-  walk covers everything.
-- **Mounts only, no root** (`httpserver.go:160-187`): no single filesystem
-  is created at all. Each mount gets its own ufs and its own handler chain
-  behind `http.StripPrefix`. Here the indexer must open each mount's spec
-  itself and walk them one at a time.
+`Serve` has two shapes, and the verb covers both without special plumbing:
 
-So "search every mount" needs the mount list plumbed into the handler from
-`Serve`, and the indexer needs both branches. Two smaller notes: `http.ServeMux`
-matches `/search` exactly, so `/search/` and other variants need Go 1.22+
-patterns (`go.mod` is on go 1.27.4); and a mux-level route has no mounted
-`fs.FS` in hand, unlike the `?preview` and `?folders` branches inside
-`serveListing`, which do.
+- **Single root**, the normal case: `ufs.CreateURI(rootPath, mounts)` builds
+  one filesystem that spans the root *and every nested mount*. One collector
+  walks it, and `/:search` covers everything.
+- **Mounts only, no root:** each mount has its own filesystem and handler
+  chain behind `http.StripPrefix`, so each has its own collector and answers
+  `:search` for itself. The generated root page lists mounts and has no
+  files, so it has no search either; that can be added if it is missed.
 
-Search inherits the server's lack of authentication — the only access check
-anywhere is `isSameOrigin`, on the upload endpoint alone (`upload.go:226`).
-That is not a new exposure: every indexed file is already reachable by
-browsing. It does make cross-tree *discovery* easier, which is worth saying
-out loud in the README rather than leaving implicit.
+A mount that is a reverse proxy has no filesystem and is not indexed.
+
+`:search` sits behind the same authentication as the folder it is asked of.
+Every indexed file is already reachable by browsing, but search does make
+finding one easier, which is worth saying in the README. A folder's hits
+come only from below that folder.
 
 ### Components
 
 ```text
-indexer (background)          query path (per request)
-  walk mount                   parse query
-    → fingerprint check          → bleve.Search
-    → extract metadata             → map hits to DirEntry
-    → batch into index             → render rows
+collector (background)      indexer (background)        query path
+  walk the mount              read cached metadata        parse q and filters
+    → fingerprint check         → build a document          → engine.Search
+    → extract metadata          → batch into the index      → rows for the page
+    → metadata cache
 ```
+
+The collector and the indexer are separate because they are slow for
+different reasons and restart for different reasons. The collector reads
+files and may run ffmpeg; the indexer only turns cached JSON into documents.
+A changed index schema, a lost index or a new Bleve version is then a
+rebuild from the cache that opens none of the served files.
+
+### The metadata cache
+
+The cache is the thumbnail store (`thumbnailStore`, `thumbnail.go`), not a
+second database. It is already a bbolt file reached through ufs as `bolt:`,
+laid out beside the path each entry was made from, and already holds more
+than thumbnails: ffmpeg's descriptions of videos live there as
+`<source>/<name>/probe2@<hash>`. Search adds one more entry of the same
+shape:
+
+```text
+<source>/photos/a.jpg/512x512-cover@<version>   the thumbnail
+<source>/clips/b.mp4/probe2@<version>           ffmpeg's description
+<source>/clips/b.mp4/info1@<version>            the metadata document (new)
+```
+
+- `info1` is the JSON `?info` answers with. The info panel reads it too, so
+  a file described once opens at once, across restarts. The number goes up
+  when the document's shape does, as `probe2` did.
+- Storing a new version already removes the older ones (`put`).
+- The store has to open when search is on even if thumbnails are off.
+- bbolt locks its file, so a second server on the same cache already falls
+  back to memory. It then collects for itself.
+
+If measuring shows that reading the files again is as fast as reading the
+cache, the cache goes and the two workers talk over a channel; nothing else
+in the design depends on it being on disk.
 
 ---
 
@@ -166,51 +216,128 @@ constructors (`mapping/field.go`): `NewTextFieldMapping`,
 `NewKeywordFieldMapping`, `NewNumericFieldMapping`,
 `NewDateTimeFieldMapping`, `NewGeoPointFieldMapping`.
 
-| Field                         | Type            | Notes                                                                           |
-| ----------------------------- | --------------- | ------------------------------------------------------------------------------- |
-| `path`                        | keyword         | Cleaned path within the mount. Part of the doc ID.                              |
-| `name`                        | text            | Filename; the primary match field.                                              |
-| `dir`                         | keyword         | Parent directory, for prefix filters.                                           |
-| `ext`                         | keyword         | Lowercased extension.                                                           |
-| `kind`                        | keyword         | `image`, `video`, `audio`, `text`, `archive`, `doc`, `other`. Faceted.          |
-| `size`                        | numeric         | Range filters and sort.                                                         |
-| `modified`                    | datetime        | Range filters and sort.                                                         |
-| `taken`                       | datetime        | From `mediaInfo.Taken`.                                                         |
-| `width`, `height`, `duration` | numeric         | From `mediaInfo`.                                                               |
-| `location`                    | geopoint        | From `mediaInfo.Location`. Enables distance queries.                            |
-| `country`                     | keyword         | From the offline `countryAt` lookup. Faceted.                                   |
-| `place`                       | text            | XMP place names.                                                                |
-| `tags`                        | text            | Camera, lens, artist, album, title, keywords — flattened from `mediaInfo.Tags`. |
-| `text`                        | text            | Embedded text: lyrics, descriptions, comments (`mediaInfo.Text`).               |
-| `format`                      | keyword         | Container format, e.g. `JPEG`, `MPEG-4`.                                        |
-| `fingerprint`                 | keyword, stored | `fileVersion(info)`, for incremental updates.                                   |
-| `sidecars`                    | keyword         | Sidecar kinds beside a video; see below.                                        |
+| Field                                        | Type            | Notes                                                                                          |
+| -------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------- |
+| `path`                                       | keyword         | Cleaned path within the mount. Part of the document ID, and what a folder's search filters by. |
+| `name`                                       | text            | Filename, split at `_`, `-`, `.` and case changes. The strongest match.                        |
+| `dir`                                        | text            | The folder names above it, so `italy` finds `2026 Italy/IMG_0001.jpg`.                         |
+| `ext`                                        | keyword         | Lowercased extension.                                                                          |
+| `kind`                                       | keyword         | `image`, `video`, `audio`, `text`, `archive`, `doc`, `other`. Counted for the filters.         |
+| `size`                                       | numeric         | Range filter and sort.                                                                         |
+| `modified`                                   | datetime        | Range filter and sort.                                                                         |
+| `title`                                      | text            | XMP `dc:title`, ID3 `TIT2`, the MP4 name item.                                                 |
+| `description`                                | text            | What the file says it shows or is about; see below.                                            |
+| `people`                                     | text            | Artist, album artist, composer, author, copyright holder, cast.                                |
+| `keywords`                                   | text            | XMP `dc:subject`, IPTC keywords, genre, album, show, season.                                   |
+| `lyrics`                                     | text            | Lyrics and other long embedded text (`mediaInfo.Text`).                                        |
+| `captions`                                   | text            | Chapter titles, marker names and subtitles from the sidecars; see below.                       |
+| `place`, `country`                           | text, keyword   | XMP place names; the country from the offline `countryAt` lookup.                              |
+| `location`                                   | geopoint        | From `mediaInfo.Location`. Stored now, used by a later "near here".                            |
+| `taken`                                      | datetime        | When it was shot or recorded, or a song's year.                                                |
+| `width`, `height`                            | numeric         | As shown, after orientation.                                                                   |
+| `duration`                                   | numeric         | Seconds.                                                                                       |
+| `camera`, `lens`                             | text            | Make and model, so `pixel 9` finds its photos.                                                 |
+| `iso`, `aperture`, `exposure`, `focal`       | numeric         | From EXIF.                                                                                     |
+| `videoCodec`, `audioCodec`, `fps`, `bitrate` | keyword/numeric | From the container, or the ffmpeg probe when there is one.                                     |
+| `hdr`, `channels`                            | keyword         | `HDR10`, `HLG`, `Dolby Vision`; `stereo`, `5.1`.                                               |
+| `format`                                     | keyword         | Container format, e.g. `JPEG`, `MPEG-4`.                                                       |
+| `unstructured`                               | text            | Everything else readable in the file; see below. The weakest match.                            |
+| `generated`                                  | text            | Words a local model wrote about the file, when that is on; see below.                          |
+| `fingerprint`                                | keyword, stored | `fileVersion(info)`, for incremental updates.                                                  |
 
-**Document ID** must be unique across mounts, so it is
-`<mount-slug>/<cleaned-path>`, where the mount slug derives from the
-source URI. Results carry enough to rebuild the serving URL: the mount's
-`httpPath` plus the file path.
+A file that lacks a field simply has none. Which of these the parsers
+already read and which need a tag added is checked per format when the
+schema is implemented, against the fixtures in
+`mediainfo_fixtures_test.go`.
+
+### Descriptions
+
+Cameras, editors and download tools each write a description somewhere
+else. They all go in the one `description` field, in this order, each text
+once:
+
+| Kind  | Read from                                                                                                                    |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Image | XMP `dc:description`, EXIF `ImageDescription` and `UserComment`, IPTC caption                                                |
+| Video | MP4 `desc`, `ldes`, `©des` and `©cmt`, Matroska `DESCRIPTION`, `SYNOPSIS` and `COMMENT`                                      |
+| Audio | ID3 `COMM`, `TIT3` and podcast `TDES`, Vorbis `DESCRIPTION` and `COMMENT`                                                    |
+| Any   | A sidecar beside it: `NAME.txt`, `NAME.description` (yt-dlp), the `plot` of a Kodi `NAME.nfo`, `NAME.xmp`'s `dc:description` |
+
+The description also shows with the hit (see [User
+experience](#user-experience)), because it is often the reason the file was
+found.
+
+### Metadata in unusual places
+
+Videos carry text where no list of known tags will look: action cameras and
+phones write private `uuid` and `udta` boxes, editors leave project names in
+`free` boxes, encoders put their settings in SEI messages, and some tools
+append text after the last box. It is indexed as **unstructured** data: the
+readable text goes in `unstructured`, with no attempt to say what it means.
+
+The parsers already collect much of this for the info panel's raw view
+(`mediaInfo.Raw`, `mediaInfo.Structures`, the unknown boxes of
+`mediainfo_timed.go`). The field is filled from those plus a scan of the
+boxes nothing recognized:
+
+- Runs of at least four printable characters, in UTF-8 or UTF-16, that hold
+  a letter. Hex, base64 and repeated padding are dropped.
+- Never the media itself: `mdat` is skipped, apart from the SEI messages
+  already read from it.
+- At most 32 KB a file, inside the `mediaInfoReadMax` (16 MB) already kept.
+- A match here ranks below every other field, so a serial number that
+  happens to hold the word does not push a real title down.
+
+**Document ID** is `<source>/<cleaned-path>`, the key the metadata cache
+uses, so it is unique across mounts. The URL of a hit is the folder's own
+URL plus the path below it.
 
 ### Sidecar text is already metadata
 
-Videos carry sidecars recognised **by name alone**, with no file read to
+Videos carry sidecars recognized **by name alone**, with no file read to
 discover them: `.chapters.vtt`, `.markers.json`, `.thumbs.vtt`, and
-`[.LANG].vtt` / `[.LANG].srt` subtitles (`videometa.go:69-74`, found by
+`[.LANG].vtt` / `[.LANG].srt` subtitles (`videometa.go`, found by
 `listingSidecars` and `findSidecars`). Chapter titles, marker names and
 subtitle labels are real searchable text, and they are the only per-file
 *content* signal in the codebase today — the listing's `Badges` field is a
 bitmask of which sidecar kinds exist, computed from names at zero I/O
-(`customindex.go:150-155`).
+(`customindex.go`).
 
-Reading their contents is a deliberate step beyond "metadata only": it means
-opening sidecar files during the walk. It is cheap — they are small, and
-`parseVTT` and `parseMarkers` already exist — but it is the one place this
-design reads something other than a file's own metadata, so it is worth
-cutting first if the scope needs trimming.
+Their text is indexed as `captions`. Reading it is a deliberate step beyond
+"metadata only": it means opening sidecar files during the walk. It is cheap
+— they are small, and `parseVTT` and `parseMarkers` already exist.
+
+### Words from a local model
+
+A photo with no description can only be found by its name, date and place.
+A model running on the same machine or network can write the missing words,
+and the cache is what makes that affordable: each file is described once.
+
+This is a second step, after search itself ships, and off by default:
+
+- **How it is reached:** an HTTP endpoint the owner configures, spoken to in
+  the OpenAI-compatible form that Ollama, llama.cpp's `llama-server` and LM
+  Studio all serve. No model is bundled or downloaded, no cgo is added, and
+  with no endpoint set nothing is ever sent.
+- **What it is sent:** for a photo, the 512 px thumbnail the server already
+  makes; for a video, its few preview frames. Never the original.
+- **What comes back:** a sentence, up to ten keywords and any text readable
+  in the picture. It is stored beside the metadata as
+  `ai1@<version>-<model>`, so another model does not mix with the first.
+- **How it is used:** in the `generated` field only, ranked below what the
+  file says about itself, and marked as generated wherever it is shown. A
+  model gets things wrong, and its words must not pass for the file's own.
+- **Order:** a third worker, one request at a time, after a file is already
+  indexed without it. A slow or absent model delays nothing.
+
+Speech to text for videos fits the same worker and cache and is the likely
+next use. Semantic search is not planned: it needs an embedding for each
+query and Bleve's `vectors` build, which is cgo (see [Pure
+Go](#3-pure-go)).
 
 ### Reusing existing metadata extraction
 
-`mediaInfoHandler.build` (`mediainfo.go:422`) already produces the whole
+`mediaInfoHandler.build` (`mediainfo.go`) already produces the whole
 document: EXIF, XMP, ICC, ID3, MP4 boxes, timed metadata, SEI, dimensions,
 duration, GPS and the offline country lookup. It is reachable given an
 `fs.FS` — it opens through `h.fsys.Open(name)` and parses via
@@ -219,7 +346,7 @@ duration, GPS and the offline country lookup. It is reachable given an
 The parsers themselves are already ufs-agnostic, so less has to change than
 it first appears. Every `parseXXX` takes a `*mediaSource` and a
 `*mediaCollector` — no `http`, no `fs.FS` — and `mediaSource`
-(`mediainfo.go:457`) accepts any `io.Reader`, treating `io.Seeker` as
+(`mediainfo.go`) accepts any `io.Reader`, treating `io.Seeker` as
 optional and discarding a seeker that fails, because an archive member may
 claim to seek. On the video side `videoMetaHandler.buildMeta` is already
 factored out of `serveMeta`, and `findSidecars`, `readSidecar` and `probe`
@@ -227,11 +354,11 @@ all take a context and an `fs.FS`.
 
 So one thing must change:
 
-**Lift `mediaInfoHandler.build` off the handler.** It is a method
-(`mediainfo.go:422`) that reaches ffmpeg probing through `h.vm.probe`.
-Extract a free function taking `(ctx, fsys, name, kind, info)` with the
-probe as an optional dependency, so the handler and the indexer share one
-implementation. Two calls in it are load-bearing and easy to drop when
+**Lift `mediaInfoHandler.build` off the handler.** It is a method that
+reaches ffmpeg probing through `h.vm.probe`. Extract a free function taking
+`(ctx, fsys, name, kind, info)` with the probe as an optional dependency, so
+the handler and the collector share one implementation, and both go through
+the metadata cache. Two calls in it are load-bearing and easy to drop when
 moving the body: `finishMP4` and `finish` must both run, or the document's
 `Groups` come back empty.
 
@@ -242,36 +369,36 @@ the documents kept in memory.
 ### Cached ffmpeg probes are already on disk
 
 `videoMetaHandler.probe` persists each `ffmpeg.Info` as JSON into the
-thumbnail store under `probe2@<hash>` (`videometa.go:878-884`), and reads it
-back with `json.Unmarshal` (`videometa.go:841-848`). Durable video metadata
+thumbnail store under `probe2@<hash>` (`videometa.go`), and reads it
+back with `json.Unmarshal` (`videometa.go`). Durable video metadata
 therefore already exists for any video that has been viewed.
 
-This matters for the `useFfmpeg` decision: an indexer can read those records
+This matters for the `useFfmpeg` decision: the collector can read those records
 instead of re-running ffmpeg, so probing during a pass costs nothing for
 videos already described. Failures are cached negative for
 `thumbnailUnsupportedFor` (1 hour), so the same guard applies.
 
 ### File kind
 
-Two classifiers exist and they disagree, so the indexer needs both.
+Two classifiers exist and they disagree, so the collector needs both.
 
-`nameToIconClass` (`filetypes.go:121`) resolves an extension against
-`mimeIconMap` (`filetypes.go:23`), then falls back to the *host's* MIME table
+`nameToIconClass` (`filetypes.go`) resolves an extension against
+`mimeIconMap` (`filetypes.go`), then falls back to the *host's* MIME table
 via `mime.TypeByExtension`, then to `unknown`. It is the right source for the
 `icon` field a result row already renders.
 
-But `parseMedia` (`mediainfo.go:546`) dispatches on the **first 12 magic
-bytes**, not the name, deliberately: the comment at `mediainfo.go:327-329`
+But `parseMedia` (`mediainfo.go`) dispatches on the **first 12 magic
+bytes**, not the name, deliberately: the comment at `mediainfo.go`
 says the host MIME table is untrustworthy in a small container image. For the
 `kind` facet, which drives filters, prefer the magic-byte dispatch — it is
 correct for HEIC, FLAC and AVIF where the extension route is not.
 
 ---
 
-## Indexer
+## Collector and indexer
 
-A background goroutine per mount, started after handlers are wired and
-stopped on shutdown.
+Two background goroutines per mount, started after the handlers are wired
+and stopped on shutdown.
 
 **Pass structure.** Walk the mount with `fs.WalkDir` over the ufs
 filesystem — ufs is a drop-in for `fs.FS`, so the standard walker works
@@ -279,10 +406,10 @@ across local dirs, archives, GCS and git alike. For each file:
 
 1. `Stat` → fingerprint.
 2. Look up the stored fingerprint. Unchanged → skip.
-3. Changed or new → extract metadata, add to the batch.
+3. Changed or new → extract metadata into the cache, then tell the indexer.
 4. Paths seen in the index but not in this walk → delete.
 
-**Fingerprint.** Use the existing `fileVersion(info)` (`videometa.go:657`),
+**Fingerprint.** Use the existing `fileVersion(info)` (`videometa.go`),
 which is `"<size>:<mtime-unixnano>"` and is already the house key for every
 metadata cache — `?info`, `?meta`, the ffmpeg probe and the sprite layout
 all key on it. Don't invent a second key format. (The thumbnail store uses a
@@ -294,32 +421,40 @@ read it back with `Index.Document(id)`. For a large tree that is one read
 per file per pass; keep an in-memory map for the duration of a pass to
 avoid repeating it, and accept the startup cost on the first pass.
 
-**Two walker traps, both documented in-tree.**
+**Three walker traps.**
 
-- **`.d` directories.** `nestedDirSuffix = ".d"` (`customindex.go:45`): a
+- **`.d` directories.** `nestedDirSuffix = ".d"` (`customindex.go`): a
   `NAME.d` directory is the mount point of the archive `NAME`, and the
   listing shows the archive as a folder *in place of* that directory. A
   naive walk indexes both, double-counting every archived file. The walker
-  must recognise the suffix and pick one representation.
-- **`null://`.** The comment at `customindex.go:281-284` warns it "calls
+  must recognize the suffix and pick one representation.
+- **`null://`.** The comment at `customindex.go` warns it "calls
   every path a directory while its open handles say otherwise", so a
   `Stat`-based directory check can disagree with `Open`. Decide which one
   the walker trusts before it relies on either.
+- **`.gowebserver`.** Files waiting to join a folder (`write.upload`) are
+  kept in a directory of this name under the served one. The walker must skip
+  it, and any trash folder the write operations use there, or half-written
+  and deleted files would be found.
 
 **Write path.** Bleve's `Batch` (`Index.NewBatch` / `Index.Batch`) is the
-only writer. Extraction is the expensive part, so it runs on a bounded
-worker pool and batches are applied by a single goroutine — mirroring the
-thumbnailer's `sem chan struct{}` sized to `runtime.NumCPU()`
-(`thumbnail.go:373`).
+only writer. Extraction is the expensive part, so the collector runs it on a
+bounded worker pool, and the indexer is a single goroutine that reads the
+cache and applies batches — mirroring the thumbnailer's `sem chan struct{}` sized to `runtime.NumCPU()`
+(`thumbnail.go`).
 
 **Not starving the server.** Metadata extraction reads file bytes and, for
-video, may run ffmpeg. The indexer must be throttled: bounded concurrency,
+video, may run ffmpeg. The collector must be throttled: bounded concurrency,
 and a pause between batches. This is the main risk to request latency on
 a large tree and needs a benchmark before shipping.
 
 **Interval.** Configurable. A pass runs at startup and then on the
-interval; `"memory:"` or a failed open means no persistence, and the index
-is rebuilt each run.
+interval; `"memory:"` or a failed open means the index is not kept, and it
+is rebuilt from the metadata cache each run.
+
+**Changes made through the page** (delete, rename, new folder) are known at
+once, so the write operations tell the indexer directly and do not wait for
+a pass.
 
 **Change notifications.** ufs exposes a `Watcher` interface
 (`drivers/types/notify.go:43`) for recursive change events. It is *not*
@@ -331,81 +466,104 @@ watching later is an optimization over the same code.
 
 ## Query API
 
-`GET /search` — JSON.
+`GET FOLDER/:search` — JSON, for `FOLDER` and everything below it.
 
-| Parameter                | Meaning                                                     |
-| ------------------------ | ----------------------------------------------------------- |
-| `q`                      | The query.                                                  |
-| `limit`, `offset`        | Paging, mapped to `SearchRequest.Size` / `From`.            |
-| `sort`                   | `relevance` (default), `name`, `size`, `modified`, `taken`. |
-| `kind`, `ext`, `country` | Exact filters.                                              |
-| `minSize`, `maxSize`     | `NewNumericRangeInclusiveQuery`.                            |
-| `after`, `before`        | `NewDateRangeInclusiveQuery` on `modified`.                 |
-| `near`, `radius`         | `NewGeoDistanceQuery` around a lat/lon.                     |
+| Parameter                | Meaning                                                       |
+| ------------------------ | ------------------------------------------------------------- |
+| `q`                      | The words typed.                                              |
+| `kind`                   | `image`, `video`, `audio`… Several are allowed.               |
+| `minsize`, `maxsize`     | Bytes, inclusive (`NewNumericRangeInclusiveQuery`).           |
+| `after`, `before`        | Dates: when it was taken, or modified when that is not known. |
+| `minlength`, `maxlength` | A video's or song's length in seconds.                        |
+| `sort`                   | `relevance` (default), `name`, `size`, `date`, with `-desc`.  |
+| `limit`, `offset`        | Paging, mapped to `SearchRequest.Size` / `From`.              |
 
-**Query syntax, v1.** Deliberately small and unambiguous: whitespace-
-separated terms, `"quoted phrases"` for `NewMatchPhraseQuery`, and
-`field:value` / `field:range` for filters. Terms combine with
-`NewDisjunctionQuery` across `name`, `tags`, `place` and `text`, with a
-`BoostVal` favouring `name` — bleve's `MatchQuery` carries
-`BoostVal *Boost` and `Operator` (`search/query/match.go:27`), and there
-is no `FieldValMap` in this version, so per-field weighting goes through
-the boost on each clause.
+**What can be typed** is what people already type into a web search, and no
+more:
 
-`NewQueryStringQuery` exists and would give Lucene syntax for free, but it
-is a large surface to validate against user input. Deferred.
+| Typed            | Finds                                                                       |
+| ---------------- | --------------------------------------------------------------------------- |
+| `beach sunset`   | Files that have both words, in any field.                                   |
+| `"golden gate"`  | The words together, in that order.                                          |
+| `beach -sunset`  | Files with `beach` and without `sunset`. `-"golden gate"` works the same.   |
 
-**Scope.** One query searches **every mounted source**, and each hit is
-labelled with the endpoint it came from. Searching all is what makes the
-feature useful across a server hosting several trees; the label is what
-stops a result from an unrelated mount being confusing. A hit's URL is
-built from that mount's `httpPath` plus the file's path, so it opens
-through the same handler as a listing row.
+- Case, accents and word endings do not matter: `photos` finds `Photo`.
+- The last word also matches as a prefix, because the person may still be
+  typing it.
+- Nothing typed is an error. An unclosed quote is closed at the end, a lone
+  `-` is ignored, and `kind:video` is searched for as the words it is.
 
-**Response shape.** Each hit is a `DirEntry` (`customindex.go:142`) emitted
-through the existing `DirEntry.ListJS` (`customindex.go:184`), which
-already marshals `[kind, url, name, icon, size, date]` — the exact array
-`data.js:15` decodes into `{kind, dir, url, name, icon, size, date}`. So
-the server side of row reuse costs nothing new; a hit carries that array
-plus its endpoint label and a score.
+Each word becomes a disjunction over the text fields, boosted `name` and
+`title`, then `description`, `people`, `keywords`, `place`, `camera` and
+`dir`, then `lyrics` and `captions`, then `generated`, then `unstructured`;
+the words are joined by a conjunction, and excluded ones go in a boolean
+query's must-not. Bleve's `NewQueryStringQuery` would add Lucene syntax, but
+that is a large surface nobody asked for and is not used.
+
+**Response shape.** Each hit is a `DirEntry` (`customindex.go`) emitted
+through the existing `DirEntry.ListJS`, which already marshals
+`[kind, url, name, icon, size, date]`, the array `data.js` decodes. A hit
+adds the folder it is in, its description, and the fragment that matched.
+The answer also has the total, how many hits each `kind` has, and whether
+the first pass is still running.
 
 ---
 
-## Results page
+## User experience
 
-`template/search/search.html`, following the embedded-template convention
-in `templates.go:30`: a page is `template/NAME/NAME.html` with its CSS and
-JS beside it, pulled in by `{{include "FILE"}}` lines and inlined at load.
-Included files must not contain template actions. There is no JS build
-step — `Makefile_javascript.mk` runs Node's own test runner and Playwright
-over the sources as they are, and nothing bundles or minifies.
+The box in the page's header that says *Filter* today becomes the search
+box. There is no second box and no separate results page.
 
-**Server-side reuse is free; front-end reuse is the cost.** Because every
-hit is a `ListJS` array, `list.js`'s `buildRow(f)` (`list.js:31`) renders a
-search result exactly as it renders a listing row — icon, thumbnail, size,
-date and the `?view=rich` link all come along. Search results are files,
-never folders, so `ListKind()` yields `listKindFile` or `listKindViewable`.
+**Typing.** The current folder narrows at once, in the browser, exactly as
+the filter does now. After a short pause the page asks `:search` for the
+folders below and adds those hits under a heading of their own, *In folders
+below*, so nothing already on the screen jumps. Enter asks at once. Escape or
+the box's X clears it and brings the folder back as it was, at the same
+scroll position.
 
-But `loadTemplate` resolves an include **only inside the page's own
-directory** (`templates.go:57-66`: `dir := path.Join("template", name)`,
-then every read is `path.Join(dir, file)`). A `template/search/` page
-therefore cannot `{{include "../custom-index/list.js"}}`.
+**Filters.** A row of controls appears under the box once something is typed
+or the box's filter button is pressed. Each works alone, without any words:
 
-**Decision: teach `loadTemplate` to allow an include that names another
-directory.** One copy of the row code, so it cannot drift from the browser
-as the browser evolves. The alternatives were copying the row JS into
-`template/search/` (two copies that drift) and rendering results inside
-the existing `custom-index` page (no new template, but that page is
-per-mount while search is cross-tree).
+| Control  | Choices                                                                             |
+| -------- | ----------------------------------------------------------------------------------- |
+| Kind     | Photos, Videos, Music, Documents, Archives, each with its number of hits            |
+| Size     | Under 1 MB, 1–100 MB, 100 MB–1 GB, over 1 GB, or a from and to with a unit          |
+| Date     | Today, past week, past month, past year, or a from and to                           |
+| Length   | Under 1 minute, 1–20 minutes, over 20 minutes; only when there are videos or music  |
+| Where    | This folder and below (default), this folder only, everywhere                       |
+| Sort     | Best match, name, size, date                                                        |
 
-This is the one part of the design that touches machinery every embedded
-page depends on, so it is worth its own change and its own review: the
-edit is confined to how an include path resolves, and the existing
-`TestLoadTemplate` plus the JS tests cover the pages that do not use it.
-An include that still escapes the template tree (a `..` past the root)
-must stay an error.
+A control that is set shows its value and its own X; *Clear all* appears when
+two are set.
 
-A search box goes in the existing page header.
+**Results.** Photos and videos are tiles and everything else rows, as in any
+folder, and a slideshow opened from a hit steps through the hits. Each hit
+also shows the folder it is in, as a link, and, when something other than
+the name matched, one line saying what: `Description: …the golden gate at
+dusk…`, with the words marked. Words a model wrote are labeled as such.
+
+**States.**
+
+| State                       | The page says                                                             |
+| --------------------------- | ------------------------------------------------------------------------- |
+| Nothing found               | `No matches for “beach”`, and a button to drop the filters if any is set  |
+| First pass still running    | The hits so far, and `Still indexing: 12,400 files so far`                |
+| The search fails            | The current folder's own matches stay, with a line saying the rest failed |
+| Search off or not supported | The box is the filter it is today, and still says *Filter*                |
+
+**Address.** The words and filters are in the page's URL
+(`/photos/?q=beach&kind=image`), so a search can be linked to, reloaded and
+left with Back.
+
+**Keyboard and touch.** `/` goes to the box, Down goes from it into the
+results. The number of hits is announced to a screen reader when it settles.
+On a phone the controls are one row that scrolls sideways, and size and date
+open as a sheet from the bottom.
+
+**In the code** this stays inside `template/custom-index/`: a new
+`search.js` beside `main.js`, which holds the filter today, feeding hits to
+`list.js` and `grid.js` as the entries they already draw. `loadTemplate`
+needs no change.
 
 ---
 
@@ -417,7 +575,7 @@ Following the flag-plus-YAML pattern in `config.go`:
 search:
   enabled: true        # on by default, matching the zero-config posture
   indexPath: ""        # empty: <user cache dir>/gowebserver/search
-                      # "memory:" keeps the index for the life of the server
+                       # "memory:" keeps the index for the life of the server
   interval: 1h         # rescan period
   maxFileSize: 0       # skip files larger than this for metadata; 0 = no cap
   useFfmpeg: false     # probe videos during indexing; off by default
@@ -439,27 +597,32 @@ every video during the pass, which is slower per file and needs ffmpeg present.
 Following the thumbnailer's lead, ffmpeg being unavailable is logged once and
 indexes without it rather than failing.
 
-**Build-tag gating** (`js || wasip1 || plan9`): those builds report search
-as unavailable. The config still parses; the indexer does not start and
-`/search` returns 501 with a message naming the platforms.
+The metadata cache has no setting of its own: it is wherever
+`thumbnails.cachePath` says. The local model's endpoint and model name are
+added with that step, not before.
+
+Where search does not ship (see [Bleve breaks three of this repo's build
+targets](#2-bleve-breaks-three-of-this-repos-build-targets)) the settings
+still parse, so one configuration file works everywhere.
 
 ---
 
 ## Error handling
 
-Graceful degradation, matching the thumbnail store's behaviour
-(`thumbnail.go:1692-1700`), which logs and falls back to memory rather
+Graceful degradation, matching the thumbnail store's behavior
+(`thumbnail.go`), which logs and falls back to memory rather
 than failing to start:
 
-| Scenario                                              | Behaviour                                                                                  |
+| Scenario                                              | Behavior                                                                                   |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Index directory can't be opened                       | Log, rebuild in memory, serve search from memory                                           |
+| Index directory can't be opened                       | Log, rebuild in memory from the metadata cache, serve search from memory                   |
 | Index directory already in use by another gowebserver | Refuse to open it and fall back to memory, guarded by our own lock file (see below)        |
+| The index's schema is not this version's              | Delete it and rebuild from the metadata cache                                              |
 | A file's metadata can't be read                       | Index what the filesystem gives (name, size, mtime); log at debug, as `build` already does |
 | ffmpeg unavailable                                    | Index video without probe-derived fields; log once                                         |
-| Search on a gated platform                            | 501, naming the platforms                                                                  |
-| Empty query                                           | 400                                                                                        |
-| Index not built yet                                   | 503 with the indexer's progress                                                            |
+| `newSearchEngine` says search isn't supported         | Log once; no workers and no `:search`, so asking for it is a 404 like any missing file     |
+| No words and no filter                                | 400                                                                                        |
+| First pass still running                              | Answer with what is indexed so far, and say so in the answer                               |
 
 ### The index needs our own lock
 
@@ -471,7 +634,7 @@ it and corrupt it, with no error to notice.
 
 This is a cost the `bolt://` idea would not have carried: bbolt takes an
 `flock`, which is exactly why the thumbnail store can detect a held
-database and fall back to memory (`thumbnail.go:1692-1700`). Bleve gives
+database and fall back to memory (`thumbnail.go`). Bleve gives
 us no such signal, so we must add one — a lock file in the index
 directory, taken with `flock` on the platforms that support it, and the
 same refuse-and-use-memory fallback the thumbnail store already
@@ -483,15 +646,22 @@ establishes.
 
 Following the repo's existing split:
 
-- **Unit:** fingerprint keying; query parsing; mapping construction;
-  kind classification; the extraction function lifted off the handler.
+- **Unit:** fingerprint keying; query parsing (words, quotes, minus, and
+  that nothing typed is an error); mapping construction; kind
+  classification; the extraction function lifted off the handler; the text
+  scan of unrecognized boxes.
 - **Integration** (`gowebserver_test.go`): start a server over a small
-  tree, wait for the first pass, `GET /search`, assert hits, filters,
-  paging and the 501 on gated builds.
+  tree, wait for the first pass, `GET /:search`, assert hits, filters and
+  paging; that a folder's search stays below it; that a real `:search` file
+  is still served; and that an engine that reports itself unsupported leaves
+  the page as it is.
+- **Browser** (`template/custom-index/browser/`): typing, the filters, the
+  states above and Back, at phone, tablet and desktop sizes.
 - **Golden/fixture:** the repo already has media fixtures
   (`mediainfo_fixtures_test.go`, `mediainfo_timed_fixtures_test.go`);
   reuse them to assert the fields each file type contributes.
-- **Benchmark:** indexer throughput and, critically, request latency while
+- **Benchmark:** collector and indexer throughput, with and without the
+  metadata cache, and, critically, request latency while
   an index pass is running. This is the number that decides whether the
   default interval is safe.
 - **Cross-compile gate:** confirm `js/wasm`, `wasip1/wasm` and `plan9`
@@ -512,27 +682,26 @@ github.com/blevesearch/bleve/v2 v2.6.4
 
 ## File inventory
 
-| Action | File                                                                            |
-| ------ | ------------------------------------------------------------------------------- |
-| Create | `pkg/gowebserver/search.go` — engine open/close, shared surface                 |
-| Create | `pkg/gowebserver/search_enabled.go` — `//go:build !(js \|\| wasip1 \|\| plan9)` |
-| Create | `pkg/gowebserver/search_disabled.go` — `//go:build js \|\| wasip1 \|\| plan9`   |
-| Create | `pkg/gowebserver/searchindex.go` — mapping, document ID, fingerprint            |
-| Create | `pkg/gowebserver/searchindexer.go` — walk, batch, throttle                      |
-| Create | `pkg/gowebserver/searchhandler.go` — `/search`                                  |
-| Create | `pkg/gowebserver/template/search/search.html` (+ css/js)                        |
-| Modify | `pkg/gowebserver/config.go` — `Search` struct, flags                            |
-| Modify | `pkg/gowebserver/httpserver.go` — register `/search`, start indexer             |
-| Modify | `pkg/gowebserver/mediainfo.go` — lift `build` into a free function              |
-| Modify | `pkg/gowebserver/templates.go` — allow an include to name another directory     |
-| Modify | `go.mod` / `go.sum`                                                             |
+| Action | File                                                                                            |
+| ------ | ----------------------------------------------------------------------------------------------- |
+| Create | `pkg/gowebserver/search.go` — the `searchEngine` interface, query and result types              |
+| Create | `pkg/gowebserver/search_bleve.go` — `newSearchEngine`, the mapping, the lock file               |
+| Create | `pkg/gowebserver/search_unsupported.go` — `newSearchEngine` that returns `errSearchUnsupported` |
+| Create | `pkg/gowebserver/search_query.go` — words, quotes and minus                                     |
+| Create | `pkg/gowebserver/search_collector.go` — walk, extract, throttle                                 |
+| Create | `pkg/gowebserver/search_indexer.go` — cached metadata to index documents                        |
+| Create | `pkg/gowebserver/search_handler.go` — the `:search` verb                                        |
+| Create | `pkg/gowebserver/template/custom-index/search.js` (+ css)                                       |
+| Modify | `pkg/gowebserver/config.go` — `Search` struct, flags                                            |
+| Modify | `pkg/gowebserver/httpserver.go` — open the engine, start and stop the workers                   |
+| Modify | `pkg/gowebserver/customindex.go` — answer `:search` in `serveListing`                           |
+| Modify | `pkg/gowebserver/mediainfo.go` — lift `build` into a free function, read and fill the cache     |
+| Modify | `pkg/gowebserver/thumbnail.go` — open the store when search is on                               |
+| Modify | `go.mod` / `go.sum`                                                                             |
 
-`customindex.go` needs no change: `DirEntry.ListJS` already emits the row
-array the browser decodes, so hits reuse it as they are.
-
-Per `AGENTS.md`, the `loadTemplate` include change is a separate concern
-from the search feature and should be its own small change, stacked below
-the rest.
+Per `AGENTS.md` this is several changes, in this order: the lifted `build`
+with its cache, the engine and its interface, the two workers, the verb, the
+page, and later the local model.
 
 ---
 
@@ -540,11 +709,19 @@ the rest.
 
 Recorded in the sections above:
 
-- **Row reuse:** teach `loadTemplate` to allow an include naming another
-  directory, so the row code has one copy (Results page).
+- **Where it is asked:** a `:search` verb on a folder, for that folder and
+  below, not a `/search` endpoint (Where it sits).
+- **Metadata cache:** in the thumbnail store, filled by one worker and read
+  by another (The metadata cache).
+- **Unsupported systems:** an interface whose constructor returns an error;
+  search does not ship there (Bleve breaks three of this repo's build
+  targets).
+- **Query:** words, quotes and minus; the rest are controls (Query API).
+- **Page:** the filter box is the search box, and hits show in the same page
+  (User experience).
+- **Dependencies:** their number does not matter; staying pure Go does (Pure
+  Go).
 - **Default:** search is on, with a first pass at startup (Configuration).
-- **Mount scope:** one query spans every mount, each hit labelled with its
-  endpoint (Query API).
 - **ffmpeg:** opt-in through `search.useFfmpeg`, off by default
   (Configuration).
 
@@ -557,8 +734,9 @@ Recorded in the sections above:
    pass is acceptable? This sets the concurrency limit and needs a
    benchmark to answer. It matters more now that the first pass runs at
    startup by default.
-3. **Query syntax.** Is the small v1 grammar enough, or is Lucene syntax
-   via `NewQueryStringQuery` wanted early despite the validation surface?
-4. **Stale results.** A deleted file stays in the index until the next
-   pass. Should `/search` verify each hit still exists before returning,
-   at the cost of a stat per result?
+3. **Stale results.** A file deleted outside the page stays in the index
+   until the next pass. Should `:search` verify each hit still exists before
+   returning, at the cost of a stat per result?
+4. **Local model.** Is an endpoint the owner runs the right shape, and are
+   photo descriptions the right first use, or is speech to text for videos
+   worth more?
