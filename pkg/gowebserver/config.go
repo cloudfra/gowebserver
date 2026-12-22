@@ -56,6 +56,10 @@ var (
 	validDurationFlag           = flag.Duration("https.certificate.duration", time.Hour*43800, "Validity period of the generated certificate; the default 43800h is approximately 5 years.")
 	forceOverwriteCertFlag      = flag.Bool("https.certificate.forceoverwrite", false, "Force overwrite existing certificates if they already exist.")
 
+	// HTTPS Client Certificate Flags
+	clientAuthCAPathFlag = flag.String("https.clientauth.capath", "", "PEM file with the CA certificates that clients' certificates have to come from. Empty asks clients for none.")
+	clientAuthScopeFlag  = flag.String("https.clientauth.scope", "", "What needs a client certificate: \"all\" (the default), or \"monitoring\" for only the metrics and debug endpoints. Needs -https.clientauth.capath.")
+
 	// Monitoring Flags
 	monitoringTraceURIFlag = flag.String("monitoring.trace.uri", "", "OTLP HTTP endpoint URL for tracing (e.g. http://host:4318).")
 	monitoringMetricsPath  = flag.String("monitoring.metrics.path", "/metrics", "The URL path for exporting server metrics for Prometheus monitoring.")
@@ -104,6 +108,19 @@ type HTTP struct {
 type HTTPS struct {
 	Port        int         `yaml:"port"`
 	Certificate Certificate `yaml:"certificate"`
+	ClientAuth  ClientAuth  `yaml:"clientAuth"`
+}
+
+// ClientAuth configures mutual TLS: which clients' certificates are accepted
+// and what needs one. It's off unless CAPath is set.
+type ClientAuth struct {
+	// CAPath is a PEM file with the certificates of the CAs that issue
+	// clients' certificates.
+	CAPath string `yaml:"caPath"`
+	// Scope is what needs a client certificate: "all" (or empty) for the
+	// whole server, "monitoring" for only the metrics and debug endpoints.
+	// Either way these are then refused over plain HTTP.
+	Scope string `yaml:"scope"`
 }
 
 // Certificate holds the certificate/private key configuration for HTTPS.
@@ -515,6 +532,10 @@ func loadFromFlags() (*Config, error) {
 				CertificateHosts:         *certHostsFlag,
 				CertificateValidDuration: *validDurationFlag,
 				ForceOverwrite:           *forceOverwriteCertFlag,
+			},
+			ClientAuth: ClientAuth{
+				CAPath: *clientAuthCAPathFlag,
+				Scope:  *clientAuthScopeFlag,
 			},
 		},
 		Debug: Debug{

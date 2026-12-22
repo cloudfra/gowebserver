@@ -10,6 +10,20 @@ Scraping and alerts for gowebserver. The dashboards that go with them are in [..
 
 gowebserver serves its metrics at `-monitoring.metrics.path` (`/metrics` unless changed) on its HTTP port.
 
+To let only Prometheus read them, set [`https.clientAuth`](../../README.md#client-certificates) and scrape the HTTPS port with a certificate from its CA:
+
+```yaml
+scrape_configs:
+  - job_name: gowebserver
+    scheme: https
+    tls_config:
+      ca_file: ca.pem           # CA of gowebserver's certificate
+      cert_file: prometheus.pem # from the CA in https.clientAuth.caPath
+      key_file: prometheus.key
+    static_configs:
+      - targets: ["gowebserver:8443"]
+```
+
 ## Using the alerts
 
 Add the rules file to `rule_files` in your own configuration. The rules select `job="gowebserver"`: scrape under that job name, or change it in the file.
