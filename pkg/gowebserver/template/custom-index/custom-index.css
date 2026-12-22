@@ -590,10 +590,10 @@ main {
    thumbnail's middle) with a little overshoot, and shrinking back into
    it. The strip's thumbnail shows until the sharper picture (and a
    video, playing) comes in over it. Open, it takes the pointer, which
-   can go onto it from the picture: there it lights up, lifts and
-   wobbles a little (.grab), a thing to pick up and pull off as a
-   picture in picture (.strip-pip, .pip below). Closing, it takes none. Under
-   the global reduced-motion rule it just appears, and doesn't wobble.
+   can go onto it from the picture: there it lights up and lifts
+   (.grab), a thing to pick up and pull off as a picture in picture
+   (.strip-pip, .pip below). Closing, it takes none. Under the global
+   reduced-motion rule it just appears, without the lift.
    Over the pictures in picture (31 to 44), so a new one is never hidden
    behind one. */
 .hover-panel.strip-bubble {
@@ -619,23 +619,11 @@ main {
 .hover-panel.strip-bubble.hp-open.grab {
   translate: 0 -3px;
   box-shadow: 0 0 0 2px var(--accent), var(--shadow-pop);
-  animation: bubble-jiggle 0.6s var(--ease-out);
-}
-
-/* rotate, not transform, so it plays over the growing. */
-@keyframes bubble-jiggle {
-  0% { rotate: 0deg; }
-  18% { rotate: -2.5deg; }
-  36% { rotate: 2deg; }
-  54% { rotate: -1.2deg; }
-  72% { rotate: 0.6deg; }
-  100% { rotate: 0deg; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .hover-panel.strip-bubble.hp-open.grab {
     translate: none;
-    animation: none;
   }
 }
 
@@ -777,7 +765,7 @@ main {
   position: absolute;
   top: 6px;
   right: 6px;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   gap: 4px;
 }
@@ -858,14 +846,15 @@ main {
 
 /* The whole edge, for a pointer that hovers: eight invisible handles
    (pip.js), the corners squares, the edges strips, meeting the
-   grip's corner without covering it. */
+   grip's corner without covering it. They lie inside the PIP, whose
+   overflow cuts off anything past its edge. */
 .pip-h {
   position: absolute;
   z-index: 1;
 }
 
 .pip-h[data-edge="n"] {
-  top: -3px;
+  top: 0;
   left: 14px;
   right: 14px;
   height: 6px;
@@ -873,7 +862,7 @@ main {
 }
 
 .pip-h[data-edge="s"] {
-  bottom: -3px;
+  bottom: 0;
   left: 14px;
   right: 14px;
   height: 6px;
@@ -881,7 +870,7 @@ main {
 }
 
 .pip-h[data-edge="w"] {
-  left: -3px;
+  left: 0;
   top: 14px;
   bottom: 14px;
   width: 6px;
@@ -889,7 +878,7 @@ main {
 }
 
 .pip-h[data-edge="e"] {
-  right: -3px;
+  right: 0;
   top: 14px;
   bottom: 14px;
   width: 6px;
@@ -897,32 +886,32 @@ main {
 }
 
 .pip-h[data-edge="nw"] {
-  left: -3px;
-  top: -3px;
+  left: 0;
+  top: 0;
   width: 14px;
   height: 14px;
   cursor: nwse-resize;
 }
 
 .pip-h[data-edge="ne"] {
-  right: -3px;
-  top: -3px;
+  right: 0;
+  top: 0;
   width: 14px;
   height: 14px;
   cursor: nesw-resize;
 }
 
 .pip-h[data-edge="sw"] {
-  left: -3px;
-  bottom: -3px;
+  left: 0;
+  bottom: 0;
   width: 14px;
   height: 14px;
   cursor: nesw-resize;
 }
 
 .pip-h[data-edge="se"] {
-  right: -3px;
-  bottom: -3px;
+  right: 0;
+  bottom: 0;
   width: 14px;
   height: 14px;
   cursor: nwse-resize;

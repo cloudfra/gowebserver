@@ -36,9 +36,10 @@
 # since Go package names are plain identifiers.
 #
 # Template-managed files are deliberately left alone: .github/,
-# scripts/template-go/ and every Makefile_*.mk are replaced wholesale by
-# sync-template.sh, so editing them here would be undone by the next sync.
-# third_party/ is vendored upstream code and is never touched either.
+# scripts/template-go/, .opencode/skills/ and every Makefile_*.mk are replaced
+# wholesale by sync-template.sh, so editing them here would be undone by the
+# next sync. third_party/ is vendored upstream code and is never touched
+# either.
 #
 # Each value comes from its flag if one is passed, otherwise it is inferred
 # (the module path from the `origin` remote, the rest from the module path).
@@ -378,7 +379,7 @@ list_files() {
     git ls-files
   else
     find . -type f -not -path './.git/*' | sed 's|^\./||'
-  fi | grep -Ev '^(\.github/|scripts/template-go/|third_party/|build/|Makefile_.*\.mk$)' |
+  fi | grep -Ev '^(\.github/|\.opencode/|scripts/template-go/|third_party/|build/|Makefile_.*\.mk$)' |
     while IFS= read -r f; do
       [[ -f "$f" ]] && grep -Iq . "$f" && printf '%s\n' "$f"
     done

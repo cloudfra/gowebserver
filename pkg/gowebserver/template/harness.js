@@ -249,6 +249,11 @@ class Element extends Node {
   focus() { if (this.ownerDocument) this.ownerDocument.activeElement = this; }
   click() { this.fire('click'); }
 
+  // A text input's selection, so a test can see what part of its value
+  // the page picked out.
+  setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
+  select() { this.selectionStart = 0; this.selectionEnd = String(this.value || '').length; }
+
   // Dialogs.
   showModal() { this.open = true; }
   close() { this.open = false; this.fire('close'); }

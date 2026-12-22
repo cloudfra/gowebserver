@@ -99,3 +99,15 @@ test('PIP videos play muted; the sound button opens only the front one, and the 
   assert.equal(await p.evaluate(() => localStorage.getItem('gows-pip-sound')), null, 'and unremembered');
   assert.deepEqual(b.problems, []);
 });
+
+test('PIP sound turned on survives a reload: the button is pressed and the next PIP is heard', async () => {
+  const p = b.page;
+  await p.locator('#pip-sound').click();
+  await p.reload();
+  await p.waitForFunction(() => document.querySelectorAll('.tile').length >= 4);
+  assert.equal(await p.getAttribute('#pip-sound', 'aria-pressed'), 'true');
+  await p.evaluate(() => document.querySelectorAll('.tile')[0].focus());
+  await p.keyboard.press('p');
+  assert.deepEqual(await heard(p), [true]);
+  assert.deepEqual(b.problems, []);
+});

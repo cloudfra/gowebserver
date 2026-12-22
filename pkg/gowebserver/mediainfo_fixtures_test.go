@@ -38,7 +38,7 @@ type tiffField struct {
 }
 
 func tASCII(tag uint16, s string) tiffField {
-	return tiffField{tag, 2, uint32(len(s) + 1), append([]byte(s), 0)} // #nosec G115 -- fixture data, far below the limit
+	return tiffField{tag, 2, sz32(len(s) + 1), append([]byte(s), 0)}
 }
 
 func tShort(tag uint16, v ...uint16) tiffField {
@@ -46,7 +46,7 @@ func tShort(tag uint16, v ...uint16) tiffField {
 	for i, x := range v {
 		binary.LittleEndian.PutUint16(b[2*i:], x)
 	}
-	return tiffField{tag, 3, uint32(len(v)), b} // #nosec G115 -- fixture data, far below the limit
+	return tiffField{tag, 3, sz32(len(v)), b}
 }
 
 func tLong(tag uint16, v ...uint32) tiffField {
@@ -54,7 +54,7 @@ func tLong(tag uint16, v ...uint32) tiffField {
 	for i, x := range v {
 		binary.LittleEndian.PutUint32(b[4*i:], x)
 	}
-	return tiffField{tag, 4, uint32(len(v)), b} // #nosec G115 -- fixture data, far below the limit
+	return tiffField{tag, 4, sz32(len(v)), b}
 }
 
 // tRational takes numerator, denominator pairs.
@@ -63,22 +63,22 @@ func tRational(tag uint16, v ...uint32) tiffField {
 	for i, x := range v {
 		binary.LittleEndian.PutUint32(b[4*i:], x)
 	}
-	return tiffField{tag, 5, uint32(len(v) / 2), b} // #nosec G115 -- fixture data, far below the limit
+	return tiffField{tag, 5, sz32(len(v) / 2), b}
 }
 
 func tSRational(tag uint16, n, d int32) tiffField {
 	b := make([]byte, 8)
-	binary.LittleEndian.PutUint32(b, uint32(n))     // #nosec G115 -- fixture data, far below the limit
-	binary.LittleEndian.PutUint32(b[4:], uint32(d)) // #nosec G115 -- fixture data, far below the limit
+	binary.LittleEndian.PutUint32(b, uint32(n))     // #nosec G115 -- SRATIONAL's signed numerator as its bits
+	binary.LittleEndian.PutUint32(b[4:], uint32(d)) // #nosec G115 -- SRATIONAL's signed denominator as its bits
 	return tiffField{tag, 10, 1, b}
 }
 
 func tUndefined(tag uint16, b []byte) tiffField {
-	return tiffField{tag, 7, uint32(len(b)), b} // #nosec G115 -- fixture data, far below the limit
+	return tiffField{tag, 7, sz32(len(b)), b}
 }
 
 func tByte(tag uint16, v ...byte) tiffField {
-	return tiffField{tag, 1, uint32(len(v)), v} // #nosec G115 -- fixture data, far below the limit
+	return tiffField{tag, 1, sz32(len(v)), v}
 }
 
 // buildTIFF lays out a little-endian TIFF structure: IFD0, and the EXIF
@@ -111,16 +111,16 @@ func buildTIFF(ifd0, exif, gps []tiffField) []byte {
 	for i, f := range ifds[0] {
 		switch f.tag {
 		case 0x8769:
-			ifds[0][i] = tLong(0x8769, uint32(offs[1])) // #nosec G115 -- fixture data, far below the limit
+			ifds[0][i] = tLong(0x8769, sz32(offs[1]))
 		case 0x8825:
-			ifds[0][i] = tLong(0x8825, uint32(offs[len(ifds)-1])) // #nosec G115 -- fixture data, far below the limit
+			ifds[0][i] = tLong(0x8825, sz32(offs[len(ifds)-1]))
 		}
 	}
 	out := []byte("II*\x00\x08\x00\x00\x00")
 	for i, fs := range ifds {
 		data := offs[i] + 2 + 12*len(fs) + 4
 		var tail []byte
-		out = binary.LittleEndian.AppendUint16(out, uint16(len(fs))) // #nosec G115 -- fixture data, far below the limit
+		out = binary.LittleEndian.AppendUint16(out, sz16(len(fs)))
 		for _, f := range fs {
 			out = binary.LittleEndian.AppendUint16(out, f.tag)
 			out = binary.LittleEndian.AppendUint16(out, f.typ)
@@ -131,7 +131,7 @@ func buildTIFF(ifd0, exif, gps []tiffField) []byte {
 				out = append(out, v...)
 				continue
 			}
-			out = binary.LittleEndian.AppendUint32(out, uint32(data+len(tail))) // #nosec G115 -- fixture data, far below the limit
+			out = binary.LittleEndian.AppendUint32(out, sz32(data+len(tail)))
 			tail = append(tail, f.data...)
 			if len(f.data)%2 == 1 {
 				tail = append(tail, 0)
@@ -186,7 +186,7 @@ const photoXMP = `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
 // testICC is a small ICC v2 display profile: its description and a
 // gamma 2.2 tone curve.
 func testICC(desc string) []byte {
-	descTag := append([]byte("desc\x00\x00\x00\x00"), binary.BigEndian.AppendUint32(nil, uint32(len(desc)+1))...) // #nosec G115 -- fixture data, far below the limit
+	descTag := append([]byte("desc\x00\x00\x00\x00"), binary.BigEndian.AppendUint32(nil, sz32(len(desc)+1))...)
 	descTag = append(descTag, desc...)
 	descTag = append(descTag, 0)
 	for len(descTag)%4 != 0 {
@@ -205,12 +205,12 @@ func testICC(desc string) []byte {
 	off := 128 + 4 + 2*12
 	table = append(table, "desc"...)
 	table = binary.BigEndian.AppendUint32(table, uint32(off))
-	table = binary.BigEndian.AppendUint32(table, uint32(len(descTag))) // #nosec G115 -- fixture data, far below the limit
+	table = binary.BigEndian.AppendUint32(table, sz32(len(descTag)))
 	table = append(table, "rTRC"...)
-	table = binary.BigEndian.AppendUint32(table, uint32(off+len(descTag))) // #nosec G115 -- fixture data, far below the limit
-	table = binary.BigEndian.AppendUint32(table, uint32(len(curv)))        // #nosec G115 -- fixture data, far below the limit
+	table = binary.BigEndian.AppendUint32(table, sz32(off+len(descTag)))
+	table = binary.BigEndian.AppendUint32(table, sz32(len(curv)))
 	out := append(append(append(h, table...), descTag...), curv...)
-	binary.BigEndian.PutUint32(out, uint32(len(out))) // #nosec G115 -- fixture data, far below the limit
+	binary.BigEndian.PutUint32(out, sz32(len(out)))
 	return out
 }
 
@@ -240,7 +240,7 @@ func clamp8(v float64) uint8 {
 
 func jpegSegment(marker byte, payload []byte) []byte {
 	out := []byte{0xFF, marker}
-	out = binary.BigEndian.AppendUint16(out, uint16(len(payload)+2)) // #nosec G115 -- fixture data, far below the limit
+	out = binary.BigEndian.AppendUint16(out, sz16(len(payload)+2))
 	return append(out, payload...)
 }
 
@@ -270,7 +270,7 @@ func testJPEG(t testing.TB, w, h int, exif []byte, xmp string, icc []byte) []byt
 }
 
 func pngChunkBytes(typ string, data []byte) []byte {
-	out := binary.BigEndian.AppendUint32(nil, uint32(len(data))) // #nosec G115 -- fixture data, far below the limit
+	out := binary.BigEndian.AppendUint32(nil, sz32(len(data)))
 	body := append([]byte(typ), data...)
 	out = append(out, body...)
 	return binary.BigEndian.AppendUint32(out, crc32.ChecksumIEEE(body))
@@ -295,7 +295,7 @@ func testPNG(t testing.TB, chunks ...[]byte) []byte {
 // isoBox writes an ISO base media box.
 func isoBoxBytes(typ string, parts ...[]byte) []byte {
 	body := bytes.Join(parts, nil)
-	out := binary.BigEndian.AppendUint32(nil, uint32(8+len(body))) // #nosec G115 -- fixture data, far below the limit
+	out := binary.BigEndian.AppendUint32(nil, sz32(8+len(body)))
 	return append(append(out, typ...), body...)
 }
 
@@ -343,13 +343,13 @@ func testHEIF(exif []byte) []byte {
 	ipma := isoBoxBytes("ipma", u32(0), u32(1), u16(1), []byte{3, 0x81, 0x02, 0x83})
 	item := append(u32(6), append([]byte("Exif\x00\x00"), exif...)...)
 	build := func(off uint32) []byte {
-		iloc := isoBoxBytes("iloc", u32(0), []byte{0x44, 0x00}, u16(1), u16(2), u16(0), u16(1), u32(off), u32(uint32(len(item)))) // #nosec G115 -- fixture data, far below the limit
+		iloc := isoBoxBytes("iloc", u32(0), []byte{0x44, 0x00}, u16(1), u16(2), u16(0), u16(1), u32(off), u32(sz32(len(item))))
 		meta := isoBoxBytes("meta", u32(0), isoBoxBytes("hdlr", u32(0), u32(0), []byte("pict"), make([]byte, 13)),
 			isoBoxBytes("pitm", u32(0), u16(1)), iinf, iloc, isoBoxBytes("iprp", ipco, ipma))
 		return append(append([]byte{}, ftyp...), meta...)
 	}
 	head := build(0)
-	head = build(uint32(len(head) + 8)) // #nosec G115 -- fixture data, far below the limit
+	head = build(sz32(len(head) + 8))
 	return append(head, isoBoxBytes("mdat", item)...)
 }
 
@@ -393,11 +393,11 @@ func testMP3() []byte {
 }
 
 func vorbisCommentBytes(vendor string, kv ...string) []byte {
-	out := binary.LittleEndian.AppendUint32(nil, uint32(len(vendor))) // #nosec G115 -- fixture data, far below the limit
+	out := binary.LittleEndian.AppendUint32(nil, sz32(len(vendor)))
 	out = append(out, vendor...)
-	out = binary.LittleEndian.AppendUint32(out, uint32(len(kv))) // #nosec G115 -- fixture data, far below the limit
+	out = binary.LittleEndian.AppendUint32(out, sz32(len(kv)))
 	for _, s := range kv {
-		out = binary.LittleEndian.AppendUint32(out, uint32(len(s))) // #nosec G115 -- fixture data, far below the limit
+		out = binary.LittleEndian.AppendUint32(out, sz32(len(s)))
 		out = append(out, s...)
 	}
 	return out
@@ -416,7 +416,7 @@ func testFLAC() []byte {
 	out := []byte("fLaC")
 	out = append(out, 0, 0, 0, 34)
 	out = append(out, si...)
-	out = append(out, 0x84, byte(len(vc)>>16), byte(len(vc)>>8), byte(len(vc))) // #nosec G115 -- fixture data, far below the limit
+	out = append(out, 0x84, sz8(len(vc)>>16), sz8(len(vc)>>8), sz8(len(vc)))
 	return append(out, vc...)
 }
 
@@ -428,12 +428,12 @@ func oggPage(serial, seq uint32, granule uint64, packet []byte) []byte {
 		segs = append(segs, 255)
 		n -= 255
 	}
-	segs = append(segs, byte(n)) // #nosec G115 -- fixture data, far below the limit
+	segs = append(segs, sz8(n))
 	h := []byte("OggS\x00\x00")
 	h = binary.LittleEndian.AppendUint64(h, granule)
 	h = binary.LittleEndian.AppendUint32(h, serial)
 	h = binary.LittleEndian.AppendUint32(h, seq)
-	h = append(h, 0, 0, 0, 0, byte(len(segs))) // #nosec G115 -- fixture data, far below the limit
+	h = append(h, 0, 0, 0, 0, sz8(len(segs)))
 	return append(append(h, segs...), packet...)
 }
 

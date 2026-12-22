@@ -1367,23 +1367,11 @@
     .hover-panel.strip-bubble.hp-open.grab {
       translate: 0 -3px;
       box-shadow: 0 0 0 2px var(--accent), var(--shadow-pop);
-      animation: bubble-jiggle 0.6s var(--ease-out);
-    }
-
-     
-    @keyframes bubble-jiggle {
-      0% { rotate: 0deg; }
-      18% { rotate: -2.5deg; }
-      36% { rotate: 2deg; }
-      54% { rotate: -1.2deg; }
-      72% { rotate: 0.6deg; }
-      100% { rotate: 0deg; }
     }
 
     @media (prefers-reduced-motion: reduce) {
       .hover-panel.strip-bubble.hp-open.grab {
         translate: none;
-        animation: none;
       }
     }
 
@@ -1514,7 +1502,7 @@
       position: absolute;
       top: 6px;
       right: 6px;
-      z-index: 1;
+      z-index: 2;
       display: flex;
       gap: 4px;
     }
@@ -1599,7 +1587,7 @@
     }
 
     .pip-h[data-edge="n"] {
-      top: -3px;
+      top: 0;
       left: 14px;
       right: 14px;
       height: 6px;
@@ -1607,7 +1595,7 @@
     }
 
     .pip-h[data-edge="s"] {
-      bottom: -3px;
+      bottom: 0;
       left: 14px;
       right: 14px;
       height: 6px;
@@ -1615,7 +1603,7 @@
     }
 
     .pip-h[data-edge="w"] {
-      left: -3px;
+      left: 0;
       top: 14px;
       bottom: 14px;
       width: 6px;
@@ -1623,7 +1611,7 @@
     }
 
     .pip-h[data-edge="e"] {
-      right: -3px;
+      right: 0;
       top: 14px;
       bottom: 14px;
       width: 6px;
@@ -1631,32 +1619,32 @@
     }
 
     .pip-h[data-edge="nw"] {
-      left: -3px;
-      top: -3px;
+      left: 0;
+      top: 0;
       width: 14px;
       height: 14px;
       cursor: nwse-resize;
     }
 
     .pip-h[data-edge="ne"] {
-      right: -3px;
-      top: -3px;
+      right: 0;
+      top: 0;
       width: 14px;
       height: 14px;
       cursor: nesw-resize;
     }
 
     .pip-h[data-edge="sw"] {
-      left: -3px;
-      bottom: -3px;
+      left: 0;
+      bottom: 0;
       width: 14px;
       height: 14px;
       cursor: nesw-resize;
     }
 
     .pip-h[data-edge="se"] {
-      right: -3px;
-      bottom: -3px;
+      right: 0;
+      bottom: 0;
       width: 14px;
       height: 14px;
       cursor: nwse-resize;
@@ -7145,6 +7133,52 @@
     }
 
      
+    .ssi-edit {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      max-width: 100%;
+      padding: 2px 5px 2px 0;
+      border: 0;
+      border-radius: 7px;
+      background: none;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .ssi-edit svg {
+      flex: none;
+      width: 14px;
+      height: 14px;
+      overflow: visible;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      opacity: 0.4;
+      transition: opacity 0.15s;
+    }
+
+    .ssi-edit:hover svg,
+    .ssi-edit:focus-visible svg {
+      --pen: ;
+      opacity: 1;
+    }
+
+    .ssi-name .ssi-input {
+      width: 100%;
+      padding: 4px 8px;
+      border: 1px solid var(--accent);
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.07);
+      color: inherit;
+      font: inherit;
+    }
+
+     
     .tomb-bit {
       position: fixed;
       z-index: 50;
@@ -7161,6 +7195,31 @@
       transform-box: view-box;
       transform-origin: 20.5px 6.5px;
       animation: var(--lid) trash-lid 1s both;
+    }
+
+     
+    .p-pen {
+      transform-box: view-box;
+      transform-origin: 6px 20px;
+      animation: var(--pen) pen-swing 0.7s both;
+    }
+
+    @keyframes pen-swing {
+      0% {
+        transform: rotate(0);
+      }
+
+      30% {
+        transform: rotate(-12deg);
+      }
+
+      65% {
+        transform: rotate(6deg);
+      }
+
+      100% {
+        transform: rotate(0);
+      }
     }
 
     @keyframes trash-lid {
@@ -7327,6 +7386,7 @@
        
       --danger: light-dark(#d93036, #ff5d63);
       --danger-ink: light-dark(#fff, #1a0607);
+      --accent-ink: light-dark(#fff, #0b1220);
     }
 
      
@@ -7370,12 +7430,23 @@
       color: var(--ink);
     }
 
+     
+    .item-menu-item.ren {
+      color: var(--accent);
+    }
+
     .item-menu-item:hover,
     .item-menu-item:focus-visible {
        
       --lid: ;
+      --pen: ;
       background: color-mix(in srgb, var(--danger) 12%, transparent);
       outline: none;
+    }
+
+    .item-menu-item.ren:hover,
+    .item-menu-item.ren:focus-visible {
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
     }
 
     .item-menu-item svg {
@@ -7457,6 +7528,12 @@
     .files-body .row .swipe-action {
       flex-direction: row;
       gap: 8px;
+    }
+
+     
+    .swipe-action.ren {
+      background: var(--accent);
+      color: var(--accent-ink);
     }
 
     .swipe-action svg {
@@ -7783,6 +7860,12 @@
       color: light-dark(#d93036, #ff5d63);
     }
 
+     
+    .sel-act[data-act="rename"]:hover,
+    .sel-act[data-act="rename"]:focus-visible {
+      --pen: ;
+    }
+
     .sel-act.on {
       margin-left: 4px;
     }
@@ -7894,6 +7977,38 @@
       .hero .title {
         transition: none;
       }
+    }
+
+     
+    .name-edit {
+      width: 100%;
+      min-width: 5em;
+      padding: 1px 6px;
+      border: 1px solid var(--line-strong);
+      border-radius: 7px;
+      background: var(--bg);
+      color: var(--ink);
+      font: inherit;
+    }
+
+    .name-edit:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+     
+    .row.renaming .meta {
+      display: none;
+    }
+
+    .row.renaming .name {
+      flex: 1 1 auto;
+    }
+
+     
+    .ghost.swoop-ghost {
+      z-index: 60;
+      box-shadow: 0 6px 18px rgb(0 0 0 / 18%);
     }
   </style>
 </head>
@@ -8294,6 +8409,19 @@
       <symbol id="ui-tomb" viewBox="0 0 24 24" overflow="visible">
         <path d="M6 20.5V10a6 6 0 0112 0v10.5z" />
         <path d="M3.5 20.5h17" />
+      </symbol>
+      
+      <symbol id="ui-rename" viewBox="0 0 24 24" overflow="visible">
+        <path d="M4 20.5h16" />
+        <g class="p-pen">
+          <path d="M6 20l.42-3.39 8.35-8.35 2.97 2.97-8.35 8.35z" />
+          <path d="M14.77 8.26l.92-.92a1.1 1.1 0 011.55 0l1.42 1.42a1.1 1.1 0 010 1.55l-.92.92-2.97-2.97z" />
+        </g>
+      </symbol>
+      
+      <symbol id="ui-mkdir" viewBox="0 0 24 24">
+        <path d="M3 7.2A2.2 2.2 0 015.2 5h3.1l2 2.5h8.5A2.2 2.2 0 0121 9.7v6.9a2.2 2.2 0 01-2.2 2.4H5.2A2.2 2.2 0 013 16.6z" />
+        <path d="M12 11.4v5.2M9.4 14h5.2" />
       </symbol>
       
       <symbol id="ui-select" viewBox="0 0 24 24">
@@ -10603,6 +10731,12 @@
             if (i >= 0) waiting.splice(i, 1);
             if (f.row === row) f.row = null;
             row.querySelectorAll('.row-strip img').forEach(thumbLoader.cancel);
+          },
+          
+          
+          
+          previewNow: function (row, f) {
+            if (f.kind === 2 && f.preview && f.row === row) show(row, f);
           },
           
           
@@ -15203,6 +15337,8 @@
         btn.addEventListener('click', toggle);
         $('ss-panel-close').addEventListener('click', function () { close(); });
         body.addEventListener('click', function (e) {
+          var ed = e.target.closest && e.target.closest('.ssi-edit');
+          if (ed) { editName(ed); return; }
           var all = e.target.closest && e.target.closest('.ssi-all');
           if (all) { openAll(all); return; }
           var z = e.target.closest && e.target.closest('[data-zoom]');
@@ -15211,6 +15347,40 @@
           var m = body.querySelector('.ssi-map');
           if (m && m._loc) drawMap(m, m._loc, m._country);
         });
+
+        
+        
+        
+        
+        
+        function editName(edit) {
+          if (!cur || !body.contains(edit)) return;
+          var input = doc.createElement('input');
+          input.type = 'text';
+          input.className = 'ssi-input';
+          input.value = cur.name;
+          input.setAttribute('aria-label', 'New name');
+          var where = edit.parentNode;
+          where.textContent = '';
+          where.appendChild(input);
+          var dot = cur.name.lastIndexOf('.');
+          input.focus();
+          if (dot > 0) input.setSelectionRange(0, dot); else input.select();
+          var settled = false;
+          function finish(to) {
+            if (settled) return;
+            settled = true;
+            if (to && to !== cur.name) opts.rename(cur.name, to);
+            load(cur, true);
+            var back = body.querySelector('.ssi-edit');
+            if (back) back.focus();
+          }
+          input.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finish(String(input.value).trim()); }
+            else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(''); }
+          });
+          input.addEventListener('blur', function () { finish(''); });
+        }
 
         
         function show(it) {
@@ -15301,7 +15471,13 @@
           } else {
             h += row('Modified', escapeHTML(fmtWhen(new Date(it.t * 1000))));
           }
-          h += row('Name', escapeHTML(it.name), '', 'ssi-name');
+          
+          
+          var nameHTML = escapeHTML(it.name);
+          if (typeof opts.rename === 'function' && !it.dir)
+            nameHTML = '<button type="button" class="ssi-edit" aria-label="' + escapeHTML('Rename ' + it.name) + '">' +
+              nameHTML + svgUse('ui-rename') + '</button>';
+          h += row('Name', nameHTML, '', 'ssi-name');
           var extra = [];
           if (d && d.width && d.height) {
             extra.push(numFmt.format(d.width) + ' × ' + numFmt.format(d.height));
@@ -15532,6 +15708,8 @@
             }
             return true;
           }
+          
+          if (on && panel.contains(e.target) && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return true;
           return on && panel.contains(e.target) && /^(Home|End|PageUp|PageDown|ArrowUp|ArrowDown| |Enter)$/.test(e.key);
         }
 
@@ -15605,6 +15783,15 @@
           return !!(w && w.ops && w.ops.delete && !w.readOnly);
         }
 
+        
+        
+        
+        
+        function canRename() {
+          var w = CFG.write;
+          return !!(w && w.ops && w.ops.rename && !w.readOnly) && typeof renameTo === 'function';
+        }
+
         function isFullscreen() {
           return !!(doc.fullscreenElement || doc.webkitFullscreenElement);
         }
@@ -15650,7 +15837,10 @@
               { transform: 'translate(' + (a.left + a.width / 2 - b.left - b.width / 2) + 'px,' + (a.top + a.height / 2 - b.top - b.height / 2) + 'px) scale(' + s + ')' },
               { transform: m.style.transform || 'none' }
             ], { duration: 380, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
-          }
+          },
+          
+          
+          rename: canRename() ? renameTo : null
         });
 
         function posKey(it) {
@@ -16938,6 +17128,21 @@
 
         
         
+        
+        
+        function renamed(from, to) {
+          if (!isOpen) return;
+          var k = -1;
+          for (var i = 0; i < list.length; i++) if (list[i].name === to) { k = i; break; }
+          if (k < 0) return;
+          if (k !== idx) { renderStrip(); return; }
+          var m = currentMedia();
+          if (m && m.tagName === 'VIDEO') setHash(list[k], m.currentTime || 0);
+          updateInfo();
+        }
+
+        
+        
         function cutItem(k) {
           var keep = [];
           slides.forEach(function (div, j) { if (j === k) unmountSlide(div); else keep.push(div); });
@@ -17154,7 +17359,7 @@
         }
         addEventListener('resize', function () { if (isOpen) { relayoutSlides(); renderStrip(); } });
 
-        return { open: open, openFromHash: openFromHash, isOpen: function () { return isOpen; }, dock: dock, info: info, tombChanged: tombChanged, dropped: dropped };
+        return { open: open, openFromHash: openFromHash, isOpen: function () { return isOpen; }, dock: dock, info: info, tombChanged: tombChanged, dropped: dropped, renamed: renamed };
       })();
 
       
@@ -17251,6 +17456,7 @@
           }
           list.length = n;
         });
+        if (entriesByName) names.forEach(function (n) { entriesByName.delete(n); });
         var input = $('filter');
         lastQuery = null;
         applyFilter(input ? input.value : '');
@@ -18339,6 +18545,370 @@
       }
 
       
+      
+      
+      
+      
+      
+      
+      
+      
+      function renameCovers(e) {
+        var ops = (CFG.write && CFG.write.ops) || {};
+        var toks = ops.rename || [];
+        if (e.dir || !toks.length) return false;
+        var kind = e.icon || (typeof e.video === 'boolean' ? (e.video ? 'video' : 'image') : '');
+        var dot = e.name.lastIndexOf('.'), ext = dot < 0 ? '' : e.name.slice(dot).toLowerCase();
+        return toks.some(function (t) {
+          return t.charAt(0) === '.' ? t === ext : t === kind || t === kind + 's';
+        });
+      }
+
+      
+      
+      var entriesByName = null;
+      function entryNamed(name) {
+        if (!entriesByName) {
+          entriesByName = new Map();
+          listEntries.concat(all).forEach(function (e) { entriesByName.set(e.name, e); });
+        }
+        return entriesByName.get(name) || null;
+      }
+
+      
+      function renameable(names) {
+        return names.filter(function (n) {
+          var e = entryNamed(n);
+          return !!e && renameCovers(e);
+        });
+      }
+
+      
+      
+      
+      
+      function nameable(name) {
+        var ops = (CFG.write && CFG.write.ops) || {};
+        var e = entryNamed(name);
+        return !!ops.renameOn && !CFG.write.readOnly && !!e && !!e.dir;
+      }
+
+      
+      
+      
+      
+      
+      
+      function renameItems(names) {
+        names = renameable(names);
+        if (!names.length) return Promise.resolve();
+        return Promise.all(chunked(names).map(function (chunk) {
+          return writeRequest('rename', chunk).then(function (body) {
+            return { results: Array.isArray(body.results) ? body.results : [] };
+          }, function (err) {
+            return { names: chunk, err: err || {} };
+          });
+        })).then(function (answers) {
+          quietly(function () { renamed(names, answers); });
+        });
+      }
+
+      
+      
+      
+      
+      function renameTo(name, to) {
+        if (!to || to === name) return Promise.resolve();
+        return writePost({ op: 'rename', paths: [name], to: to }).then(function (body) {
+          return { results: Array.isArray(body.results) ? body.results : [] };
+        }, function (err) {
+          return { names: [name], err: err || {} };
+        }).then(function (answer) {
+          quietly(function () { renamed([name], [answer]); });
+        });
+      }
+
+      
+      
+      function renamed(names, answers) {
+        var moved = [], same = [], failed = [], refused = [];
+        answers.forEach(function (a) {
+          if (a.err) { refused.push(a); return; }
+          a.results.forEach(function (r) {
+            if (!r.ok) failed.push(r);
+            else if (!r.to || r.to === r.path) same.push(r);
+            else moved.push(r);
+          });
+        });
+        moved.forEach(function (r) { patchEntry(r.path, r.to, r.entry); });
+        failed.forEach(function (r) { elementsFor(r.path).forEach(shake); });
+        refused.forEach(function (a) { a.names.forEach(function (n) { elementsFor(n).forEach(shake); }); });
+        var words = [];
+        if (moved.length === 1) words.push('Renamed to ' + moved[0].to);
+        else if (moved.length) words.push('Renamed ' + numFmt.format(moved.length) + ' items');
+        if (same.length === 1 && !moved.length) words.push(same[0].path + ' already has the name its metadata gives it');
+        else if (same.length) words.push(numFmt.format(same.length) + ' already had that name');
+        var nFailed = failed.length + refused.reduce(function (n, a) { return n + a.names.length; }, 0);
+        var first = failed.length ? itemWords(failed[0]) : refused.length ? refusalWords(refused[0].err) : '';
+        if (nFailed && names.length === 1 && failed.length) words.push("Couldn't rename " + failed[0].path + ': ' + (failed[0].message || failed[0].error));
+        else if (nFailed && (names.length === 1 || (nFailed === names.length && !failed.length))) words.push(first);
+        else if (nFailed) words.push(numFmt.format(nFailed) + " couldn't be renamed: " + first);
+        if (words.length) toast(words.join(' · '), nFailed && !moved.length ? 'error' : 'ok');
+        if (!moved.length) return;
+        
+        if (typeof modeRenamed === 'function') moved.forEach(function (r) { modeRenamed(r.path, r.to); });
+        if (typeof slideshow === 'object') moved.forEach(function (r) { slideshow.renamed(r.path, r.to); });
+        
+        
+        lastQuery = null;
+        applyFilter($('filter') ? $('filter').value : '');
+      }
+
+      
+      
+      
+      
+      
+      function patchEntry(from, to, entry) {
+        var url = Array.isArray(entry) && typeof entry[1] === 'string' ? entry[1] : to;
+        
+        var els = elementsFor(from), patched = [];
+        [listEntries, all].forEach(function (list) {
+          list.forEach(function (e) {
+            if (e.name !== from) return;
+            e.name = to;
+            e.url = url;
+            e.lower = to.toLowerCase();
+            patched.push(e);
+          });
+        });
+        els.forEach(function (el) { paintEntry(el, el._file || el._item); });
+        if (entriesByName) {
+          entriesByName.delete(from);
+          patched.forEach(function (e) { entriesByName.set(e.name, e); });
+        }
+      }
+
+      
+      
+      function paintEntry(el, e) {
+        var main = el.querySelector('.row-main');
+        if (!main) {
+          el.href = e.url;
+          el.setAttribute('aria-label', e.name);
+          return;
+        }
+        
+        var open = e.url + (e.kind === 2 ? '/' : '');
+        var icon = el.querySelector('.row-icon'), name = el.querySelector('.name');
+        icon.setAttribute('href', open);
+        icon.setAttribute('aria-label', 'Open ' + e.name + ' directly');
+        main.setAttribute('href', e.kind === 1 ? e.url + '?view=rich' : e.kind === 3 ? e.url + '.d/' : open);
+        main.setAttribute('title', e.name);
+        if (name) swapName(name, e.name);
+      }
+
+      
+      
+      var NAME_SWAP_MS = 260;
+      function swapName(span, name) {
+        if (reducedMotion.matches || !span.animate) {
+          span.textContent = name;
+          return;
+        }
+        var away = span.animate([
+          { opacity: 1, transform: 'none' },
+          { opacity: 0, transform: 'translateY(-0.4em)' }
+        ], { duration: NAME_SWAP_MS, easing: 'cubic-bezier(.4,0,1,1)' });
+        away.onfinish = away.oncancel = function () {
+          span.textContent = name;
+          span.animate([
+            { opacity: 0, transform: 'translateY(0.4em)' },
+            { opacity: 1, transform: 'none' }
+          ], { duration: NAME_SWAP_MS, easing: LAND_EASE });
+        };
+      }
+
+      
+
+      var SWOOP_MS = 620, STRIP_POP_MS = 260;
+
+      
+      
+      
+      
+      
+      
+      function mkdirItems(names) {
+        if (!names.length) return Promise.resolve();
+        return writePost({ op: 'mkdir', paths: names }).then(function (body) {
+          quietly(function () { mkdired(names, body); });
+        }, function (err) {
+          names.forEach(function (n) { elementsFor(n).forEach(shake); });
+          toast(refusalWords(err || {}), 'error');
+        });
+      }
+
+      
+      
+      
+      
+      
+      
+      function renameInline(name) {
+        if (!nameable(name)) return Promise.resolve(null);
+        var row = elementsFor(name)[0];
+        if (!row) return Promise.resolve(null);
+        return new Promise(function (resolve) {
+          var nameEl = row.querySelector('.name');
+          if (!nameEl || nameEl.querySelector('input')) { resolve(null); return; }
+          var input = doc.createElement('input');
+          input.type = 'text';
+          input.className = 'name-edit';
+          input.value = name;
+          input.setAttribute('aria-label', 'New name');
+          
+          
+          nameEl.textContent = '';
+          nameEl.appendChild(input);
+          row.classList.add('renaming');
+          var settled = false;
+          function finish(to) {
+            if (settled) return;
+            settled = true;
+            row.classList.remove('renaming');
+            input.remove();
+            nameEl.textContent = name;
+            
+            
+            resolve(to && to !== name ? renameTo(name, to) : null);
+          }
+          input.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); finish(String(input.value).trim()); }
+            else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); finish(''); }
+          });
+          
+          input.addEventListener('blur', function () { finish(''); });
+          
+          
+          input.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); });
+          ['pointerdown', 'mousedown'].forEach(function (type) {
+            input.addEventListener(type, function (ev) { ev.stopPropagation(); });
+          });
+          if (input.focus) input.focus();
+          
+          if (input.setSelectionRange) input.setSelectionRange(0, String(name).length);
+        });
+      }
+
+      
+      
+      
+      
+      function mkdired(names, body) {
+        var results = Array.isArray(body.results) ? body.results : [];
+        var folder = body.folder || null;
+        var where = folder ? folder.name : 'the new folder';
+        var moved = [], failed = [];
+        results.forEach(function (r) { (r.ok ? moved : failed).push(r); });
+        failed.forEach(function (r) { elementsFor(r.path).forEach(shake); });
+        var words = [];
+        if (moved.length === 1) words.push('Moved ' + moved[0].path + ' into ' + where);
+        else if (moved.length) words.push('Moved ' + numFmt.format(moved.length) + ' items into ' + where);
+        if (failed.length && names.length === 1) words.push("Couldn't move " + failed[0].path + ': ' + (failed[0].message || failed[0].error));
+        else if (failed.length) words.push(numFmt.format(failed.length) + " couldn't be moved: " + itemWords(failed[0]));
+        if (words.length) toast(words.join(' · '), failed.length && !moved.length ? 'error' : 'ok');
+        if (!moved.length || !folder) return;
+        
+        
+        var lag = stagger();
+        var ghosts = [];
+        moved.forEach(function (r) {
+          elementsFor(r.path).forEach(function (el) {
+            var wait = lag(r.path);
+            if (wait < 0) return;
+            var g = ghostOf(el, 'swoop-ghost');
+            ghosts.push({ el: g.el, rect: g.rect, lag: wait, at: ghosts.length });
+          });
+        });
+        moved.forEach(function (r) {
+          if (typeof modeForget === 'function') modeForget(r.path);
+        });
+        var e = folderEntry(folder);
+        
+        
+        
+        if (folder.previews && Array.isArray(folder.previews.items) && folder.previews.items.length) e.preview = folder.previews;
+        mkdirInsert(e);
+        dropEntries(moved.map(function (r) { return r.path; }));
+        
+        var row = elementsFor(folder.name)[0];
+        if (row && folderPreviews) folderPreviews.previewNow(row, e);
+        var strip = row && row.querySelector('.row-strip');
+        var chip = row && row.querySelector('.chip');
+        ghosts.forEach(function (g) {
+          if (reducedMotion.matches || !row) {
+            playThenRemove(g.el, [{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, fill: 'forwards' });
+            return;
+          }
+          
+          
+          var cell = strip && strip.children.length ? strip.children[g.at % strip.children.length] : chip || row;
+          var to = cell.getBoundingClientRect();
+          var x0 = g.rect.left + g.rect.width / 2, y0 = g.rect.top + g.rect.height / 2;
+          var tx = to.left + to.width / 2, ty = to.top + to.height / 2;
+          playThenRemove(g.el, [
+            { transform: 'translate(0px, 0px) scale(1)', opacity: 1, easing: 'cubic-bezier(.3,.4,.4,1)' },
+            { transform: 'translate(' + Math.round((tx - x0) * 0.6) + 'px, ' + Math.round(Math.min(y0, ty) - 26 - y0) + 'px) scale(0.55)', opacity: 0.85, offset: 0.5, easing: 'cubic-bezier(.5,0,.7,.6)' },
+            { transform: 'translate(' + Math.round(tx - x0) + 'px, ' + Math.round(ty - y0) + 'px) scale(0.2)', opacity: 0.4 }
+          ], { duration: SWOOP_MS, delay: g.lag, fill: 'forwards' });
+        });
+        
+        
+        if (row && row.animate) {
+          row.animate(reducedMotion.matches ? [{ opacity: 0 }, { opacity: 1 }] : [
+            { transform: 'scale(0.9)', opacity: 0 },
+            { transform: 'scale(1.05)', opacity: 1, offset: 0.6 },
+            { transform: 'scale(1)', opacity: 1 }
+          ], { duration: reducedMotion.matches ? FADE_MS : 380, easing: LAND_EASE });
+        }
+        
+        if (strip && !reducedMotion.matches) {
+          setTimeout(function () {
+            Array.prototype.forEach.call(strip.children, function (img, i) {
+              if (!img.animate) return;
+              img.animate([
+                { transform: 'scale(0.6)', opacity: 0.3 },
+                { transform: 'none', opacity: 1 }
+              ], { duration: STRIP_POP_MS, delay: i * 45, easing: LAND_EASE });
+            });
+          }, Math.round(SWOOP_MS * 0.75));
+        }
+        
+        renameInline(folder.name);
+      }
+
+      
+      
+      function folderEntry(folder) {
+        var f = Array.isArray(folder.entry) ? folder.entry : [2, folder.name, folder.name, 'folder', 0, ''];
+        return { kind: f[0], dir: true, url: f[1], name: f[2], icon: f[3], size: f[4], date: f[5], lower: f[2].toLowerCase(), pos: -1 };
+      }
+
+      
+      
+      
+      function mkdirInsert(e) {
+        var i = 0;
+        if (CFG.sort === 'name') {
+          while (i < listEntries.length && listEntries[i].dir &&
+            listEntries[i].name.localeCompare(e.name, undefined, { numeric: true, sensitivity: 'base' }) <= 0) i++;
+        }
+        listEntries.splice(i, 0, e);
+        if (entriesByName) entriesByName.set(e.name, e);
+      }
+
+      
       (function () {
         
         
@@ -18487,6 +19057,15 @@
       function itemActions(name) {
         var ops = (CFG.write && CFG.write.ops) || {}, out = [];
         if (ops.delete) out.push({ icon: 'ui-trash', label: 'Move to trash', short: 'Trash', run: function () { trashItems([name]); } });
+        
+        
+        
+        if (renameable([name]).length) out.push({ icon: 'ui-rename', label: 'Rename', short: 'Rename', ren: true, run: function () { renameItems([name]); } });
+        else if (nameable(name)) out.push({
+          
+          
+          icon: 'ui-rename', label: 'Rename', short: 'Rename', ren: true, run: function () { renameInline(name); }
+        });
         return out;
       }
 
@@ -18528,7 +19107,7 @@
         
         if (!inMode() && writeAnyOn()) actions.push({ icon: 'ui-select', label: 'Select', plain: true, run: function () { enterMode(name); } });
         menu.innerHTML = actions.map(function (a) {
-          return '<button type="button" class="item-menu-item' + (a.plain ? ' plain' : '') + '" role="menuitem" tabindex="-1">' +
+          return '<button type="button" class="item-menu-item' + (a.plain ? ' plain' : '') + (a.ren ? ' ren' : '') + '" role="menuitem" tabindex="-1">' +
             svgUse(a.icon) + '<span>' + escapeHTML(a.label) + '</span></button>';
         }).join('');
         doc.body.appendChild(menu);
@@ -18686,7 +19265,7 @@
           var actions = itemActions(name);
           panel.setAttribute('role', 'group');
           panel.innerHTML = actions.map(function (a) {
-            return '<button type="button" class="swipe-action">' + svgUse(a.icon) + '<span>' + escapeHTML(a.short) + '</span></button>';
+            return '<button type="button" class="swipe-action' + (a.ren ? ' ren' : '') + '">' + svgUse(a.icon) + '<span>' + escapeHTML(a.short) + '</span></button>';
           }).join('');
           panel.querySelectorAll('button').forEach(function (b, i) {
             b.addEventListener('click', function () {
@@ -19308,10 +19887,17 @@
       
       
       
+      
+      
+      
+      
+      
       var modeActions = {
         all: function () { selectAll(); },
         clear: function () { clearSelection(); },
         trash: function () { if (selected.size) trashItems(Array.from(selected)); },
+        rename: function () { if (selected.size) renameItems(Array.from(selected)); },
+        mkdir: function () { if (selected.size) mkdirItems(Array.from(selected)); },
         done: function () { leaveMode(); }
       };
       
@@ -19676,11 +20262,26 @@
       }
 
       
+      
+      
+      
+      function modeRenamed(from, to) {
+        if (!modeOn || !selected.has(from)) return;
+        selected.delete(from);
+        selected.add(to);
+        if (modeLast === from) modeLast = to;
+        modeRepaint();
+        modeChanged();
+      }
+
+      
 
       var MODE_BAR_ACTS = [
         { act: 'all', label: 'Select all', svg: '<rect x="7.5" y="7.5" width="13" height="13" rx="3.5" /><path d="M4 15.5V7a3.5 3.5 0 013.5-3.5H16" /><path d="M10.6 14.1l2.2 2.2 4.2-4.6" />' },
         { act: 'clear', label: 'Clear', svg: '<circle cx="12" cy="12" r="8.5" /><path d="M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6" />' },
         { act: 'trash', label: 'Trash', svg: '<use href="#ui-trash" />', op: 'delete' },
+        { act: 'rename', label: 'Rename', svg: '<use href="#ui-rename" />', op: 'rename' },
+        { act: 'mkdir', label: 'New folder', svg: '<use href="#ui-mkdir" />', op: 'mkdir' },
         { act: 'done', label: 'Done', svg: '<path d="M5.5 12.5l4.2 4.2 8.8-9.4" />' }
       ];
 
@@ -19727,6 +20328,9 @@
       
       function modeBarSync(n) {
         var text = n.toLocaleString() + ' selected', roll = modeShown >= 0 && n !== modeShown;
+        
+        
+        var renames = renameable(Array.from(selected)).length;
         modeBars.forEach(function (bar) {
           bar.count.textContent = text;
           if (roll) {
@@ -19738,6 +20342,11 @@
           modeAble(bar.acts.all, true, 'Select all shown');
           modeAble(bar.acts.clear, n > 0, n ? 'Clear the selection' : 'Nothing selected');
           modeAble(bar.acts.trash, n > 0, n ? 'Move ' + plural(n, 'item', 'items') + ' to the trash' : 'Select items to move them to the trash');
+          modeAble(bar.acts.rename, renames > 0, renames ?
+            'Rename ' + plural(renames, 'item', 'items') + ' to what their own details say' :
+            'Nothing selected has a name its details give it');
+          modeAble(bar.acts.mkdir, n > 0, n ?
+            'Move ' + plural(n, 'item', 'items') + ' into a new folder' : 'Select items to put in a new folder');
           modeAble(bar.acts.done, true, 'Done selecting (Esc)');
         });
         modeShown = n;
@@ -19853,6 +20462,7 @@
         
         function onClick(e) {
           if (!modeOn) return;
+          if (e.target.tagName === 'INPUT') return; 
           var el = itemElement(e.target);
           if (el && tombstones.has(itemName(el))) return;
           if (!el && !(e.target.closest && e.target.closest('[data-play]'))) return;
@@ -19866,6 +20476,7 @@
 
         function onKey(e) {
           if (!modeOn || (e.key !== ' ' && e.key !== 'Spacebar')) return;
+          if (e.target.tagName === 'INPUT') return; 
           var el = itemElement(e.target);
           if (!el || tombstones.has(itemName(el))) return;
           e.preventDefault();

@@ -196,7 +196,7 @@ func TestMediaInfoWebP(t *testing.T) {
 	exif := buildTIFF([]tiffField{tASCII(0x010F, "Google"), tASCII(0x0110, "Pixel 8")}, nil,
 		[]tiffField{tASCII(0x01, "S"), tRational(0x02, 33, 1, 51, 1, 0, 1), tASCII(0x03, "E"), tRational(0x04, 151, 1, 12, 1, 0, 1)})
 	chunk := func(typ string, data []byte) []byte {
-		out := append([]byte(typ), byte(len(data)), byte(len(data)>>8), byte(len(data)>>16), byte(len(data)>>24)) // #nosec G115 -- fixture data, far below the limit
+		out := append([]byte(typ), sz8(len(data)), sz8(len(data)>>8), sz8(len(data)>>16), sz8(len(data)>>24))
 		out = append(out, data...)
 		if len(data)%2 == 1 {
 			out = append(out, 0)
@@ -206,7 +206,7 @@ func TestMediaInfoWebP(t *testing.T) {
 	vp8x := []byte{0x08 | 0x10, 0, 0, 0, 0x7F, 0x07, 0, 0x37, 0x04, 0} // 1920x1080, EXIF and alpha
 	vp8l := append([]byte{0x2f}, make([]byte, 100)...)
 	body := append(append(append([]byte("WEBP"), chunk("VP8X", vp8x)...), chunk("VP8L", vp8l)...), chunk("EXIF", exif)...)
-	file := append(append([]byte("RIFF"), byte(len(body)), byte(len(body)>>8), byte(len(body)>>16), byte(len(body)>>24)), body...) // #nosec G115 -- fixture data, far below the limit
+	file := append(append([]byte("RIFF"), sz8(len(body)), sz8(len(body)>>8), sz8(len(body)>>16), sz8(len(body)>>24)), body...)
 	doc := mediaInfoOf(t, "harbour.webp", file)
 	if doc.Format != "WebP" || doc.Width != 1920 || doc.Height != 1080 {
 		t.Errorf("format, size = %s %dx%d", doc.Format, doc.Width, doc.Height)

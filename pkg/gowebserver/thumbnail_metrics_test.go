@@ -227,14 +227,9 @@ func spanNames(spans *tracetest.SpanRecorder) map[string]int {
 // of ffmpeg is timed with how it ended, and the copy is counted.
 func TestThumbnailFFmpegMetrics(t *testing.T) {
 	bin, _ := fakeFFmpeg(t, stripes(64, 36), "00:00:20.00")
-	script, err := os.ReadFile(bin) // #nosec G304 -- a path the test itself chose
-	if err != nil {
-		t.Fatal(err)
-	}
+	script := readAt(t, bin)
 	refusePipe := strings.Replace(string(script), "#!/bin/sh\n", "#!/bin/sh\ncase \"$*\" in *pipe:0*) cat > /dev/null; exit 1;; esac\n", 1)
-	if err := os.WriteFile(bin, []byte(refusePipe), 0o700); err != nil { // #nosec G306, G703 -- the stub ffmpeg, written by the test into its own directory
-		t.Fatal(err)
-	}
+	writeAt(t, bin, []byte(refusePipe), 0o700)
 	ff, err := ffmpeg.Find(bin)
 	if err != nil {
 		t.Fatal(err)

@@ -162,20 +162,49 @@ test('a picture in picture resizes from its corner, at its ratio, to a quarter o
 test('every edge answers with its cursor and resizes; the quarter still bounds it', async () => {
   const p = b.page;
   const pip = pips().first();
-  await dragTo(pip, center(await pip.boundingBox()), 0, 0); // to the corner, for room
+  await dragTo(pip, center(await pip.boundingBox()), 1279, 799); // to the far corner, for room
   const cursors = { n: 'ns-resize', w: 'ew-resize', s: 'ns-resize', e: 'ew-resize', nw: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', se: 'nwse-resize' };
   for (const [edge, cursor] of Object.entries(cursors)) {
     const got = await pip.locator(`.pip-h[data-edge="${edge}"]`).evaluate((e) => getComputedStyle(e).cursor);
     assert.equal(got, cursor, edge);
   }
   const was = await pip.boundingBox();
-  await dragTo(pip, center(await pip.locator('.pip-h[data-edge="w"]').boundingBox()), -1279, 0);
+  await dragTo(pip, center(await pip.locator('.pip-h[data-edge="w"]').boundingBox()), 1, 700);
   const box = await pip.boundingBox();
   assert.ok(box.x >= 8 && box.x + box.width <= 1272, 'still in the window: ' + JSON.stringify(box));
   assert.ok(box.width <= 640.5 && box.height <= 400.5, 'at most half the width and height');
   assert.ok(box.width > was.width, 'the west edge grew it, its left edge moving');
   assert.ok(Math.abs(box.width / box.height - was.width / was.height) < 0.03, 'at its ratio');
   assert.deepEqual(b.problems, []);
+});
+
+test('an edge is grabbed anywhere in its six pixels, and the buttons keep their own', async () => {
+  const pip = pips().first();
+  await b.page.mouse.move(center(await pip.boundingBox()).x, center(await pip.boundingBox()).y);
+  const hit = await pip.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const mx = r.left + r.width / 2, my = r.top + r.height / 2;
+    const at = (x, y) => document.elementFromPoint(x, y).dataset.edge;
+    const out = { n: [], e: [], s: [], w: [] };
+    for (let i = 0.5; i < 6; i++) {
+      out.n.push(at(mx, r.top + i));
+      out.e.push(at(r.right - i, my));
+      out.s.push(at(mx, r.bottom - i));
+      out.w.push(at(r.left + i, my));
+    }
+    const c = el.querySelector('.pip-close'), q = c.getBoundingClientRect();
+    const over = [];
+    for (let x = 1; x < q.width; x += 2) {
+      for (let y = 1; y < q.height; y += 2) {
+        if (Math.hypot(x - q.width / 2, y - q.height / 2) > q.width / 2 - 1) continue;
+        const e = document.elementFromPoint(q.left + x, q.top + y);
+        if (!c.contains(e)) over.push([x, y, e.className]);
+      }
+    }
+    return { out, over };
+  });
+  for (const edge of ['n', 'e', 's', 'w']) assert.deepEqual(hit.out[edge], Array(6).fill(edge), edge);
+  assert.deepEqual(hit.over, [], 'nothing over the close button');
 });
 
 test('another picture bubbles out as usual, leaving the first be; two at once, the one touched in front', async () => {
