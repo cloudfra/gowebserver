@@ -1365,23 +1365,11 @@
     .hover-panel.strip-bubble.hp-open.grab {
       translate: 0 -3px;
       box-shadow: 0 0 0 2px var(--accent), var(--shadow-pop);
-      animation: bubble-jiggle 0.6s var(--ease-out);
-    }
-
-     
-    @keyframes bubble-jiggle {
-      0% { rotate: 0deg; }
-      18% { rotate: -2.5deg; }
-      36% { rotate: 2deg; }
-      54% { rotate: -1.2deg; }
-      72% { rotate: 0.6deg; }
-      100% { rotate: 0deg; }
     }
 
     @media (prefers-reduced-motion: reduce) {
       .hover-panel.strip-bubble.hp-open.grab {
         translate: none;
-        animation: none;
       }
     }
 
@@ -9219,6 +9207,12 @@
           
           
           
+          previewNow: function (row, f) {
+            if (f.kind === 2 && f.preview && f.row === row) show(row, f);
+          },
+          
+          
+          
           restrip: function (rows) {
             if (slides && slides.isOpen()) slides.close();
             rows.forEach(function (row) {
@@ -13814,6 +13808,8 @@
         btn.addEventListener('click', toggle);
         $('ss-panel-close').addEventListener('click', function () { close(); });
         body.addEventListener('click', function (e) {
+          var ed = e.target.closest && e.target.closest('.ssi-edit');
+          if (ed) { editName(ed); return; }
           var all = e.target.closest && e.target.closest('.ssi-all');
           if (all) { openAll(all); return; }
           var z = e.target.closest && e.target.closest('[data-zoom]');
@@ -13822,6 +13818,40 @@
           var m = body.querySelector('.ssi-map');
           if (m && m._loc) drawMap(m, m._loc, m._country);
         });
+
+        
+        
+        
+        
+        
+        function editName(edit) {
+          if (!cur || !body.contains(edit)) return;
+          var input = doc.createElement('input');
+          input.type = 'text';
+          input.className = 'ssi-input';
+          input.value = cur.name;
+          input.setAttribute('aria-label', 'New name');
+          var where = edit.parentNode;
+          where.textContent = '';
+          where.appendChild(input);
+          var dot = cur.name.lastIndexOf('.');
+          input.focus();
+          if (dot > 0) input.setSelectionRange(0, dot); else input.select();
+          var settled = false;
+          function finish(to) {
+            if (settled) return;
+            settled = true;
+            if (to && to !== cur.name) opts.rename(cur.name, to);
+            load(cur, true);
+            var back = body.querySelector('.ssi-edit');
+            if (back) back.focus();
+          }
+          input.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finish(String(input.value).trim()); }
+            else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(''); }
+          });
+          input.addEventListener('blur', function () { finish(''); });
+        }
 
         
         function show(it) {
@@ -13912,7 +13942,13 @@
           } else {
             h += row('Modified', escapeHTML(fmtWhen(new Date(it.t * 1000))));
           }
-          h += row('Name', escapeHTML(it.name), '', 'ssi-name');
+          
+          
+          var nameHTML = escapeHTML(it.name);
+          if (typeof opts.rename === 'function' && !it.dir)
+            nameHTML = '<button type="button" class="ssi-edit" aria-label="' + escapeHTML('Rename ' + it.name) + '">' +
+              nameHTML + svgUse('ui-rename') + '</button>';
+          h += row('Name', nameHTML, '', 'ssi-name');
           var extra = [];
           if (d && d.width && d.height) {
             extra.push(numFmt.format(d.width) + ' × ' + numFmt.format(d.height));
@@ -14143,6 +14179,8 @@
             }
             return true;
           }
+          
+          if (on && panel.contains(e.target) && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return true;
           return on && panel.contains(e.target) && /^(Home|End|PageUp|PageDown|ArrowUp|ArrowDown| |Enter)$/.test(e.key);
         }
 
@@ -14216,6 +14254,15 @@
           return !!(w && w.ops && w.ops.delete && !w.readOnly);
         }
 
+        
+        
+        
+        
+        function canRename() {
+          var w = CFG.write;
+          return !!(w && w.ops && w.ops.rename && !w.readOnly) && typeof renameTo === 'function';
+        }
+
         function isFullscreen() {
           return !!(doc.fullscreenElement || doc.webkitFullscreenElement);
         }
@@ -14261,7 +14308,10 @@
               { transform: 'translate(' + (a.left + a.width / 2 - b.left - b.width / 2) + 'px,' + (a.top + a.height / 2 - b.top - b.height / 2) + 'px) scale(' + s + ')' },
               { transform: m.style.transform || 'none' }
             ], { duration: 380, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
-          }
+          },
+          
+          
+          rename: canRename() ? renameTo : null
         });
 
         function posKey(it) {
@@ -15549,6 +15599,21 @@
 
         
         
+        
+        
+        function renamed(from, to) {
+          if (!isOpen) return;
+          var k = -1;
+          for (var i = 0; i < list.length; i++) if (list[i].name === to) { k = i; break; }
+          if (k < 0) return;
+          if (k !== idx) { renderStrip(); return; }
+          var m = currentMedia();
+          if (m && m.tagName === 'VIDEO') setHash(list[k], m.currentTime || 0);
+          updateInfo();
+        }
+
+        
+        
         function cutItem(k) {
           var keep = [];
           slides.forEach(function (div, j) { if (j === k) unmountSlide(div); else keep.push(div); });
@@ -15765,7 +15830,7 @@
         }
         addEventListener('resize', function () { if (isOpen) { relayoutSlides(); renderStrip(); } });
 
-        return { open: open, openFromHash: openFromHash, isOpen: function () { return isOpen; }, dock: dock, info: info, tombChanged: tombChanged, dropped: dropped };
+        return { open: open, openFromHash: openFromHash, isOpen: function () { return isOpen; }, dock: dock, info: info, tombChanged: tombChanged, dropped: dropped, renamed: renamed };
       })();
 
       

@@ -308,6 +308,54 @@
   stroke-linejoin: round;
 }
 
+/* The Name row's editable value (info.js): a button holding the name
+ * with the rename pencil waiting at its end; a click puts an input in
+ * its place. */
+.ssi-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 2px 5px 2px 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ssi-edit svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.4;
+  transition: opacity 0.15s;
+}
+
+.ssi-edit:hover svg,
+.ssi-edit:focus-visible svg {
+  --pen: ;
+  opacity: 1;
+}
+
+.ssi-name .ssi-input {
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.07);
+  color: inherit;
+  font: inherit;
+}
+
 /* What's left of a tombstone as it crumbles. */
 .tomb-bit {
   position: fixed;
@@ -325,6 +373,32 @@
   transform-box: view-box;
   transform-origin: 20.5px 6.5px;
   animation: var(--lid) trash-lid 1s both;
+}
+
+/* The pencil, swung on its tip where it touches the line, as if to
+ * write the new name; the line under it stays put. */
+.p-pen {
+  transform-box: view-box;
+  transform-origin: 6px 20px;
+  animation: var(--pen) pen-swing 0.7s both;
+}
+
+@keyframes pen-swing {
+  0% {
+    transform: rotate(0);
+  }
+
+  30% {
+    transform: rotate(-12deg);
+  }
+
+  65% {
+    transform: rotate(6deg);
+  }
+
+  100% {
+    transform: rotate(0);
+  }
 }
 
 @keyframes trash-lid {
@@ -495,6 +569,7 @@
   /* By the theme's color-scheme (page-theme.css). */
   --danger: light-dark(#d93036, #ff5d63);
   --danger-ink: light-dark(#fff, #1a0607);
+  --accent-ink: light-dark(#fff, #0b1220);
 }
 
 /* A finger swipes a row or a tile sideways for its actions or details;
@@ -541,12 +616,25 @@
   color: var(--ink);
 }
 
+/* Neither is Rename: the accent's, where a rule's rename or the info
+ * panel's Name can move the file to a new name. */
+.item-menu-item.ren {
+  color: var(--accent);
+}
+
 .item-menu-item:hover,
 .item-menu-item:focus-visible {
-  /* The trash can's lid flips open (.t-lid, write.css above). */
+  /* The trash can's lid flips open (.t-lid, write.css above), the
+   * pencil swings on its tip (.p-pen, below). */
   --lid: ;
+  --pen: ;
   background: color-mix(in srgb, var(--danger) 12%, transparent);
   outline: none;
+}
+
+.item-menu-item.ren:hover,
+.item-menu-item.ren:focus-visible {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .item-menu-item svg {
@@ -635,6 +723,12 @@
 .files-body .row .swipe-action {
   flex-direction: row;
   gap: 8px;
+}
+
+/* Rename again isn't a deletion: the accent, with its own ink. */
+.swipe-action.ren {
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
 .swipe-action svg {
@@ -974,6 +1068,12 @@ html.sel-bar-out .sel-bar {
   color: light-dark(#d93036, #ff5d63);
 }
 
+/* The Rename button's pencil swings as the trash can's lid does. */
+.sel-act[data-act="rename"]:hover,
+.sel-act[data-act="rename"]:focus-visible {
+  --pen: ;
+}
+
 .sel-act.on {
   margin-left: 4px;
 }
@@ -1095,4 +1195,42 @@ html.sel-actions #select {
   .hero .title {
     transition: none;
   }
+}
+
+/* ===== New folder, and renaming where an item stands (write.js) =====
+ * A new folder's row springs in and the items that moved into it swoop
+ * over everything (.swoop-ghost, on top of the .ghost base above), into
+ * the row's filmstrip. An inline name edit puts a field (.name-edit)
+ * where the row's name shows and takes its size out of the line. */
+.name-edit {
+  width: 100%;
+  min-width: 5em;
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+.name-edit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Its size goes; the filmstrip stays, since it's what just moved in,
+ * and the field takes the room the name and the size had. */
+.row.renaming .meta {
+  display: none;
+}
+
+.row.renaming .name {
+  flex: 1 1 auto;
+}
+
+/* The copies that fly to the new folder's filmstrip ride over the page,
+ * on top of what the .ghost base above puts them at. */
+.ghost.swoop-ghost {
+  z-index: 60;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 18%);
 }

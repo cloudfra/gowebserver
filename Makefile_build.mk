@@ -49,6 +49,7 @@ else
 ANDROID_PLATFORMS = android/arm64
 endif
 endif
+endif
 ifeq ($(origin WINDOWS_PLATFORMS),undefined)
 WINDOWS_PLATFORMS = windows/386 windows/amd64 windows/arm64
 endif
@@ -57,10 +58,6 @@ ifeq ($(origin IOS_PLATFORMS),undefined)
 # GO_BUILD_FLAGS below). ios/arm64 requires cgo with Xcode's clang and the
 # iOS SDK, so it needs a macOS host and isn't built.
 IOS_PLATFORMS = ios/amd64
-endif
-else
-ANDROID_PLATFORMS = 
-IOS_PLATFORMS =
 endif
 ifeq ($(origin DARWIN_PLATFORMS),undefined)
 DARWIN_PLATFORMS = darwin/amd64 darwin/arm64
@@ -96,13 +93,15 @@ ifeq ($(origin AIX_PLATFORMS),undefined)
 AIX_PLATFORMS = aix/ppc64
 endif
 MAIN_PLATFORMS = windows/amd64 linux/amd64 linux/arm64
+ifeq ($(origin RELEASE_PLATFORMS),undefined)
 RELEASE_PLATFORMS = linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/arm64
+endif
 NICHE_PLATFORMS = $(JS_PLATFORMS) $(WASIP1_PLATFORMS) $(ILLUMOS_PLATFORMS) $(AIX_PLATFORMS) $(ANDROID_PLATFORMS) $(DARWIN_PLATFORMS) $(IOS_PLATFORMS) $(DRAGONFLY_PLATFORMS) $(FREEBSD_PLATFORMS) $(NETBSD_PLATFORMS) $(OPENBSD_PLATFORMS) $(PLAN9_PLATFORMS) $(SOLARIS_PLATFORMS)
 ALL_PLATFORMS = $(LINUX_PLATFORMS) $(WINDOWS_PLATFORMS) $(NICHE_PLATFORMS)
 
 MAIN_BINARIES = $(foreach app,$(ALL_APPS),$(foreach platform,$(MAIN_PLATFORMS),build/bin/$(platform)/$(app)$(if $(findstring windows,$(platform)),.exe,)))
 WINDOWS_BINARIES = $(foreach app,$(ALL_APPS),$(foreach platform,$(WINDOWS_PLATFORMS),build/bin/$(platform)/$(app)$(if $(findstring windows,$(platform)),.exe,)))
-WASM_ASSETS = $(foreach app,$(ALL_APPS),build/bin/js/wasm/$(app).html)
+WASM_ASSETS = $(if $(filter js/wasm,$(ALL_PLATFORMS)),$(foreach app,$(ALL_APPS),build/bin/js/wasm/$(app).html))
 ALL_BINARIES = $(foreach app,$(ALL_APPS),$(foreach platform,$(ALL_PLATFORMS),build/bin/$(platform)/$(app)$(if $(findstring windows,$(platform)),.exe,))) $(WASM_ASSETS)
 
 CODESIGN_CERT ?= build/certs/codesign.crt
@@ -181,9 +180,10 @@ build/bin/%: $(ASSETS)
 	GOOS=$(word 3, $(subst /, ,$(dir $@))) GOARCH=$(word 4, $(subst /, ,$(dir $@))) GOARM=$(subst v,,$(word 5, $(subst /, ,$(dir $@)))) $(GO_BUILD_ENV) $(GO) build $(GO_BUILD_FLAGS) -ldflags="-X '$(GO_PACKAGE)/internal.version=$(VERSION)' -X '$(GO_PACKAGE)/internal.buildstamp=$(BUILD_DATE)'" -o "$(REPOSITORY_ROOT)/$@" cmd/$(basename $(notdir $@))/$(basename $(notdir $@)).go
 	touch "$(REPOSITORY_ROOT)/$@"
 
+# Go's downloadable toolchains omit misc/wasm/wasm_exec.html, so the template ships it.
 build/bin/js/wasm/%.html: build/bin/js/wasm/% build/bin/js/wasm/wasm_exec.js
 	mkdir -p "$(dir $@)"
-	cp -f "$(shell go env GOROOT)/misc/wasm/wasm_exec.html" "$(REPOSITORY_ROOT)/$@"
+	cp -f "$(REPOSITORY_ROOT)/scripts/template-go/wasm_exec.html" "$(REPOSITORY_ROOT)/$@"
 	sed -i 's/..\/..\/lib\/wasm\///g' "$(REPOSITORY_ROOT)/$@"
 	sed -i 's/test\.wasm/$*/g' "$(REPOSITORY_ROOT)/$@"
 
@@ -301,7 +301,7 @@ deps:
 # Moves every module to its newest release. Separate from deps because an
 # upgrade is a deliberate act of its own, not something a build should do on
 # the side.
-upgrade-deps:
+upgrade-deps: $(ASSETS)
 	$(GO_WITH_PROXY) get -u ./...
 	$(GO_WITH_PROXY) mod tidy
 	$(GO_WITH_PROXY) mod download
