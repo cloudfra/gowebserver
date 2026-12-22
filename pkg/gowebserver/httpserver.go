@@ -40,6 +40,10 @@ type WebServer interface {
 }
 
 type webServerImpl struct {
+	// secretGuard makes the guard of a tree of sources by mount point, nil
+	// when secrets are served.
+	secretGuard func(sources map[string]string) *secretGuard
+
 	httpAddr            string
 	httpsAddr           string
 	metricsEnabled      bool
@@ -48,22 +52,19 @@ type webServerImpl struct {
 	certificateFilePath string
 	privateKeyFilePath  string
 	verbose             bool
-	// secretGuard makes the guard of a tree of sources by mount point, nil
-	// when secrets are served.
-	secretGuard        func(sources map[string]string) *secretGuard
-	uploadPath         string
-	uploadHTTPPath     string
-	enableDebugMethods bool
-	diagnosticsPath    string
-	thumbnails         Thumbnails
-	monitoringCtx      *monitoringContext
-	requestMetrics     *requestMetrics
-	ffmpeg             *ffmpeg.FFmpeg // nil when ffmpeg is unavailable
-	write              Write
-	auth               Auth
-	webdav             WebDAV
-	qrCode             bool
-	certificateHosts   string
+	uploadPath          string
+	uploadHTTPPath      string
+	enableDebugMethods  bool
+	diagnosticsPath     string
+	thumbnails          Thumbnails
+	monitoringCtx       *monitoringContext
+	requestMetrics      *requestMetrics
+	ffmpeg              *ffmpeg.FFmpeg // nil when ffmpeg is unavailable
+	write               Write
+	auth                Auth
+	webdav              WebDAV
+	qrCode              bool
+	certificateHosts    string
 
 	httpListenPort  int
 	httpsListenPort int
