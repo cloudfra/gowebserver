@@ -21,18 +21,24 @@
 #
 # In the target project it replaces:
 #   * every Makefile_*.mk        (Makefile and Makefile_testassets.mk are preserved)
-#   * every root dotfile config   (e.g. .golangci.yml, .yamllint.yml)
+#   * every root dotfile config   (e.g. .golangci.yml, .yamllint.yml), plus
+#                                  codecov.yml, the one root tool config that
+#                                  is not a dotfile
 #   * the whole .github/ directory (.github/workflows/deploy-*.yaml are preserved)
 #   * the whole scripts/template-go/ directory (the standard scripts, this one
 #     included)
+#   * the whole .opencode/ directory (the template's agent skills, so they
+#     reach consumer repos and stay current; managed exactly like .github/,
+#     so anything under it that the template does not ship - a project's own
+#     skill, for example - does not survive the sync)
 # with the upstream equivalents. Files upstream no longer ships are deleted,
 # files it now ships are added, and shared files are overwritten.
 #
-# Nothing is deleted inside those two directories beyond the wholesale
+# Nothing is deleted inside those directories beyond the wholesale
 # replacement. A project customizes what lives in there, so a file that stops
 # shipping upstream is removed by name in RETIRED below instead: when the
-# template retires a workflow, its paths get listed here so every consumer
-# drops it and the sync says which file went away.
+# template retires a workflow or a skill, its paths get listed here so every
+# consumer drops it and the sync says which file went away.
 #
 # That includes .github/workflows/create-release.yaml, the tag-triggered
 # release pipeline. Its release files are globs (build/release/*-linux_amd64
@@ -40,11 +46,13 @@
 # edits after the sync.
 #
 # Every other file directly under scripts/ (e.g. the CI hooks prepare-ci.sh
-# and Initialize-CI.ps1), plus AGENTS.md and a few root dotfiles
-# (.codespellignore and .gitignore), is the exception: it is copied in only
-# when the target does not already have one and is never overwritten, because
-# the whole point of those is to be customized. A project can edit them freely
-# and re-running the sync keeps its version.
+# and Initialize-CI.ps1), plus AGENTS.md, a few root dotfiles
+# (.codespellignore and .gitignore) and the boilerplate docs (CODE_OF_CONDUCT,
+# CONTRIBUTING and SECURITY), is the exception: it is copied in only when the
+# target does not already have one and is never overwritten, because the whole
+# point of those is to be customized - init-project.sh rewrites CONTRIBUTING
+# and SECURITY for the new project, so overwriting them would undo that. A
+# project can edit them freely and re-running the sync keeps its version.
 #
 # This is a HARD replace: local edits to any of the managed files are
 # discarded and project-specific versions (e.g. a customized .golangci.yml) are
@@ -74,14 +82,19 @@ SEED_DIR="scripts"
 # Root files that are seeded like SEED_DIR rather than replaced like the
 # other managed files: a project is expected to customize them, so the sync
 # only copies them in when missing.
-SEED_ROOT_FILES=(".codespellignore" ".gitignore" "AGENTS.md")
+SEED_ROOT_FILES=(".codespellignore" ".gitignore" "AGENTS.md" "CODE_OF_CONDUCT.md" "CONTRIBUTING.md" "SECURITY.md")
+# Root tool configs that the managed dotfile rule does not catch because
+# they are not dotfiles, replaced wholesale like the dotfiles are: they hold
+# no per-project values (the codecov token lives in the README badge, which
+# init-project.sh clears).
+MANAGED_ROOT_FILES=("codecov.yml")
 
 # Files the template has retired, deleted from the target by name. Listed one
 # by one rather than worked out from the replaced directories: a project
-# customizes what lives inside .github/ and scripts/template-go/, so the sync
-# removes nothing in there beyond the replacement it already makes. Add the
-# paths of a workflow (and any file that existed only for it) when the
-# template stops shipping it.
+# customizes what lives inside .github/, scripts/template-go/ and .opencode/,
+# so the sync removes nothing in there beyond the replacement it already
+# makes. Add the paths of a workflow, a skill (and any file that existed only
+# for it) when the template stops shipping it.
 RETIRED=(
   ".github/dependency-update-pr-body.md"
   ".github/template-sync-pr-body.md"
@@ -96,14 +109,16 @@ usage() {
   cat >&2 <<EOF
 Usage: $0 [options]
 
-Sync template-managed files (Makefile_*.mk, root dotfiles, .github/,
-scripts/template-go/) from upstream template-go into the target project. This
-is a hard replace and is safe to re-run. .github/workflows/deploy-*.yaml are
+Sync template-managed files (Makefile_*.mk, root tool configs like
+.golangci.yml and codecov.yml, .github/, scripts/template-go/ and
+.opencode/) from upstream template-go into the target project. This is a
+hard replace and is safe to re-run. .github/workflows/deploy-*.yaml are
 preserved, and the other files directly under scripts/ (e.g.
 scripts/prepare-ci.sh, scripts/Initialize-CI.ps1), AGENTS.md,
-.codespellignore and .gitignore are added only when missing and never
-overwritten. A file the template no longer ships - a retired workflow, for
-example - is deleted and reported by name.
+.codespellignore, .gitignore and the boilerplate docs (CODE_OF_CONDUCT,
+CONTRIBUTING and SECURITY) are added only when missing and never
+overwritten. A file the template no longer ships - a retired workflow or
+skill, for example - is deleted and reported by name.
 
 Options:
   -s, --source DIR   Read upstream files from local DIR instead of cloning
@@ -235,16 +250,21 @@ echo
 # list_managed_files ROOT prints the managed regular files directly under ROOT
 # as bare relative paths (no leading ./), one per line:
 #   Makefile_*.mk   (excluding Makefile_testassets.mk)
-#   root dotfiles    (e.g. .golangci.yml, .yamllint.yml)
+#   root tool configs (the dotfiles, e.g. .golangci.yml, plus the explicitly
+#                     listed MANAGED_ROOT_FILES, e.g. codecov.yml)
 # .git and .github are excluded (.github is synced as a directory instead),
 # as are SEED_ROOT_FILES (seeded instead).
 list_managed_files() {
   local root="$1" f
+  local includes=(-name 'Makefile_*.mk' -o -name '.*')
   local excludes=()
   for f in "${SEED_ROOT_FILES[@]}"; do
     excludes+=(! -name "$f")
   done
-  ( cd "$root" && find . -maxdepth 1 -type f \( -name 'Makefile_*.mk' -o -name '.*' \) ! -name 'Makefile_testassets.mk' ! -name '.git' ! -name '.github' "${excludes[@]}" )
+  for f in "${MANAGED_ROOT_FILES[@]}"; do
+    includes+=(-o -name "$f")
+  done
+  ( cd "$root" && find . -maxdepth 1 -type f \( "${includes[@]}" \) ! -name 'Makefile_testassets.mk' ! -name '.git' ! -name '.github' "${excludes[@]}" )
 }
 
 # list_seed_files ROOT prints the SEED_ROOT_FILES present in ROOT and the
@@ -298,6 +318,11 @@ T_HAS_STANDARD=0
 S_HAS_STANDARD=0
 [[ -d "$TARGET/$STANDARD_DIR" ]] && T_HAS_STANDARD=1
 [[ -d "$SOURCE/$STANDARD_DIR" ]] && S_HAS_STANDARD=1
+
+T_HAS_OPENCODE=0
+S_HAS_OPENCODE=0
+[[ -d "$TARGET/.opencode" ]] && T_HAS_OPENCODE=1
+[[ -d "$SOURCE/.opencode" ]] && S_HAS_OPENCODE=1
 
 # --- compute the plan -------------------------------------------------------
 
@@ -382,10 +407,10 @@ act() {
       rm -rf -- "${TARGET:?}/$label"
       ;;
     replace)
-      # Whole-directory replacement (used for .github/ and scripts/template-go/).
-      # Removing before copying gives every file a new inode, which is what
-      # lets this script replace its own running copy: bash keeps reading the
-      # old, now unlinked, file.
+      # Whole-directory replacement (used for .github/, scripts/template-go/
+      # and .opencode/). Removing before copying gives every file a new
+      # inode, which is what lets this script replace its own running copy:
+      # bash keeps reading the old, now unlinked, file.
       rm -rf -- "${TARGET:?}/$label"
       mkdir -p -- "$(dirname "$TARGET/$label")"
       cp -a -- "$SOURCE/$label" "$TARGET/$label"
@@ -459,6 +484,11 @@ elif (( T_HAS_GITHUB )); then
   act delete ".github"
 fi
 restore_preserved
+if (( S_HAS_OPENCODE )); then
+  act replace ".opencode"
+elif (( T_HAS_OPENCODE )); then
+  act delete ".opencode"
+fi
 echo
 
 echo "Done."

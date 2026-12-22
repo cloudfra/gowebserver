@@ -21,9 +21,9 @@ DOCKERCOMPOSE_VERSION = 5.8.1
 # https://developer.hashicorp.com/terraform/install
 TERRAFORM_VERSION = 1.17.3
 # https://github.com/cloudfra/certtool/releases
-CERTTOOL_VERSION = 0.9.0
+CERTTOOL_VERSION = 0.10.0
 # https://github.com/hadolint/hadolint/releases
-HADOLINT_VERSION = 2.16.1
+HADOLINT_VERSION = 2.17.0
 # https://github.com/mvdan/gofumpt/releases
 GOFUMPT_VERSION = 0.12.0
 # https://github.com/golangci/golangci-lint/releases
@@ -31,9 +31,9 @@ GOLANGCI_LINT_VERSION = 2.16.0
 # https://github.com/golang/vuln/releases
 GOVULNCHECK_VERSION = 1.11.0
 # https://github.com/mgechev/revive/releases
-REVIVE_VERSION = 1.17.1
+REVIVE_VERSION = 1.18.0
 # https://github.com/rvben/rumdl/releases
-RUMDL_VERSION = 0.4.2
+RUMDL_VERSION = 0.4.3
 # https://github.com/koalaman/shellcheck/releases
 SHELLCHECK_VERSION = 0.12.0
 # https://github.com/terraform-linters/tflint/releases
