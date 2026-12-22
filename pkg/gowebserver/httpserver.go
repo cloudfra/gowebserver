@@ -427,6 +427,9 @@ func New(conf *Config) (WebServer, error) {
 		return nil, fmt.Errorf("cannot setup request metrics, %w", err)
 	}
 	ws := &webServerImpl{
+		secretGuard: func(sources map[string]string) *secretGuard {
+			return newSecretGuard(conf, sources)
+		},
 		requestMetrics:      requestMetrics,
 		httpAddr:            toAddr(conf.HTTP.Port),
 		httpsAddr:           toAddr(conf.HTTPS.Port),
@@ -442,15 +445,12 @@ func New(conf *Config) (WebServer, error) {
 		uploadPath:          uploadPath,
 		uploadHTTPPath:      conf.Upload.Endpoint,
 		verbose:             conf.Verbose,
-		secretGuard: func(sources map[string]string) *secretGuard {
-			return newSecretGuard(conf, sources)
-		},
-		ffmpeg:           ff,
-		write:            conf.Write,
-		auth:             conf.Auth,
-		webdav:           conf.WebDAV,
-		qrCode:           conf.QRCode,
-		certificateHosts: conf.HTTPS.Certificate.CertificateHosts,
+		ffmpeg:              ff,
+		write:               conf.Write,
+		auth:                conf.Auth,
+		webdav:              conf.WebDAV,
+		qrCode:              conf.QRCode,
+		certificateHosts:    conf.HTTPS.Certificate.CertificateHosts,
 	}
 
 	return ws, nil
