@@ -149,18 +149,23 @@ takes no pull request, is never merged, and goes away when the stack
 lands.
 
 - One capture script, run once per build against the same generated
-  fixture folder, Chromium at 1280x800, driven through the repo's own
-  browser harness (`serve`/`open` from
-  `pkg/gowebserver/template/browser.js`). Never a real photo, never a
-  real folder listing.
+  fixture folder, driven through the repo's own browser harness
+  (`serve`/`open` from `pkg/gowebserver/template/browser.js`). Never a
+  real photo, never a real folder listing.
+- Every view in Chromium at three sizes: desktop 1280x800, tablet
+  834x1112 and phone 390x844, the last two in a context with
+  `hasTouch`. A clip is needed only at the sizes where the motion
+  differs.
 - Both sides are the same view at the same clip boxes: `before-*` from
   the base build, its SHA recorded in the caption, `after-*` from the
   branch's build. A before frame of what the base cannot do is worth as
   much as the after frame of what it can.
 - Layout on `pr-shots`: `shots/<pull request number>/`, frames named
-  `before-<view>.png`, `after-<view>.png`, `<view>.gif`. The folder's
-  `caption.md` is the run's log, unedited, and says what is synthetic -
-  script-sent gestures, any label the script drew onto a frame.
+  `before-<view>-<size>.png`, `after-<view>-<size>.png`,
+  `<view>-<size>.gif`, the size being `desktop`, `tablet` or `phone`.
+  The folder's `caption.md` is the run's log, unedited, and says what
+  is synthetic - script-sent gestures, any label the script drew onto a
+  frame.
 - The description links a frame at
   `https://raw.githubusercontent.com/<fork-owner>/<repo>/pr-shots/shots/<pr>/<file>`,
   which means the fork has to be public.
