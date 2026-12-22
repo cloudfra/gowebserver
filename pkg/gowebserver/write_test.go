@@ -66,7 +66,7 @@ func writeTestServerSpec(t *testing.T, dir string, ws *writeSetup, mc *monitorin
 			spec = uri
 		}
 	}
-	h, closeFS, err := newHandlerFromFS(spec, mc, nil, nil, ws)
+	h, closeFS, err := newHandlerFromFS(spec, mc, nil, nil, ws, nil)
 	require.NoError(t, err)
 	ts := httptest.NewServer(h)
 	t.Cleanup(func() {

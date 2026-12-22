@@ -61,6 +61,9 @@ type webServerImpl struct {
 	webdav              WebDAV
 	qrCode              bool
 	certificateHosts    string
+	// secretGuard makes the guard of a tree of sources by mount point, nil
+	// when secrets are served.
+	secretGuard func(sources map[string]string) *secretGuard
 
 	httpListenPort  int
 	httpsListenPort int
@@ -170,10 +173,12 @@ func (ws *webServerImpl) Serve(wait func()) error {
 	}
 
 	mounts := map[string]string{}
+	sources := map[string]string{}
 	rootPath := ""
 	for _, paths := range ws.fileSystemServePath {
 		slog.Info("Endpoint", "localPath", paths.localPath, "http", paths.httpPath)
 		key := strings.Trim(paths.httpPath, "/")
+		sources[key] = paths.localPath
 		if paths.httpPath == "" || paths.httpPath == "/" {
 			rootPath = open(paths.localPath)
 		} else {
@@ -195,7 +200,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		ws.addHandler(serverMux, "/", indexHandler, handlerIndex)
 
 		for _, paths := range ws.fileSystemServePath {
-			fsHandler, cleanup, err := newHandlerFromFS(open(paths.localPath), ws.monitoringCtx, thumbs, ws.ffmpeg, mountSetups[paths.httpPath])
+			fsHandler, cleanup, err := newHandlerFromFS(open(paths.localPath), ws.monitoringCtx, thumbs, ws.ffmpeg, mountSetups[paths.httpPath], ws.secretGuard(map[string]string{"": paths.localPath}))
 			if err != nil {
 				return err
 			}
@@ -212,7 +217,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		if err != nil {
 			return err
 		}
-		fsHandler, cleanup, err := newHandlerFromFS(fsSpec, ws.monitoringCtx, thumbs, ws.ffmpeg, setup)
+		fsHandler, cleanup, err := newHandlerFromFS(fsSpec, ws.monitoringCtx, thumbs, ws.ffmpeg, setup, ws.secretGuard(sources))
 		if err != nil {
 			return err
 		}
@@ -242,7 +247,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 			if davPath == "/" {
 				davPath = webDAVDefaultPath
 			}
-			davHandler, err := newWebDAVHandler(local, ws.webdav.ReadOnly)
+			davHandler, err := newWebDAVHandler(local, ws.webdav.ReadOnly, ws.secretGuard(map[string]string{"": local}))
 			if err != nil {
 				return err
 			}
@@ -442,6 +447,9 @@ func New(conf *Config) (WebServer, error) {
 		webdav:              conf.WebDAV,
 		qrCode:              conf.QRCode,
 		certificateHosts:    conf.HTTPS.Certificate.CertificateHosts,
+		secretGuard: func(sources map[string]string) *secretGuard {
+			return newSecretGuard(conf, sources)
+		},
 	}
 
 	return ws, nil

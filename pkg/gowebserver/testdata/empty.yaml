@@ -54,3 +54,5 @@ webdav:
   enabled: false
   path: ""
   readOnly: false
+security:
+  hideSecrets: false

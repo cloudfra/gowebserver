@@ -80,6 +80,9 @@ var (
 	authPasswordFlag = flag.String("auth.password", "", "Password for HTTP Basic Auth. Needs -auth.username. Empty turns Basic Auth off.")
 	authAPIKeyFlag   = flag.String("auth.apikey", "", "Static key a client must send in the X-API-Key header to be let in. Empty turns it off.")
 
+	// Security Flags
+	hideSecretsFlag = flag.Bool("security.hidesecrets", false, "Never serve files that hold secrets: private keys, credential files, and the server's own key and configuration file.")
+
 	// WebDAV Flags
 	webDAVEnabledFlag  = flag.Bool("webdav.enabled", false, "Serve the first local served folder over WebDAV, so it can be mounted as a network drive.")
 	webDAVPathFlag     = flag.String("webdav.path", "/webdav/", "The URL path for the WebDAV endpoint. Needs -webdav.enabled.")
@@ -165,6 +168,15 @@ type Config struct {
 	Write      Write      `yaml:"write"`
 	Auth       Auth       `yaml:"auth"`
 	WebDAV     WebDAV     `yaml:"webdav"`
+	Security   Security   `yaml:"security"`
+}
+
+// Security configures what is kept from everyone, whoever may reach the
+// server.
+type Security struct {
+	// HideSecrets leaves out of everything served the files that hold
+	// secrets; see secretGuard for which those are.
+	HideSecrets bool `yaml:"hideSecrets"`
 }
 
 // WebDAV configures serving the first local served folder over WebDAV, so
@@ -562,6 +574,9 @@ func loadFromFlags() (*Config, error) {
 			Enabled:  *webDAVEnabledFlag,
 			Path:     *webDAVPathFlag,
 			ReadOnly: *webDAVReadOnlyFlag,
+		},
+		Security: Security{
+			HideSecrets: *hideSecretsFlag,
 		},
 	}
 	if err := conf.validate(); err != nil {

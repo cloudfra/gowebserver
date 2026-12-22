@@ -17,6 +17,7 @@ package gowebserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -35,6 +36,7 @@ import (
 	"github.com/cloudfra/gowebserver/internal"
 	"github.com/cloudfra/gowebserver/pkg/ffmpeg"
 	"github.com/cloudfra/ufs"
+	"github.com/cloudfra/ufs/drivers/types"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
@@ -53,8 +55,9 @@ func isSupportedGit(filePath string) bool {
 // newHandlerFromFS serves the content at fsSpec: the file browser, the
 // text viewer, thumbnails (when thumbs is set), videos' metadata and every
 // photo's, video's and song's details (with ff, which may be nil, for
-// what needs ffmpeg). The last parameter is what writes need, nil when they are off.
-func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer, ff *ffmpeg.FFmpeg, ws *writeSetup) (http.Handler, func() error, error) {
+// what needs ffmpeg). ws is what writes need, nil when they are off, and
+// guard keeps the secrets in fsSpec from all of it, nil when they are served.
+func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer, ff *ffmpeg.FFmpeg, ws *writeSetup, guard *secretGuard) (http.Handler, func() error, error) {
 	ctx := context.Background()
 	// fsSpec is probably breaking this.
 	if !isSupportedGit(fsSpec) && isSupportedHTTP(fsSpec) {
@@ -67,9 +70,15 @@ func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer,
 		return handler, nilFuncWithError, err
 	}
 
-	nFS, err := ufs.New(ctx, fsSpec)
+	opened, err := ufs.New(ctx, fsSpec)
 	if err != nil {
 		return nil, nilFuncWithError, err
+	}
+	var nFS types.SimpleFS = opened
+	if guard != nil {
+		if nFS, err = guard.wrap(opened); err != nil {
+			return nil, nilFuncWithError, errors.Join(err, opened.Close())
+		}
 	}
 
 	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, mc, thumbs, ws)

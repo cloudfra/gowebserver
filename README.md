@@ -124,6 +124,31 @@ A request that carries neither credential is answered with 401, and with Basic A
 
 A credential that is only half set would read as Basic Auth being on while it does nothing, so it stops the server at startup instead. Both are plain text wherever they're set — `ps` shows the flags of a running server, and anything that can read the configuration file has what's in it — and `-verbose` logs the configuration with the password and the key replaced by `[redacted]`. There's one username and password, no path is exempt but the metrics path, and there's no session or expiry: for more than that, put the server behind a proxy.
 
+## Hiding secrets
+
+Everything in a served folder can be read, a private key as much as a photo. With `security.hideSecrets` the files that hold secrets are never served, to anyone. It's off by default:
+
+```yaml
+security:
+  hideSecrets: true   # never serve private keys, credential files or the server's own secrets (-security.hidesecrets)
+```
+
+A file is left out when:
+
+* it is the server's own private key, root private key or configuration file, whatever it is called;
+* its name, or that of a folder it is in, is one that secrets go by: `*.key`, `*.pem`, `*.p12`, `*.pfx`, `*.jks`, `*.kdbx`, `*.ppk`, `id_rsa` and the other SSH keys, `.env`, `.netrc`, `.pgpass`, `.htpasswd`, `.git-credentials`, `credentials.json`, `.ssh`, `.gnupg`, `.aws`, `.kube`, `secrets` and a few more, in upper or lower case. This also hides certificates in `*.pem`;
+* it is up to 64 KiB and has a private key in text in it (PEM, PuTTY or age). Its name stays in the listing, and opening it is refused.
+
+That holds for listings, direct requests, previews, metadata, the text viewer, files inside archives, WebDAV and writes. A link counts as the file or folder it leads to. A folder you serve yourself is served whatever its own name is: `-path=/srv/secrets` works, without the secrets in it.
+
+It does not cover:
+
+* an archive downloaded whole: the keys in `backup.zip` are hidden when browsing it, and still in the file;
+* secrets it can't tell from other files, such as a password in a text file, a binary key under an unusual name, or a copy of the configuration file;
+* a site served by proxy (a source that is an `http://` or `https://` URL), which decides for itself what it shows.
+
+So it is a safety net. Keep secrets out of served folders all the same.
+
 ## QR code
 
 `-qrcode` prints a QR code to the terminal when the server starts, so a phone on the same network can scan its way in instead of typing an address and a port:
@@ -324,6 +349,7 @@ The core server implementation lives in `pkg/gowebserver/`:
 * `httpserver.go` — `WebServer` interface, HTTP/HTTPS listener setup, handler registration.
 * `qrcode.go` — the QR code of the server's address printed on startup with `-qrcode`.
 * `auth.go` — the Basic Auth and API key door in front of every endpoint but the metrics path.
+* `secrets.go` and `secrets_fs.go` — which files hold secrets, and the file systems without them (`security.hideSecrets`).
 * `webdav.go` — the WebDAV endpoint that mounts the first local served folder as a network drive.
 * `filesystem.go` and `filesystem_*.go` — `FileSystem` interface and its implementations for local directories, archives, git repositories, and nested archives.
 * `index.go` / `customindex.go` — the file browser's directory listing.

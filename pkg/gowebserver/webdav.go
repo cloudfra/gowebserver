@@ -42,8 +42,9 @@ var webDAVWriteMethods = map[string]bool{
 // newWebDAVHandler serves the tree under localPath over WebDAV, which is
 // how a client mounts it as a network drive. readOnly answers the methods
 // that change files with 403. Locks are in memory: they last as long as
-// the server does.
-func newWebDAVHandler(localPath string, readOnly bool) (http.Handler, error) {
+// the server does. guard keeps the secrets under localPath, its root, out of
+// it, nil when they are served.
+func newWebDAVHandler(localPath string, readOnly bool, guard *secretGuard) (http.Handler, error) {
 	fi, err := os.Stat(localPath)
 	if err != nil {
 		return nil, fmt.Errorf("webdav: %w", err)
@@ -51,8 +52,12 @@ func newWebDAVHandler(localPath string, readOnly bool) (http.Handler, error) {
 	if !fi.IsDir() {
 		return nil, fmt.Errorf("webdav: %s is not a directory", localPath)
 	}
+	var fsys webdav.FileSystem = webdav.Dir(localPath)
+	if guard != nil {
+		fsys = secretDAV{FileSystem: fsys, guard: guard}
+	}
 	h := &webdav.Handler{
-		FileSystem: webdav.Dir(localPath),
+		FileSystem: fsys,
 		LockSystem: webdav.NewMemLS(),
 	}
 	if !readOnly {
