@@ -50,6 +50,7 @@ internal/gowebserver/testing/  # Test utilities and embedded test archives
 ### Core Components (pkg/gowebserver/)
 
 - **config.go**: CLI flags and YAML config loading
+- **datadir.go**: Finds `gowebserver.config.yaml` (working directory, then beside the program) and places what the server writes itself in `dataDir`; a default only, under explicit paths, and what is already at the old default stays used there
 - **httpserver.go**: `WebServer` interface, HTTP/HTTPS listener setup, handler registration
 - **httpsredirect.go**: Wraps the HTTPS listener: a connection whose first byte starts an HTTP method (TLS starts with 0x16) gets a redirect to `https://` on the same host, port, path and query; everything else goes on to TLS untouched. Sniffed per connection under `httpsFirstByteTimeout`, then `httpsRedirectTimeout` for a plain request, so `Accept` never waits on a client. Both ports serve through `newHTTPServer` (httpserver.go), whose `ReadHeaderTimeout` also bounds the TLS handshake; it sets no read or write timeout, which would cut off large uploads and downloads
 - **filesystem.go**: `FileSystem` interface for content sources
