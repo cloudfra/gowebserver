@@ -19,6 +19,9 @@
 # entry and no container images.
 name: Create Temporary Release
 
+permissions:
+  contents: read
+
 on:
   workflow_dispatch:
   issue_comment:
@@ -62,12 +65,12 @@ jobs:
         # https://github.com/actions/checkout
         uses: actions/checkout@v7
         with:
-          # An issue_comment event is resolved against the default branch, so
-          # github.ref here is main; refs/pull/<n>/head is the pull request
-          # whose comment started the run.
+          # For issue_comment-triggered PR builds, pin checkout to the PR head
+          # commit SHA so reviewed code cannot change after authorization.
+          # workflow_dispatch keeps using github.ref.
           ref: >-
             ${{ github.event_name == 'issue_comment'
-            && format('refs/pull/{0}/head', github.event.issue.number)
+            && github.event.issue.pull_request.head.sha
             || github.ref }}
       - name: Configure Toolchain Cache
         # The same runner tool directory as deploy.yaml, so the release
