@@ -50,110 +50,84 @@ test.after(async () => {
   if (srv) srv.close();
 });
 
-// Two touch points, moved together: the fingers start at a and b, and
-// each of steps is a pair of [dx, dy] from where they were.
-async function pinch(cdp, a, bb, steps) {
-  const pts = [{ x: a[0], y: a[1], id: 1 }, { x: bb[0], y: bb[1], id: 2 }];
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts });
-  for (const s of steps) {
-    pts[0].x += s[0]; pts[0].y += s[1];
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pts.slice() });
-    await new Promise((r) => setTimeout(r, 25));
-  }
-  return pts;
-}
+// The two fingers, d apart on a level line about (x, y).
+const apart = (c, d) => [{ x: Math.round(c.x - d / 2), y: c.y, id: 0 }, { x: Math.round(c.x + d / 2), y: c.y, id: 1 }];
 
 const box = (p, sel) => p.evaluate((s) => {
   const r = document.querySelector(s).getBoundingClientRect();
   return { x: r.x, y: r.y, w: r.width, h: r.height };
 }, sel);
 
-test('a pinch out lifts the tile, keeps pinching its PIP, and past the largest size a release goes full screen', async () => {
+// A touch page with the tile in the middle of the window pinched out and
+// both fingers still down: to(points) moves them, up(points) lets go of
+// some and up() of all of them, and most
+// is how far apart they are when the PIP is at its largest.
+async function lifted(t) {
   const ctx = await b.browser.newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
+  t.after(() => ctx.close());
   const p = await ctx.newPage();
   const cdp = await ctx.newCDPSession(p);
-  try {
-    await p.goto(srv.url);
-    await p.waitForFunction(() => document.querySelectorAll('.tile.ready').length >= 6);
-    const tile = await box(p, '.tile');
-    const c = [tile.x + tile.w / 2, tile.y + tile.h / 2];
-    // Apart, past the tear: a PIP, and both fingers still on it.
-    let pts = await pinch(cdp, [c[0] - 40, c[1]], [c[0] + 40, c[1]], [[4, 0], [4, 0], [6, 0], [6, 0]]);
-    await p.waitForSelector('.pip');
-    assert.equal(await p.locator('#ss').count(), 0, 'a PIP, not full screen');
-    let pip = await box(p, '.pip');
-    assert.ok(pip.w > tile.w * 0.5, 'the PIP where the tile was: ' + pip.w);
-    // On, spread: the PIP grows to a quarter of the window, and stops.
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchMove',
-      touchPoints: [{ x: pts[0].x - 20, y: pts[0].y, id: 1 }, { x: pts[1].x + 160, y: pts[1].y, id: 2 }],
-    });
+  await p.goto(srv.url);
+  await p.waitForFunction(() => document.querySelectorAll('.tile.ready').length >= 6);
+  const tile = await p.evaluate(() => {
+    const r = document.elementFromPoint(innerWidth / 2, innerHeight / 2).closest('.tile').getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height };
+  });
+  const c = { x: Math.round(tile.x + tile.w / 2), y: Math.round(tile.y + tile.h / 2) };
+  const to = async (touchPoints) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints });
     await p.waitForTimeout(120);
-    const half = await p.evaluate(() => Math.min(innerWidth / 2, innerHeight / 2 * (document.querySelector('.pip').getBoundingClientRect().width / document.querySelector('.pip').getBoundingClientRect().height)));
-    pip = await box(p, '.pip');
-    assert.ok(Math.abs(pip.w - half) < 2, 'the largest size, a quarter of the window: ' + pip.w);
-    await shot(p, 'pip-pinch-max');
-    // Further still: the preview of the full screen, the PIP still one.
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchMove',
-      touchPoints: [{ x: pts[0].x - 60, y: pts[0].y, id: 1 }, { x: pts[1].x + 260, y: pts[1].y, id: 2 }],
-    });
-    await p.waitForTimeout(120);
-    const big = await box(p, '.pip');
-    assert.ok(big.w > pip.w + 100, 'the overshoot previews it: ' + big.w);
-    assert.equal(await p.locator('#ss').count(), 0, 'not yet');
-    await shot(p, 'pip-pinch-over');
-    // Let go: the whole screen, from this picture.
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await p.waitForSelector('#ss-stage img');
-    assert.equal(await p.locator('.pip').count(), 0, 'the PIP is gone, not put back');
-    await shot(p, 'pip-pinch-full');
-  } finally {
-    await ctx.close();
-  }
+  };
+  const up = (points) => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: points || [] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: apart(c, 80) });
+  for (const d of [84, 88, 92, 96, 100]) await to(apart(c, d));
+  await p.waitForSelector('.pip');
+  const pip = await box(p, '.pip');
+  // At most half the window each way, at the PIP's own ratio.
+  const largest = Math.min(640, 400 * pip.w / pip.h);
+  return { p, tile, c, to, up, pip, largest, most: 100 * largest / pip.w };
+}
+
+test('a pinch out lifts the tile, keeps pinching its PIP, and past the largest size a release goes full screen', async (t) => {
+  if (b.name !== 'chromium') return t.skip('only Chromium can be sent real touches');
+  const { p, tile, c, to, up, pip, largest, most } = await lifted(t);
+  assert.equal(await p.evaluate(() => document.getElementById('ss').open), false, 'a PIP, not full screen');
+  assert.ok(pip.w > tile.w * 0.5, 'the PIP where the tile was: ' + pip.w);
+  // On, spread: the PIP grows to its largest.
+  await to(apart(c, most * 0.99));
+  const max = await box(p, '.pip');
+  assert.ok(Math.abs(max.w - largest) < largest * 0.03, 'about the largest size: ' + max.w + ' of ' + largest);
+  await shot(p, 'pip-pinch-max');
+  // Further still: the preview of the full screen, the PIP still one.
+  await to(apart(c, most * 1.3));
+  const big = await box(p, '.pip');
+  assert.ok(big.w > max.w + 100, 'the overshoot previews it: ' + big.w);
+  assert.equal(await p.evaluate(() => document.getElementById('ss').open), false, 'not yet');
+  await shot(p, 'pip-pinch-over');
+  // Let go: the whole screen, from this picture.
+  await up();
+  await p.waitForSelector('#ss-stage img');
+  assert.equal(await p.locator('.pip').count(), 0, 'the PIP is gone, not put back');
+  await shot(p, 'pip-pinch-full');
 });
 
-test('a pinch that only just overshoots is let go back to a PIP, and the other finger drags it', async () => {
-  const ctx = await b.browser.newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
-  const p = await ctx.newPage();
-  const cdp = await ctx.newCDPSession(p);
-  try {
-    await p.goto(srv.url);
-    await p.waitForFunction(() => document.querySelectorAll('.tile.ready').length >= 6);
-    const tile = await box(p, '.tile');
-    const c = [tile.x + tile.w / 2, tile.y + tile.h / 2];
-    const pts = await pinch(cdp, [c[0] - 40, c[1]], [c[0] + 40, c[1]], [[4, 0], [4, 0], [6, 0], [6, 0]]);
-    await p.waitForSelector('.pip');
-    // Out to the largest size, and read it.
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchMove',
-      touchPoints: [{ x: pts[0].x - 20, y: pts[0].y, id: 1 }, { x: pts[1].x + 200, y: pts[1].y, id: 2 }],
-    });
-    await p.waitForTimeout(120);
-    const max = await box(p, '.pip');
-    // A little past the largest size, and let go there.
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchMove',
-      touchPoints: [{ x: pts[0].x - 20, y: pts[0].y, id: 1 }, { x: pts[1].x + 230, y: pts[1].y, id: 2 }],
-    });
-    await p.waitForTimeout(120);
-    assert.equal(await p.locator('#ss').count(), 0, 'a little over is a preview');
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchEnd',
-      touchPoints: [{ x: pts[1].x + 230, y: pts[1].y, id: 2 }],
-    });
-    await p.waitForTimeout(300);
-    assert.equal(await p.locator('#ss').count(), 0, 'short of half, it stays a PIP');
-    assert.equal(await p.locator('.pip').count(), 1);
-    const back = await box(p, '.pip');
-    assert.ok(Math.abs(back.w - max.w) < 2, 'back at the largest size: ' + back.w);
-    // The finger left holding it drags it down.
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: pts[0].x, y: pts[0].y + 120, id: 1 }] });
-    await p.waitForTimeout(120);
-    const moved = await box(p, '.pip');
-    assert.ok(moved.y > back.y + 60, 'the finger drags it: ' + back.y + ' to ' + moved.y);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  } finally {
-    await ctx.close();
-  }
+test('a pinch that only just overshoots is let go back to a PIP, and the other finger drags it', async (t) => {
+  if (b.name !== 'chromium') return t.skip('only Chromium can be sent real touches');
+  const { p, c, to, up, largest, most } = await lifted(t);
+  // Slowly, or the release would be a flick.
+  for (const k of [0.8, 0.9, 1, 1.05, 1.1]) await to(apart(c, most * k));
+  assert.ok((await box(p, '.pip')).w > largest + 10, 'a little over is a preview');
+  // The first finger lets go, the second stays.
+  const [first, held] = apart(c, most * 1.1);
+  await up([first]);
+  await p.waitForTimeout(300);
+  assert.equal(await p.evaluate(() => document.getElementById('ss').open), false, 'short of half, it stays a PIP');
+  assert.equal(await p.locator('.pip').count(), 1);
+  const back = await box(p, '.pip');
+  assert.ok(Math.abs(back.w - largest) < 2, 'back at the largest size: ' + back.w);
+  // The finger left holding it drags it down.
+  await to([{ x: held.x, y: held.y + 120, id: held.id }]);
+  const moved = await box(p, '.pip');
+  assert.ok(moved.y > back.y + 60, 'the finger drags it: ' + back.y + ' to ' + moved.y);
+  await up();
 });

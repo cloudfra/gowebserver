@@ -40,6 +40,12 @@ write:
   delete:
     enabled: false
     undo: 0s
+  rename:
+    enabled: false
+    zone: ""
+    rules: []
+  mkdir:
+    enabled: false
 auth:
   username: ""
   password: ""
