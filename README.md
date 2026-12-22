@@ -151,6 +151,12 @@ write:
   delete:
     enabled: false            # move files and folders to the trash (-write.delete.enabled)
     undo: 15s                 # how long a delete can be undone before it goes to the trash; 0: at once (-write.delete.undo)
+  rename:
+    enabled: false            # rename files, from what they hold or as typed (-write.rename.enabled)
+    zone: ""                  # time zone of the date in a new name, e.g. Europe/Paris (-write.rename.zone)
+    rules: []                 # what to rename and the name to give it; empty is the built-in rules, below
+  mkdir:
+    enabled: false            # put the selection into a new folder (-write.mkdir.enabled)
 ```
 
 | Flag                    | YAML                   | Meaning                                                                                                                          |
@@ -159,10 +165,39 @@ write:
 | `-write.allowedorigins` | `write.allowedOrigins` | Comma-separated origins (`scheme://host[:port]`) besides the server's own that may make write requests. Empty items are dropped. |
 | `-write.delete.enabled` | `write.delete.enabled` | Allow moving files and folders to the trash. Needs `-write.enabled`.                                                             |
 | `-write.delete.undo`    | `write.delete.undo`    | How long a delete waits, undoable, before it goes to the trash (default `15s`); `0` trashes at once. Can't be negative.          |
+| `-write.rename.enabled` | `write.rename.enabled` | Allow renaming files to a name taken from what they hold. Needs `-write.enabled`; with no rules, the built-in ones below.        |
+| `-write.rename.zone`    | `write.rename.zone`    | Time zone (`Europe/Paris`, `UTC`) a date taken in UTC is read in for the new name; empty is the machine's own zone.              |
+| `-write.mkdir.enabled`  | `write.mkdir.enabled`  | Allow gathering selected items into a new folder. Needs `-write.enabled`.                                                        |
 
 With delete on, the file browser's item menu (right-click a row or a photo, or press the menu key) has "Move to trash". On a touch screen, swipe an item right to show the same actions beside it; swipe a photo or video left to show its details (size, length, camera). There is no confirmation: the item falls out of its place and a tombstone with Undo takes it for `write.delete.undo` (15 seconds by default), while the server holds the delete, and it is then moved. Undo, Ctrl+Z (Cmd+Z on a Mac) or a shake of a phone or tablet takes back the latest delete. Reloading the page keeps the tombstones, and their Undo, until the time is up. Nothing is deleted for good: the item goes to the operating system's trash (the freedesktop trash on Linux), from which it can be put back. An item the trash can't take (on Windows, one too big for the Recycle Bin, or on a drive with the bin turned off) isn't deleted: the file browser says so. A video's subtitles, chapters and other files beside it go with it.
 
-To act on many items at once, press and hold one (half a second, with a finger or the mouse), or click Select in the toolbar. Each item then shows a checkbox and a line of details: a photo's size in pixels, a video's resolution, bitrate and length, a song's length, and every file's size. Click, tap or press Enter or Space on items to select them; Shift+click selects a run. Nothing opens while selecting. The title bar shows how many are selected, with Select all (everything the filter shows), Clear, Trash and Done (or Escape). Trash moves the selection to the trash in one go, each item with its own tombstone, and the message at the bottom offers Undo all, which brings them all back; Ctrl+Z does the same.
+Rename works on a list of rules, each saying which files it covers and the name to give them:
+
+```yaml
+write:
+  rename:
+    enabled: true
+    zone: Europe/Paris
+    rules:
+      - file: images                      # a kind: images, videos, audio
+        pattern: YYYY-MM-DD $original     # or an extension: .pdf, .xlsx
+      - file:
+          - .mp4
+          - .mov
+        pattern: $original-$res
+```
+
+With no `rules`, three cover the media: photos `YYYY-MM-DD`, videos `YYYY-MM-DD $res`, songs `$artist - $title`.
+
+A name is literal text, the date it was taken (`YYYY`, `MM`, `DD`) and `$` names: `$original` (the name it has), `$res` (`1080p`, or `640x360`), `$camera`, `$duration` (`4m03s`), `$artist`, `$album`, `$title`, `$track`. A picture's date and camera come from its EXIF, a video's date, frame and length and a song's tags from its own metadata. A token whose file says nothing is left out along with the text beside it, and a name made only of dates for a file that says nothing about when it was taken falls back to the day its contents last changed, so a rename always gives a name. Rules are tried in order and the first that covers the file wins; the extension never changes, and `\` makes the next character plain text. The server refuses a config it can't use: an unknown `$` name, a pattern with a `/` in it, a rule that covers nothing.
+
+Renaming a photo of 2024-05-01 by `YYYY-MM-DD $original` gives `2024-05-01 IMG_0001.jpg`, and doing it again leaves it alone; five photos of that day get their taken time after the date (`2024-05-01_09-14-03 IMG_0001.jpg`) so they don't land on one another. With rename on, the item menu has "Rename" for the files a rule covers, and the selection's title bar has it when the selection holds one. There is no dialog: the name is what the rule says, the row changes in place, and a rename, unlike a delete, is not undoable from the page. A file no rule covers, and any folder, is refused rather than guessed at; a video's subtitles, chapters and other files beside it move along with it.
+
+A name can also be typed in. Open a photo or a video and its details panel (`i`), and the Name has a pencil at its end: click it, write the new name, press Enter. Escape, or moving away, gives up. A typed name needs no rule, and a typed name without a `.` keeps the file's own extension, so `Shopping list` makes `notes.txt` into `Shopping list.txt`. A name the folder already has is refused rather than moved aside, and a video's files beside it move along as they do with a rule's name. A folder's name is typed the same way, where it stands: its menu's "Rename" turns the name in its row into a field, and a new folder's row opens with that field already there. A folder's name is taken exactly as typed, with no extension to keep.
+
+With mkdir on, the selection's title bar has "New folder": it gathers the selected items into a folder made in this folder. Nothing is asked first: the folder is made under a name suggested from the selection, its row joins the listing where its own order puts it, and the name stands in that row as a field you can type over (Enter keeps it, Escape or moving away leaves the suggestion). The suggestion comes from the selection: the longest stem the items share, cut back to a separator and trailing digits (`Trip to Rome_001.jpg`, `Trip to Rome_002.jpg` → `Trip to Rome`), followed by the day or span of days their `Taken` times fall on (`Trip to Rome 2024-05-01`, or `Trip to Rome 2024-05-01 – 2024-05-03`); with no shared stem the date alone, and with no dates either, `New folder`. A taken date stored in UTC is read in `write.rename.zone`, like a rename. The folder is created, then each item — with a video's sidecars — is moved into it, each reported on its own, and a name already taken gets a counter (`_1`). The items that moved swoop out of their rows into the new row's strip of thumbnails, which fills with the pictures that came with it. As with a rename, nothing is undoable from the page.
+
+To act on many items at once, press and hold one (half a second, with a finger or the mouse), or click Select in the toolbar. Each item then shows a checkbox and a line of details: a photo's size in pixels, a video's resolution, bitrate and length, a song's length, and every file's size. Click, tap or press Enter or Space on items to select them; Shift+click selects a run. Nothing opens while selecting. The title bar shows how many are selected, with Select all (everything the filter shows), Clear, Trash, Rename (greyed out when nothing of the selection has a rule), New folder (when mkdir is on) and Done (or Escape). Trash moves the selection to the trash in one go, each item with its own tombstone, and the message at the bottom offers Undo all, which brings them all back; Ctrl+Z does the same.
 
 Some folders can't be written, and the file browser says why when you try: folders inside an archive (`x.zip.d/`), git repositories, proxied sites, and served folders whose path has a `#` or `?`.
 

@@ -61,7 +61,7 @@ func (h *writeHandler) deleteItem(ctx context.Context, dir, name string) writeRe
 	_, span := h.metrics.tracer.Start(ctx, "write.item")
 	defer span.End()
 	code, err := h.trash(dir, name)
-	return h.itemDone(ctx, span, "write-item", dir, name, code, err)
+	return h.itemDone(ctx, span, "write-item", writeOpDelete, dir, name, code, err)
 }
 
 // queueItem checks the item name of the folder dir and queues it for the
@@ -72,7 +72,7 @@ func (h *writeHandler) queueItem(ctx context.Context, dir, name string) writeRes
 	_, span := h.metrics.tracer.Start(ctx, "write.item")
 	defer span.End()
 	if _, code, err := h.checkItem(dir, name); code != "" {
-		return h.itemDone(ctx, span, "write-item", dir, name, code, err)
+		return h.itemDone(ctx, span, "write-item", writeOpDelete, dir, name, code, err)
 	}
 	st := h.ws.queue.Enqueue(h.ws, dir, name, h.ws.cfg.Delete.Undo, func() writeResult {
 		return h.commitDelete(link, dir, name)
@@ -101,7 +101,7 @@ func (h *writeHandler) commitDelete(link trace.Link, dir, name string) (result w
 		// the server's end.
 		if v := recover(); v != nil {
 			slog.Error("A queued delete failed", "file", anonPath(path.Join(dir, name)), "panic", panicCategory(v))
-			result = h.itemDone(ctx, span, "write-commit", dir, name, "io", nil)
+			result = h.itemDone(ctx, span, "write-commit", writeOpDelete, dir, name, "io", nil)
 		}
 	}()
 	var code string
@@ -111,7 +111,7 @@ func (h *writeHandler) commitDelete(link trace.Link, dir, name string) (result w
 	} else {
 		code, err = h.trash(dir, name)
 	}
-	return h.itemDone(ctx, span, "write-commit", dir, name, code, err)
+	return h.itemDone(ctx, span, "write-commit", writeOpDelete, dir, name, code, err)
 }
 
 // panicCategory is what a recovered panic value may be logged as: its
@@ -125,8 +125,9 @@ func panicCategory(v any) string {
 
 // itemDone records what became of an item (code "" when done) on span,
 // write_items_total and, when it failed or was committed, the
-// diagnostics event, and returns its result.
-func (h *writeHandler) itemDone(ctx context.Context, span trace.Span, event, dir, name, code string, err error) writeResult {
+// diagnostics event, and returns its result. op names the operation
+// ("delete", "rename").
+func (h *writeHandler) itemDone(ctx context.Context, span trace.Span, event, op, dir, name, code string, err error) writeResult {
 	result := writeResult{Path: name, OK: code == ""}
 	label := writeResultOK
 	if code != "" {
@@ -137,11 +138,11 @@ func (h *writeHandler) itemDone(ctx context.Context, span trace.Span, event, dir
 	}
 	if diagEnabled() && (code != "" || event == "write-commit") {
 		diagEvent("server", event, map[string]any{
-			"file": anonPath(path.Join(dir, name)), "kind": writeOpDelete, "result": label, "err": errCategory(err),
+			"file": anonPath(path.Join(dir, name)), "kind": op, "result": label, "err": errCategory(err),
 		})
 	}
-	span.SetAttributes(attribute.String("op", writeOpDelete), attribute.String("result", label))
-	h.metrics.items.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("op", writeOpDelete), attribute.String("result", label)))
+	span.SetAttributes(attribute.String("op", op), attribute.String("result", label))
+	h.metrics.items.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("op", op), attribute.String("result", label)))
 	return result
 }
 
@@ -179,7 +180,7 @@ func (h *writeHandler) trash(dir, name string) (string, error) {
 	var sidecars []videoSidecar
 	if isVideo(name) {
 		if sidecars, err = findSidecars(h.fsys, p); err != nil {
-			h.sidecarFailed(p, err)
+			h.sidecarFailed(p, writeOpDelete, err)
 		}
 	}
 	if err := rfs.Remove(p); err != nil {
@@ -187,7 +188,7 @@ func (h *writeHandler) trash(dir, name string) (string, error) {
 	}
 	for _, s := range sidecars {
 		if err := rfs.Remove(path.Join(dir, s.name)); err != nil {
-			h.sidecarFailed(path.Join(dir, s.name), err)
+			h.sidecarFailed(path.Join(dir, s.name), writeOpDelete, err)
 		}
 	}
 	return "", nil
@@ -218,13 +219,13 @@ func (h *writeHandler) checkItem(dir, name string) (fs.FileInfo, string, error) 
 	return info, "", nil
 }
 
-// sidecarFailed logs a sidecar that couldn't be trashed. Its video was,
-// so the item isn't reported as failed.
-func (h *writeHandler) sidecarFailed(p string, err error) {
-	slog.Warn("A video's sidecar couldn't be moved to the trash", "file", anonPath(p), "error", errCategory(err), "code", errCode(err))
+// sidecarFailed logs a sidecar that couldn't be moved with its video,
+// which was: the item isn't reported as failed.
+func (h *writeHandler) sidecarFailed(p, op string, err error) {
+	slog.Warn("A video's sidecar couldn't be moved", "file", anonPath(p), "op", op, "error", errCategory(err), "code", errCode(err))
 	if diagEnabled() {
 		diagEvent("server", "write-sidecar", map[string]any{
-			"file": anonPath(p), "kind": writeOpDelete, "result": errCode(err), "err": errCategory(err),
+			"file": anonPath(p), "kind": op, "result": errCode(err), "err": errCategory(err),
 		})
 	}
 }
