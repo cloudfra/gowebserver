@@ -21,9 +21,9 @@ import (
 	"testing"
 )
 
-// loadIn runs Load in the folder cwd, with the program in the folder program
+// loadFrom runs Load in the folder cwd, with the program in the folder program
 // and the flags given (without their dash).
-func loadIn(t *testing.T, cwd, program string, flags map[string]string) (*Config, error) {
+func loadFrom(t *testing.T, cwd, program string, flags map[string]string) (*Config, error) {
 	t.Helper()
 	t.Chdir(cwd)
 	old := programFolder
@@ -97,27 +97,27 @@ func emptyUserCache(t *testing.T) string {
 func TestLoad_FindsTheConfigurationFile(t *testing.T) {
 	cwd, program := mustTempDir(t), mustTempDir(t)
 
-	conf, err := loadIn(t, cwd, program, nil)
+	conf, err := loadFrom(t, cwd, program, nil)
 	mustNoError(t, err)
 	expectEqual(t, "", conf.ConfigurationFile, "configuration file when there is none")
 	expectEqual(t, todaysStorage, storageOf(conf), "storage without a configuration file")
 
 	beside := filepath.Join(program, "gowebserver.config.yaml")
 	writeFile(t, beside, "http:\n  port: 1111\n")
-	conf, err = loadIn(t, cwd, program, nil)
+	conf, err = loadFrom(t, cwd, program, nil)
 	mustNoError(t, err)
 	expectEqual(t, beside, conf.ConfigurationFile, "configuration file beside the program")
 	expectEqual(t, 1111, conf.HTTP.Port, "port beside the program")
 	expectEqual(t, todaysStorage, storageOf(conf), "storage with a configuration file that has no dataDir")
 
 	writeFile(t, filepath.Join(cwd, "gowebserver.config.yaml"), "http:\n  port: 2222\n")
-	conf, err = loadIn(t, cwd, program, nil)
+	conf, err = loadFrom(t, cwd, program, nil)
 	mustNoError(t, err)
 	expectEqual(t, 2222, conf.HTTP.Port, "port in the working directory, which comes first")
 
 	named := filepath.Join(mustTempDir(t), "other.yaml")
 	writeFile(t, named, "http:\n  port: 3333\n")
-	conf, err = loadIn(t, cwd, program, map[string]string{"configfile": named})
+	conf, err = loadFrom(t, cwd, program, map[string]string{"configfile": named})
 	mustNoError(t, err)
 	expectEqual(t, 3333, conf.HTTP.Port, "port in the file -configfile names")
 	expectEqual(t, named, conf.ConfigurationFile, "the file -configfile names")
@@ -128,7 +128,7 @@ func TestLoad_FindsTheConfigurationFile(t *testing.T) {
 func TestLoad_FoundConfigurationFileIsBroken(t *testing.T) {
 	cwd := mustTempDir(t)
 	writeFile(t, filepath.Join(cwd, "gowebserver.config.yaml"), "http: [")
-	if _, err := loadIn(t, cwd, cwd, nil); err == nil || !strings.Contains(err.Error(), "gowebserver.config.yaml") {
+	if _, err := loadFrom(t, cwd, cwd, nil); err == nil || !strings.Contains(err.Error(), "gowebserver.config.yaml") {
 		t.Errorf("got error %v, want one naming the file", err)
 	}
 }
@@ -141,14 +141,14 @@ func TestLoad_DataDir(t *testing.T) {
 
 	t.Run("beside the configuration file", func(t *testing.T) {
 		writeFile(t, config, "dataDir: data\n")
-		conf, err := loadIn(t, mustTempDir(t), home, nil)
+		conf, err := loadFrom(t, mustTempDir(t), home, nil)
 		mustNoError(t, err)
 		expectEqual(t, filepath.Join(home, "data"), conf.DataDir, "data folder")
 		expectEqual(t, data, storageOf(conf), "storage")
 	})
 	t.Run("a flag names a path", func(t *testing.T) {
 		writeFile(t, config, "dataDir: data\n")
-		conf, err := loadIn(t, mustTempDir(t), home, map[string]string{"upload.path": "drop"})
+		conf, err := loadFrom(t, mustTempDir(t), home, map[string]string{"upload.path": "drop"})
 		mustNoError(t, err)
 		want := data
 		want.uploads = "drop"
@@ -156,7 +156,7 @@ func TestLoad_DataDir(t *testing.T) {
 	})
 	t.Run("the configuration file names paths", func(t *testing.T) {
 		writeFile(t, config, "dataDir: data\nhttps:\n  certificate:\n    path: web.cert\n    privateKey: web.key\nthumbnails:\n  cachePath: \"memory:\"\n")
-		conf, err := loadIn(t, mustTempDir(t), home, nil)
+		conf, err := loadFrom(t, mustTempDir(t), home, nil)
 		mustNoError(t, err)
 		want := data
 		want.cert, want.key, want.thumbnails = "web.cert", "web.key", "memory:"
@@ -164,7 +164,7 @@ func TestLoad_DataDir(t *testing.T) {
 	})
 	t.Run("-datadir", func(t *testing.T) {
 		empty := mustTempDir(t)
-		conf, err := loadIn(t, empty, empty, map[string]string{"datadir": "store"})
+		conf, err := loadFrom(t, empty, empty, map[string]string{"datadir": "store"})
 		mustNoError(t, err)
 		expectEqual(t, storageIn(filepath.Join(mustGetwd(t), "store")), storageOf(conf), "storage")
 	})
@@ -192,7 +192,7 @@ func TestLoad_DataDirLeavesWhatThereIs(t *testing.T) {
 	}
 	writeFile(t, oldThumbnails, "thumbnails")
 
-	conf, err := loadIn(t, home, home, nil)
+	conf, err := loadFrom(t, home, home, nil)
 	mustNoError(t, err)
 	expectEqual(t, storage{cert: "web.cert", key: "web.key", thumbnails: oldThumbnails, uploads: "uploaded-files"}, storageOf(conf), "storage where the files are")
 
@@ -203,7 +203,7 @@ func TestLoad_DataDirLeavesWhatThereIs(t *testing.T) {
 	mustNoError(t, os.Rename("web.key", data.key))
 	mustNoError(t, os.Rename("uploaded-files", data.uploads))
 	mustNoError(t, os.Rename(oldThumbnails, data.thumbnails))
-	conf, err = loadIn(t, home, home, nil)
+	conf, err = loadFrom(t, home, home, nil)
 	mustNoError(t, err)
 	expectEqual(t, data, storageOf(conf), "storage after the move")
 }
@@ -214,7 +214,7 @@ func TestCreateCertificate_InDataDir(t *testing.T) {
 	emptyUserCache(t)
 	home := mustTempDir(t)
 	writeFile(t, filepath.Join(home, "gowebserver.config.yaml"), "dataDir: data\n")
-	conf, err := loadIn(t, home, home, nil)
+	conf, err := loadFrom(t, home, home, nil)
 	mustNoError(t, err)
 	mustNoError(t, createDataDir(conf))
 	mustNoError(t, createCertificate(conf))
