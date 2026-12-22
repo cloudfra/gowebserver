@@ -63,11 +63,18 @@ var modeBarAct = null, modeFollowFrame = 0;
 // What the bars' buttons do, by data-act. Trash moves the selection to
 // the trash (write.js's trashItems): what the server queues leaves the
 // selection as its tombstone comes; what it refuses stays, and shakes.
-// The mode stays.
+// The mode stays. Rename gives the selection the names its items'
+// metadata makes (write.js's renameItems): what it renames stays
+// selected, under its new name. New folder puts the selection in a
+// folder the server names (write.js's mkdirItems): its row springs in
+// with the name field open, and what moved leaves the selection with
+// its old rows.
 var modeActions = {
   all: function () { selectAll(); },
   clear: function () { clearSelection(); },
   trash: function () { if (selected.size) trashItems(Array.from(selected)); },
+  rename: function () { if (selected.size) renameItems(Array.from(selected)); },
+  mkdir: function () { if (selected.size) mkdirItems(Array.from(selected)); },
   done: function () { leaveMode(); }
 };
 // While above 0, a change to the selection is told once, at the end
@@ -431,12 +438,27 @@ function modeForget(name) {
   modeChanged();
 }
 
+// A renamed item keeps its place in the selection, under its new name,
+// so the count and a Trash or a second Rename after it are about the
+// same items. The row and tile are the ones write.js patched, so their
+// check and its facts are made up again where they are.
+function modeRenamed(from, to) {
+  if (!modeOn || !selected.has(from)) return;
+  selected.delete(from);
+  selected.add(to);
+  if (modeLast === from) modeLast = to;
+  modeRepaint();
+  modeChanged();
+}
+
 // ===== The action bar =====
 
 var MODE_BAR_ACTS = [
   { act: 'all', label: 'Select all', svg: '<rect x="7.5" y="7.5" width="13" height="13" rx="3.5" /><path d="M4 15.5V7a3.5 3.5 0 013.5-3.5H16" /><path d="M10.6 14.1l2.2 2.2 4.2-4.6" />' },
   { act: 'clear', label: 'Clear', svg: '<circle cx="12" cy="12" r="8.5" /><path d="M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6" />' },
   { act: 'trash', label: 'Trash', svg: '<use href="#ui-trash" />', op: 'delete' },
+  { act: 'rename', label: 'Rename', svg: '<use href="#ui-rename" />', op: 'rename' },
+  { act: 'mkdir', label: 'New folder', svg: '<use href="#ui-mkdir" />', op: 'mkdir' },
   { act: 'done', label: 'Done', svg: '<path d="M5.5 12.5l4.2 4.2 8.8-9.4" />' }
 ];
 
@@ -483,6 +505,9 @@ function modeAble(b, on, title) {
 // and what can be done with n items.
 function modeBarSync(n) {
   var text = n.toLocaleString() + ' selected', roll = modeShown >= 0 && n !== modeShown;
+  // Of what's selected, what a rename rule covers (write.js): a folder
+  // or a file no rule names would only be refused.
+  var renames = renameable(Array.from(selected)).length;
   modeBars.forEach(function (bar) {
     bar.count.textContent = text;
     if (roll) {
@@ -494,6 +519,11 @@ function modeBarSync(n) {
     modeAble(bar.acts.all, true, 'Select all shown');
     modeAble(bar.acts.clear, n > 0, n ? 'Clear the selection' : 'Nothing selected');
     modeAble(bar.acts.trash, n > 0, n ? 'Move ' + plural(n, 'item', 'items') + ' to the trash' : 'Select items to move them to the trash');
+    modeAble(bar.acts.rename, renames > 0, renames ?
+      'Rename ' + plural(renames, 'item', 'items') + ' to what their own details say' :
+      'Nothing selected has a name its details give it');
+    modeAble(bar.acts.mkdir, n > 0, n ?
+      'Move ' + plural(n, 'item', 'items') + ' into a new folder' : 'Select items to put in a new folder');
     modeAble(bar.acts.done, true, 'Done selecting (Esc)');
   });
   modeShown = n;
@@ -609,6 +639,7 @@ function modeFollowSoon() {
   // the grid's own listeners. A tombstone's clicks are its own.
   function onClick(e) {
     if (!modeOn) return;
+    if (e.target.tagName === 'INPUT') return; // an inline name field (write.js)
     var el = itemElement(e.target);
     if (el && tombstones.has(itemName(el))) return;
     if (!el && !(e.target.closest && e.target.closest('[data-play]'))) return;
@@ -622,6 +653,7 @@ function modeFollowSoon() {
 
   function onKey(e) {
     if (!modeOn || (e.key !== ' ' && e.key !== 'Spacebar')) return;
+    if (e.target.tagName === 'INPUT') return; // typing a name (write.js)
     var el = itemElement(e.target);
     if (!el || tombstones.has(itemName(el))) return;
     e.preventDefault();

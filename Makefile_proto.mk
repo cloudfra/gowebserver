@@ -19,9 +19,9 @@ GOLANG_GRPC_VERSION = 1.6.2
 # https://github.com/protocolbuffers/protobuf-go/releases
 GOLANG_PROTOBUF_VERSION = 1.36.12
 # https://github.com/grpc-ecosystem/grpc-gateway/releases
-GRPC_GATEWAY_VERSION = 2.34.0
+GRPC_GATEWAY_VERSION = 2.35.0
 # https://github.com/protocolbuffers/protobuf/releases
-PROTOC_VERSION = 37.0
+PROTOC_VERSION = 37.1
 
 ifeq ($(OS),Windows_NT)
 	PROTOC_PACKAGE = https://github.com/protocolbuffers/protobuf/releases/download/v$(PROTOC_VERSION)/protoc-$(PROTOC_VERSION)-win64.zip

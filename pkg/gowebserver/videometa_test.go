@@ -639,9 +639,7 @@ func TestVideoMetaFFmpegLater(t *testing.T) {
 	writeFiles(t, dir, map[string]string{"talk.mp4": "x"})
 	script := "#!/bin/sh\necho '  Duration: 00:10:00.00, start: 0.000000, bitrate: 1 kb/s' >&2\n" +
 		"printf ';FFMETADATA1\\n[CHAPTER]\\nTIMEBASE=1/1000\\nSTART=0\\nEND=600000\\ntitle=Part 1\\n'\n"
-	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil { // #nosec G306 -- the stub ffmpeg has to be executable
-		t.Fatal(err)
-	}
+	writeAt(t, bin, []byte(script), 0o700)
 	h := videoMetaServer(t, dir, bin, false)
 	// It can't be run now.
 	if err := os.Chmod(bin, 0o600); err != nil {
