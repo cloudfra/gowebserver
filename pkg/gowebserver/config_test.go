@@ -110,6 +110,7 @@ func TestPopulatedConfig(t *testing.T) {
 			Path:     "/webdav",
 			ReadOnly: true,
 		},
+		Security: Security{HideSecrets: true},
 	}
 
 	if diff := cmp.Diff(populatedConfigYaml, conf.String(), gowsTesting.IgnoreCarriageReturns()); diff != "" {
@@ -256,6 +257,7 @@ func TestPopulatedYamlConfig(t *testing.T) {
 			Path:     "/webdav",
 			ReadOnly: true,
 		},
+		Security: Security{HideSecrets: true},
 	}
 
 	if diff := cmp.Diff(want, got, gowsTesting.IgnoreCarriageReturns()); diff != "" {

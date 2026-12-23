@@ -18,6 +18,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -28,6 +29,7 @@ import (
 
 	"github.com/cloudfra/gowebserver/pkg/ffmpeg"
 	"github.com/cloudfra/ufs"
+	"github.com/cloudfra/ufs/drivers/wrappers/restrictfs"
 	"github.com/rs/cors"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
@@ -41,6 +43,9 @@ type WebServer interface {
 }
 
 type webServerImpl struct {
+	// secrets is what is kept from being served, nil when nothing is.
+	secrets *restrictfs.Options
+
 	httpAddr            string
 	httpsAddr           string
 	metricsEnabled      bool
@@ -196,7 +201,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		ws.addHandler(serverMux, "/", indexHandler, handlerIndex)
 
 		for _, paths := range ws.fileSystemServePath {
-			fsHandler, cleanup, err := newHandlerFromFS(open(paths.localPath), ws.monitoringCtx, thumbs, ws.ffmpeg, mountSetups[paths.httpPath])
+			fsHandler, cleanup, err := newHandlerFromFS(open(paths.localPath), ws.monitoringCtx, thumbs, ws.ffmpeg, mountSetups[paths.httpPath], ws.secrets)
 			if err != nil {
 				return err
 			}
@@ -213,7 +218,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		if err != nil {
 			return err
 		}
-		fsHandler, cleanup, err := newHandlerFromFS(fsSpec, ws.monitoringCtx, thumbs, ws.ffmpeg, setup)
+		fsHandler, cleanup, err := newHandlerFromFS(fsSpec, ws.monitoringCtx, thumbs, ws.ffmpeg, setup, withMounts(ws.secrets, mounts))
 		if err != nil {
 			return err
 		}
@@ -243,7 +248,16 @@ func (ws *webServerImpl) Serve(wait func()) error {
 			if davPath == "/" {
 				davPath = webDAVDefaultPath
 			}
-			davHandler, err := newWebDAVHandler(strings.TrimRight(davPath, "/"), local, ws.webdav.ReadOnly)
+			var guarded fs.FS
+			if ws.secrets != nil {
+				opened, err := openServed(context.Background(), local, ws.secrets)
+				if err != nil {
+					return fmt.Errorf("webdav: %w", err)
+				}
+				allCleanups = append(allCleanups, opened.Close)
+				guarded = opened
+			}
+			davHandler, err := newWebDAVHandler(strings.TrimRight(davPath, "/"), local, ws.webdav.ReadOnly, guarded)
 			if err != nil {
 				return err
 			}
@@ -427,6 +441,7 @@ func New(conf *Config) (WebServer, error) {
 		return nil, fmt.Errorf("cannot setup request metrics, %w", err)
 	}
 	ws := &webServerImpl{
+		secrets:             secretOptions(conf),
 		requestMetrics:      requestMetrics,
 		httpAddr:            toAddr(conf.HTTP.Port),
 		httpsAddr:           toAddr(conf.HTTPS.Port),

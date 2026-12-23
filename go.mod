@@ -7,7 +7,7 @@ require (
 	github.com/alecthomas/chroma/v2 v2.27.0
 	github.com/cloudfra/certtool v0.10.0
 	github.com/cloudfra/gomain v0.19.0
-	github.com/cloudfra/ufs v0.18.3-0.20261210163626-c3ac4ba01d9d
+	github.com/cloudfra/ufs v0.19.0
 	github.com/dustin/go-humanize v1.1.0
 	github.com/google/go-cmp v0.7.0
 	github.com/mdp/qrterminal/v3 v3.2.1

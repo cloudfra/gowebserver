@@ -16,6 +16,7 @@ package gowebserver
 
 import (
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 
@@ -44,8 +45,9 @@ var webDAVWriteMethods = map[string]bool{
 // at, without a slash at the end: it stays on the requests, because the paths
 // in their Destination header and in the answers have it too. readOnly answers the methods
 // that change files with 403. Locks are in memory: they last as long as
-// the server does.
-func newWebDAVHandler(prefix, localPath string, readOnly bool) (http.Handler, error) {
+// the server does. guarded is localPath from [openServed], which says what is kept
+// from being served, nil when nothing is.
+func newWebDAVHandler(prefix, localPath string, readOnly bool, guarded fs.FS) (http.Handler, error) {
 	fi, err := os.Stat(localPath)
 	if err != nil {
 		return nil, fmt.Errorf("webdav: %w", err)
@@ -53,10 +55,17 @@ func newWebDAVHandler(prefix, localPath string, readOnly bool) (http.Handler, er
 	if !fi.IsDir() {
 		return nil, fmt.Errorf("webdav: %s is not a directory", localPath)
 	}
-	h := &webdav.Handler{
+	var fsys webdav.FileSystem = webdav.Dir(localPath)
+	if guarded != nil {
+		fsys = secretDAV{FileSystem: fsys, guarded: guarded}
+	}
+	var h http.Handler = &webdav.Handler{
 		Prefix:     prefix,
-		FileSystem: webdav.Dir(localPath),
+		FileSystem: fsys,
 		LockSystem: webdav.NewMemLS(),
+	}
+	if guarded != nil {
+		h = refuseSecretSource(h, prefix, guarded)
 	}
 	if !readOnly {
 		return h, nil
