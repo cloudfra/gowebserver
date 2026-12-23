@@ -15,6 +15,7 @@
 package gowebserver
 
 import (
+	"bytes"
 	"log/slog"
 	"net"
 	"os"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/cloudfra/certtool/pkg/certtool"
 	gomainTesting "github.com/cloudfra/gomain/testing"
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestBuildCertificateHostnames(t *testing.T) {
@@ -188,6 +190,68 @@ func TestCreateCertificate(t *testing.T) {
 	}
 	if err := pub.CheckSignatureFrom(rootPub); err != nil {
 		t.Error(err)
+	}
+}
+
+// rootCertificateConfig asks for a certificate signed by the root in dir.
+func rootCertificateConfig(dir string) *Config {
+	return &Config{HTTPS: HTTPS{Certificate: Certificate{
+		RootPrivateKeyFilePath:   filepath.Join(dir, "root-private.key"),
+		RootCertificateFilePath:  filepath.Join(dir, "root-public.cert"),
+		PrivateKeyFilePath:       filepath.Join(dir, "private.key"),
+		CertificateFilePath:      filepath.Join(dir, "public.cert"),
+		CertificateHosts:         "localhost",
+		CertificateValidDuration: time.Hour,
+	}}}
+}
+
+func TestCreateCertificate_SignsWithAnExistingRoot(t *testing.T) {
+	dir := mustTempDir(t)
+	cfg := rootCertificateConfig(dir)
+	root, err := certtool.GenerateAndWriteKeyPair(&certtool.Args{CommonName: "existing root", CA: true, Validity: time.Hour},
+		cfg.HTTPS.Certificate.RootCertificateFilePath, cfg.HTTPS.Certificate.RootPrivateKeyFilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := createCertificate(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	if diff := cmp.Diff(string(root.PublicCertificate), string(readInRoot(t, dir, "root-public.cert"))); diff != "" {
+		t.Errorf("the root certificate was replaced (-want +got):\n%s", diff)
+	}
+	if !bytes.Equal(root.PrivateKey, readInRoot(t, dir, "root-private.key")) {
+		t.Error("the root key was replaced")
+	}
+	rootCert, _, err := certtool.ReadKeyPair(root.PublicCertificate, root.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, _, err := certtool.ReadKeyPair(readInRoot(t, dir, "public.cert"), readInRoot(t, dir, "private.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cert.CheckSignatureFrom(rootCert); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestCreateCertificate_KeepsHalfARoot(t *testing.T) {
+	for _, name := range []string{"root-public.cert", "root-private.key"} {
+		t.Run(name, func(t *testing.T) {
+			dir := mustTempDir(t)
+			writeInRoot(t, dir, name, []byte("not gowebserver's"), 0o600)
+			if err := createCertificate(rootCertificateConfig(dir)); err == nil {
+				t.Error("got no error for a root with one of its two files")
+			}
+			if got := string(readInRoot(t, dir, name)); got != "not gowebserver's" {
+				t.Errorf("%s was replaced", name)
+			}
+			if exists(filepath.Join(dir, "public.cert")) {
+				t.Error("a certificate was made without the root")
+			}
+		})
 	}
 }
 
