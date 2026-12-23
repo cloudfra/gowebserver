@@ -64,8 +64,7 @@ type webServerImpl struct {
 	qrCode              bool
 	certificateHosts    string
 	// exitFunc ends the process when /diediedie fires. It is os.Exit in the
-	// server; a test that wants to watch Serve unwind swaps in a panic,
-	// because a test cannot end the process it is running in.
+	// server; a test swaps it, because it can't end its own process.
 	exitFunc func(int)
 
 	httpListenPort  int
@@ -123,23 +122,6 @@ func (ws *webServerImpl) getPorts() (int, int) {
 	return httpPort, httpsPort
 }
 
-// killHTTPServerHandler is the /diediedie endpoint: it stops
-// [webServerImpl.Serve] and then ends the process, which is what asking a
-// server for its shutdown endpoint means.
-type killHTTPServerHandler struct {
-	// killFunc closes the listener sockets and releases Serve's wait.
-	killFunc func()
-	// exitFunc ends the process: os.Exit in the server, a panic in the test
-	// that watches Serve unwind.
-	exitFunc func(int)
-}
-
-func (k *killHTTPServerHandler) ServeHTTP(http.ResponseWriter, *http.Request) {
-	k.killFunc()
-	// Nothing is written: the process goes away under the request.
-	k.exitFunc(0)
-}
-
 // closeListenerSocket closes a listener socket and reports the failure unless
 // the socket was already closed, which is what happens when /diediedie got
 // there before Serve returned.
@@ -150,6 +132,10 @@ func closeListenerSocket(socket net.Listener, addr string) {
 }
 
 func (ws *webServerImpl) Serve(wait func()) error {
+	// Deferred first, so it runs after every other cleanup.
+	cleanedUp := make(chan struct{})
+	defer close(cleanedUp)
+
 	allCleanups := []func() error{}
 
 	displayPath := ""
@@ -288,11 +274,6 @@ func (ws *webServerImpl) Serve(wait func()) error {
 	listenCtx := context.Background()
 	var listenConfig net.ListenConfig
 
-	// stopCh releases the wait at the bottom of Serve, which is how
-	// /diediedie stops the server from a request goroutine.
-	stopCh := make(chan struct{})
-	releaseWait := sync.OnceFunc(func() { close(stopCh) })
-
 	httpSocket, err := listenConfig.Listen(listenCtx, "tcp", ws.httpAddr)
 	if err != nil {
 		return err
@@ -311,15 +292,13 @@ func (ws *webServerImpl) Serve(wait func()) error {
 
 	closeHTTPSSocket := sync.OnceFunc(func() { closeListenerSocket(httpsSocket, ws.httpsAddr) })
 
+	// Never closed, and so never waited for, without /diediedie.
+	var stopCh <-chan struct{}
 	if ws.enableDebugMethods {
-		killFunc := func() {
+		stopCh = ws.addShutdown(serverMux, func() {
 			closeHTTPSSocket()
 			closeHTTPSocket()
-			releaseWait()
-		}
-
-		slog.Info("Endpoint", "http", "/diediedie")
-		ws.addHandler(serverMux, "/diediedie", &killHTTPServerHandler{killFunc: killFunc, exitFunc: ws.exitFunc}, handlerDebug)
+		}, cleanedUp)
 	}
 
 	defer closeHTTPSSocket()

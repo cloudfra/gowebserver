@@ -129,7 +129,8 @@ type Debug struct {
 	// Endpoint is the URL path prefix for the pprof and OpenTelemetry
 	// tracez endpoints. Empty turns them off.
 	Endpoint string `yaml:"endpoint"`
-	// Shutdown exposes /diediedie, which shuts the server down, for tests.
+	// Shutdown exposes /diediedie, which shuts the server down, for tests. It ends
+	// the process once Serve has cleaned up, or after 5 seconds.
 	Shutdown bool `yaml:"shutdown"`
 	// Diagnostics is a file to write anonymized diagnostics of browsing to
 	// (see diagnostics.go). Empty turns them off.
