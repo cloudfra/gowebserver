@@ -18,6 +18,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,7 +40,7 @@ func webDAVTree(t *testing.T, readOnly bool) (string, http.Handler) {
 	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	h, err := newWebDAVHandler(dir, readOnly)
+	h, err := newWebDAVHandler("", dir, readOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,14 +171,14 @@ func TestWebDAVSource(t *testing.T) {
 }
 
 func TestWebDAVHandlerNeedsDirectory(t *testing.T) {
-	if _, err := newWebDAVHandler(filepath.Join(t.TempDir(), "missing"), false); err == nil {
+	if _, err := newWebDAVHandler("", filepath.Join(t.TempDir(), "missing"), false); err == nil {
 		t.Error("newWebDAVHandler() took a path that isn't a directory")
 	}
 	zip := filepath.Join(t.TempDir(), "archive.zip")
 	if err := os.WriteFile(zip, []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newWebDAVHandler(zip, true); err == nil {
+	if _, err := newWebDAVHandler("", zip, true); err == nil {
 		t.Error("newWebDAVHandler() took a file")
 	}
 }
@@ -255,5 +256,77 @@ func TestServeWebDAV(t *testing.T) {
 	metrics := get(t, baseURL+"/metrics")
 	if !strings.Contains(metrics, `handler="webdav"`) {
 		t.Errorf("the metrics don't count the WebDAV requests:\n%s", metrics)
+	}
+}
+
+// TestServeWebDAVPaths checks that the paths in a request's headers and in
+// answers are those of the server, under the path WebDAV is served at.
+func TestServeWebDAVPaths(t *testing.T) {
+	for _, davPath := range []string{"", "/files/dav"} {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "hello.txt"), "hello webdav\n")
+		writeFile(t, filepath.Join(dir, "sub", "old.txt"), "old\n")
+		baseURL, closer := serveAsync(t, &Config{
+			Serve:  []Serve{{Source: dir, Endpoint: "/"}},
+			WebDAV: WebDAV{Enabled: true, Path: davPath},
+		})
+		defer closer()
+		root := strings.TrimSuffix(normalizeHTTPPath(davPath), "/")
+		if root == "" {
+			root = "/webdav"
+		}
+
+		do := func(method, target string, headers map[string]string) (int, string) {
+			t.Helper()
+			req, err := http.NewRequestWithContext(t.Context(), method, baseURL+target, nil)
+			mustNoError(t, err)
+			for k, v := range headers {
+				req.Header.Set(k, v)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			mustNoError(t, err)
+			defer closeLogged(t, resp.Body)
+			body, err := io.ReadAll(resp.Body)
+			mustNoError(t, err)
+			return resp.StatusCode, string(body)
+		}
+
+		for _, tc := range []struct {
+			method, from, to string
+			headers          map[string]string
+			want             int
+			body             string
+		}{
+			{method: "COPY", from: "/hello.txt", to: "/sub/copied file.txt", want: http.StatusCreated, body: "hello webdav\n"},
+			{method: "COPY", from: "/hello.txt", to: "/sub/old.txt", want: http.StatusNoContent, body: "hello webdav\n"},
+			{method: "COPY", from: "/sub", to: "/copied", want: http.StatusCreated},
+			{method: "MOVE", from: "/hello.txt", to: "/sub/moved.txt", want: http.StatusCreated, body: "hello webdav\n"},
+			{method: "MOVE", from: "/copied", to: "/moved", want: http.StatusCreated},
+		} {
+			to := (&url.URL{Path: root + tc.to}).String()
+			status, body := do(tc.method, root+tc.from, map[string]string{"Destination": baseURL + to})
+			if status != tc.want {
+				t.Errorf("%s %s to %s = %d %q, want %d", tc.method, root+tc.from, to, status, body, tc.want)
+				continue
+			}
+			if tc.body != "" {
+				expectEqual(t, tc.body, string(readInRoot(t, dir, strings.TrimPrefix(tc.to, "/"))), tc.method+" "+tc.to)
+			}
+			_, err := os.Stat(filepath.Join(dir, tc.from))
+			if moved := os.IsNotExist(err); moved != (tc.method == "MOVE") {
+				t.Errorf("%s %s: the source is gone = %v", tc.method, tc.from, moved)
+			}
+		}
+
+		status, _ := do("MOVE", root+"/sub/moved.txt", map[string]string{"Destination": baseURL + "/elsewhere/moved.txt"})
+		expectEqual(t, http.StatusNotFound, status, "MOVE out of WebDAV")
+
+		status, body := do("PROPFIND", root+"/sub/", map[string]string{"Depth": "1"})
+		expectEqual(t, http.StatusMultiStatus, status, "PROPFIND")
+		for _, href := range []string{root + "/sub/", root + "/sub/moved.txt"} {
+			if !strings.Contains(body, "<D:href>"+href+"</D:href>") {
+				t.Errorf("PROPFIND %s/sub/ lacks the path %s:\n%s", root, href, body)
+			}
+		}
 	}
 }

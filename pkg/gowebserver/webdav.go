@@ -40,10 +40,12 @@ var webDAVWriteMethods = map[string]bool{
 }
 
 // newWebDAVHandler serves the tree under localPath over WebDAV, which is
-// how a client mounts it as a network drive. readOnly answers the methods
+// how a client mounts it as a network drive. prefix is the path it's served
+// at, without a slash at the end: it stays on the requests, because the paths
+// in their Destination header and in the answers have it too. readOnly answers the methods
 // that change files with 403. Locks are in memory: they last as long as
 // the server does.
-func newWebDAVHandler(localPath string, readOnly bool) (http.Handler, error) {
+func newWebDAVHandler(prefix, localPath string, readOnly bool) (http.Handler, error) {
 	fi, err := os.Stat(localPath)
 	if err != nil {
 		return nil, fmt.Errorf("webdav: %w", err)
@@ -52,6 +54,7 @@ func newWebDAVHandler(localPath string, readOnly bool) (http.Handler, error) {
 		return nil, fmt.Errorf("webdav: %s is not a directory", localPath)
 	}
 	h := &webdav.Handler{
+		Prefix:     prefix,
 		FileSystem: webdav.Dir(localPath),
 		LockSystem: webdav.NewMemLS(),
 	}
