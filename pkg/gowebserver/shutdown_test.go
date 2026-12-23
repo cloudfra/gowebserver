@@ -59,6 +59,19 @@ func wantDying(t *testing.T, url string) {
 	}
 }
 
+// leaveConnection asks for url and leaves hc its connection, kept alive.
+func leaveConnection(t *testing.T, hc *http.Client, url string) {
+	t.Helper()
+	resp, err := getURL(t.Context(), hc, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeLogged(t, resp.Body)
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestServeAndDie(t *testing.T) {
 	baseURL, closer := serveAsync(t, &Config{Debug: Debug{Shutdown: true}})
 	defer closer()
@@ -115,16 +128,8 @@ func TestServeAndDieCleansUpBeforeExit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A connection from before the shutdown, kept alive.
 	kept := &http.Client{Transport: &http.Transport{}}
-	resp, err := getURL(t.Context(), kept, baseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		t.Error(err)
-	}
-	closeLogged(t, resp.Body)
+	leaveConnection(t, kept, baseURL)
 
 	wantDying(t, baseURL+"/diediedie")
 	select {
