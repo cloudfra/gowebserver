@@ -17,6 +17,7 @@ package gowebserver
 import (
 	_ "embed"
 	"errors"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -632,4 +633,24 @@ func TestWebDAVFlags(t *testing.T) {
 	if diff := cmp.Diff(want, got.WebDAV); diff != "" {
 		t.Errorf("WebDAV mismatch (-want +got):\n%s", diff)
 	}
+}
+
+// TestMetricsTurnedOffYAML turns metrics off by their switch alone, which
+// leaves the path at its default.
+func TestMetricsTurnedOffYAML(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "config.yaml")
+	gowsTesting.MustFile(t, filename, []byte("monitoring:\n  metrics:\n    enabled: false\nserve:\n  - source: "+t.TempDir()+"\n    endpoint: /\n"))
+	old := *configFileFlag
+	t.Cleanup(func() { *configFileFlag = old })
+	*configFileFlag = filename
+	conf, err := Load()
+	mustNoError(t, err)
+	conf.HTTP.Port, conf.HTTPS.Port = 0, 0
+
+	baseURL, closer := serveAsync(t, conf)
+	defer closer()
+	resp, err := getURL(t.Context(), http.DefaultClient, baseURL+"/metrics")
+	mustNoError(t, err)
+	defer closeLogged(t, resp.Body)
+	expectEqual(t, http.StatusNotFound, resp.StatusCode, "metrics status")
 }

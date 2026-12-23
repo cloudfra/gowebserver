@@ -16,6 +16,7 @@ package gowebserver
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -366,8 +367,12 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		}
 		httpsServer := newHTTPServer(httpHandler)
 		servers = append(servers, httpsServer)
+		httpsServer.TLSConfig = &tls.Config{
+			GetCertificate: newCertificateReloader(ws.certificateFilePath, ws.privateKeyFilePath, certificateReloadInterval).getCertificate,
+			MinVersion:     tls.VersionTLS12,
+		}
 		go func() {
-			checkError(httpsServer.ServeTLS(httpsListener, ws.certificateFilePath, ws.privateKeyFilePath))
+			checkError(httpsServer.ServeTLS(httpsListener, "", ""))
 		}()
 	}
 	httpServer := newHTTPServer(httpHandler)
