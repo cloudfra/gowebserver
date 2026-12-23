@@ -171,14 +171,14 @@ func TestWebDAVSource(t *testing.T) {
 
 func TestWebDAVHandlerNeedsDirectory(t *testing.T) {
 	if _, err := newWebDAVHandler(filepath.Join(t.TempDir(), "missing"), false, nil); err == nil {
-		t.Error("newWebDAVHandler() took a path that isn't a directory", nil)
+		t.Error("newWebDAVHandler() took a path that isn't a directory")
 	}
 	zip := filepath.Join(t.TempDir(), "archive.zip")
 	if err := os.WriteFile(zip, []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := newWebDAVHandler(zip, true, nil); err == nil {
-		t.Error("newWebDAVHandler() took a file", nil)
+		t.Error("newWebDAVHandler() took a file")
 	}
 }
 

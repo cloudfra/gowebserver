@@ -17,7 +17,6 @@ package gowebserver
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -35,8 +34,7 @@ import (
 	"facette.io/natsort"
 	"github.com/cloudfra/gowebserver/internal"
 	"github.com/cloudfra/gowebserver/pkg/ffmpeg"
-	"github.com/cloudfra/ufs"
-	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/drivers/wrappers/restrictfs"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
@@ -56,8 +54,8 @@ func isSupportedGit(filePath string) bool {
 // text viewer, thumbnails (when thumbs is set), videos' metadata and every
 // photo's, video's and song's details (with ff, which may be nil, for
 // what needs ffmpeg). ws is what writes need, nil when they are off, and
-// guard keeps the secrets in fsSpec from all of it, nil when they are served.
-func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer, ff *ffmpeg.FFmpeg, ws *writeSetup, guard *secretGuard) (http.Handler, func() error, error) {
+// secrets is what is kept from all of it, nil when nothing is.
+func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer, ff *ffmpeg.FFmpeg, ws *writeSetup, secrets *restrictfs.Options) (http.Handler, func() error, error) {
 	ctx := context.Background()
 	// fsSpec is probably breaking this.
 	if !isSupportedGit(fsSpec) && isSupportedHTTP(fsSpec) {
@@ -70,15 +68,9 @@ func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer,
 		return handler, nilFuncWithError, err
 	}
 
-	opened, err := ufs.New(ctx, fsSpec)
+	nFS, err := openServed(ctx, fsSpec, secrets)
 	if err != nil {
 		return nil, nilFuncWithError, err
-	}
-	var nFS types.SimpleFS = opened
-	if guard != nil {
-		if nFS, err = guard.wrap(opened); err != nil {
-			return nil, nilFuncWithError, errors.Join(err, opened.Close())
-		}
 	}
 
 	ci, err := newCustomIndex(http.FileServer(http.FS(nFS)), nFS, mc, thumbs, ws)
@@ -208,6 +200,9 @@ func (d *DirEntry) ListJS(useTimestamp bool) template.JS {
 	date := humanizeDate(d.ModTime)
 	if useTimestamp {
 		date = humanizeTimestamp(d.ModTime)
+	}
+	if d.ModTime.IsZero() {
+		date = "" // A secret's date isn't told (see secrets.go).
 	}
 	b, err := json.Marshal([]any{d.ListKind(), urlEncode(d.Name), d.Name, d.IconClass, d.Size, date})
 	if err != nil {
@@ -441,7 +436,7 @@ func (c *customIndexHandler) serveListing(w http.ResponseWriter, r *http.Request
 	fail := func(err error) bool {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, err.Error(), openErrorStatus(err))
 		return true
 	}
 

@@ -174,8 +174,8 @@ type Config struct {
 // Security configures what is kept from everyone, whoever may reach the
 // server.
 type Security struct {
-	// HideSecrets leaves out of everything served the files that hold
-	// secrets; see secretGuard for which those are.
+	// HideSecrets keeps the files that hold secrets from being served; see
+	// secretOptions for which those are.
 	HideSecrets bool `yaml:"hideSecrets"`
 }
 

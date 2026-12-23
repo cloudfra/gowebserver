@@ -18,6 +18,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -28,6 +29,7 @@ import (
 
 	"github.com/cloudfra/gowebserver/pkg/ffmpeg"
 	"github.com/cloudfra/ufs"
+	"github.com/cloudfra/ufs/drivers/wrappers/restrictfs"
 	"github.com/rs/cors"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
@@ -41,9 +43,8 @@ type WebServer interface {
 }
 
 type webServerImpl struct {
-	// secretGuard makes the guard of a tree of sources by mount point, nil
-	// when secrets are served.
-	secretGuard func(sources map[string]string) *secretGuard
+	// secrets is what is kept from being served, nil when nothing is.
+	secrets *restrictfs.Options
 
 	httpAddr            string
 	httpsAddr           string
@@ -175,12 +176,10 @@ func (ws *webServerImpl) Serve(wait func()) error {
 	}
 
 	mounts := map[string]string{}
-	sources := map[string]string{}
 	rootPath := ""
 	for _, paths := range ws.fileSystemServePath {
 		slog.Info("Endpoint", "localPath", paths.localPath, "http", paths.httpPath)
 		key := strings.Trim(paths.httpPath, "/")
-		sources[key] = paths.localPath
 		if paths.httpPath == "" || paths.httpPath == "/" {
 			rootPath = open(paths.localPath)
 		} else {
@@ -202,7 +201,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		ws.addHandler(serverMux, "/", indexHandler, handlerIndex)
 
 		for _, paths := range ws.fileSystemServePath {
-			fsHandler, cleanup, err := newHandlerFromFS(open(paths.localPath), ws.monitoringCtx, thumbs, ws.ffmpeg, mountSetups[paths.httpPath], ws.secretGuard(map[string]string{"": paths.localPath}))
+			fsHandler, cleanup, err := newHandlerFromFS(open(paths.localPath), ws.monitoringCtx, thumbs, ws.ffmpeg, mountSetups[paths.httpPath], ws.secrets)
 			if err != nil {
 				return err
 			}
@@ -219,7 +218,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		if err != nil {
 			return err
 		}
-		fsHandler, cleanup, err := newHandlerFromFS(fsSpec, ws.monitoringCtx, thumbs, ws.ffmpeg, setup, ws.secretGuard(sources))
+		fsHandler, cleanup, err := newHandlerFromFS(fsSpec, ws.monitoringCtx, thumbs, ws.ffmpeg, setup, withMounts(ws.secrets, mounts))
 		if err != nil {
 			return err
 		}
@@ -249,7 +248,16 @@ func (ws *webServerImpl) Serve(wait func()) error {
 			if davPath == "/" {
 				davPath = webDAVDefaultPath
 			}
-			davHandler, err := newWebDAVHandler(local, ws.webdav.ReadOnly, ws.secretGuard(map[string]string{"": local}))
+			var guarded fs.FS
+			if ws.secrets != nil {
+				opened, err := openServed(context.Background(), local, ws.secrets)
+				if err != nil {
+					return fmt.Errorf("webdav: %w", err)
+				}
+				allCleanups = append(allCleanups, opened.Close)
+				guarded = opened
+			}
+			davHandler, err := newWebDAVHandler(local, ws.webdav.ReadOnly, guarded)
 			if err != nil {
 				return err
 			}
@@ -433,9 +441,7 @@ func New(conf *Config) (WebServer, error) {
 		return nil, fmt.Errorf("cannot setup request metrics, %w", err)
 	}
 	ws := &webServerImpl{
-		secretGuard: func(sources map[string]string) *secretGuard {
-			return newSecretGuard(conf, sources)
-		},
+		secrets:             secretOptions(conf),
 		requestMetrics:      requestMetrics,
 		httpAddr:            toAddr(conf.HTTP.Port),
 		httpsAddr:           toAddr(conf.HTTPS.Port),

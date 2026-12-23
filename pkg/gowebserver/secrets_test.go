@@ -24,7 +24,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cloudfra/ufs"
+	"github.com/cloudfra/ufs/drivers/types"
 )
 
 // secretBody is in every file of a secretTree that must not be served.
@@ -141,33 +141,37 @@ func TestHideSecrets_Requests(t *testing.T) {
 	}
 }
 
+// TestHideSecrets_Listings checks that a listing names the secrets, and tells
+// neither their size nor their date.
 func TestHideSecrets_Listings(t *testing.T) {
 	_, conf := secretTree(t)
 	baseURL, closer := serveAsync(t, conf)
 	defer closer()
 
-	for _, tc := range []struct {
-		target    string
-		has       []string
-		hasNoneOf []string
-	}{
-		{target: "/", has: []string{"plain.txt", "sub", "backup.zip"}, hasNoneOf: []string{"server.key", "ID_RSA", ".ssh", "own-private", "own-root-private", "settings.txt"}},
-		{target: "/?folders", has: []string{"sub"}, hasNoneOf: []string{".ssh"}},
-		{target: "/sub/", has: []string{"keys.txt"}, hasNoneOf: []string{".env"}},
-		{target: "/backup.zip.d/", has: []string{"readme.txt"}, hasNoneOf: []string{"server.key"}},
+	for target, entries := range map[string][]string{
+		"/": {
+			`[1,"server.key","server.key","key",0,""]`,
+			`[0,"ID_RSA","ID_RSA","unknown",0,""]`,
+			`[2,".ssh",".ssh","folder",0,""]`,
+			`"own-private","unknown",0,""]`,
+			`"settings.txt","text",0,""]`,
+		},
+		"/sub/":          {`".env"`},
+		"/backup.zip.d/": {`"server.key","key",0,""]`, `"readme.txt","text",10,"`},
+		"/?sort=date":    {`"server.key","key",0,""]`},
 	} {
-		status, body := rawGet(t, baseURL, tc.target)
-		expectEqual(t, http.StatusOK, status, tc.target)
-		for _, name := range tc.has {
-			if !strings.Contains(body, `"`+name+`"`) {
-				t.Errorf("GET %s lacks %s", tc.target, name)
+		status, body := rawGet(t, baseURL, target)
+		expectEqual(t, http.StatusOK, status, target)
+		for _, entry := range entries {
+			if !strings.Contains(body, entry) {
+				t.Errorf("GET %s lacks %s", target, entry)
 			}
 		}
-		for _, name := range tc.hasNoneOf {
-			if strings.Contains(body, `"`+name+`"`) {
-				t.Errorf("GET %s lists %s", tc.target, name)
-			}
-		}
+	}
+
+	for _, target := range []string{"/server.key", "/server.key?view=rich", "/notes.txt?view=rich", "/.ssh/"} {
+		status, _ := rawGet(t, baseURL, target)
+		expectEqual(t, http.StatusForbidden, status, target)
 	}
 }
 
@@ -190,12 +194,6 @@ func TestHideSecrets_Links(t *testing.T) {
 	for _, target := range []string{"/link.txt", "/own-link.txt", "/ssh-link/config", "/hard.txt"} {
 		if status, body := rawGet(t, baseURL, target); status == http.StatusOK || strings.Contains(body, secretBody) {
 			t.Errorf("GET %s = %d %q", target, status, body)
-		}
-	}
-	_, listing := rawGet(t, baseURL, "/")
-	for _, name := range []string{"link.txt", "own-link.txt", "ssh-link", "hard.txt"} {
-		if strings.Contains(listing, `"`+name+`"`) {
-			t.Errorf("the listing has %s", name)
 		}
 	}
 }
@@ -243,53 +241,68 @@ func TestHideSecrets_Mounts(t *testing.T) {
 	}
 }
 
-// TestHideSecrets_Writes checks that a write can neither give a secret a
-// name that is served nor replace a file it can't see.
+// TestHideSecrets_Writes checks that a write can neither give a secret
+// another name nor replace one.
 func TestHideSecrets_Writes(t *testing.T) {
 	dir, conf := secretTree(t)
-	conf.Write = Write{Enabled: true, Rename: WriteRename{Enabled: true}}
-	guard := newSecretGuard(conf, map[string]string{"": dir})
-	nFS, err := ufs.New(t.Context(), dir)
-	mustNoError(t, err)
-	fsys, err := guard.wrap(nFS)
+	fsys, err := openServed(t.Context(), dir, secretOptions(conf))
 	mustNoError(t, err)
 	defer closeLogged(t, fsys)
 
-	for _, move := range [][2]string{{"server.key", "public.txt"}, {"plain.txt", "settings.txt"}, {"plain.txt", "server.key"}, {".ssh", "public"}} {
-		if err := fsys.Rename(move[0], move[1]); err == nil {
+	writable := fsys.(types.FS)
+	for _, move := range [][2]string{
+		{"server.key", "public.txt"}, {"plain.txt", "settings.txt"}, {"plain.txt", "server.key"}, {".ssh", "public"}, {"sub", "public"},
+	} {
+		if err := writable.Rename(move[0], move[1]); err == nil {
 			t.Errorf("renamed %s to %s", move[0], move[1])
 		}
 	}
-	if err := fsys.Remove("own-private"); err == nil {
+	if err := writable.Remove("own-private"); err == nil {
 		t.Error("removed the server's key")
 	}
-	if err := fsys.RemoveAll(".ssh"); err == nil {
-		t.Error("removed .ssh")
+	for _, folder := range []string{".ssh", "sub"} {
+		if err := writable.RemoveAll(folder); err == nil {
+			t.Errorf("removed %s", folder)
+		}
 	}
-	if err := fsys.Mkdir(".aws", 0o750); err == nil {
+	if err := fsys.(types.MkdirFS).Mkdir(".aws", 0o750); err == nil {
 		t.Error("made .aws")
 	}
-	mustNoError(t, fsys.Rename("plain.txt", "renamed.txt"))
+	mustNoError(t, writable.Rename("plain.txt", "renamed.txt"))
 	expectEqual(t, secretOwnConf, string(readInRoot(t, dir, "settings.txt")), "the configuration file")
+}
+
+// serveSecretDAV serves dir over WebDAV, at the root of the server.
+func serveSecretDAV(t *testing.T, dir string, conf *Config) http.Handler {
+	t.Helper()
+	guarded, err := openServed(t.Context(), dir, secretOptions(conf))
+	mustNoError(t, err)
+	t.Cleanup(func() { closeLogged(t, guarded) })
+	h, err := newWebDAVHandler(dir, false, guarded)
+	mustNoError(t, err)
+	return h
 }
 
 func TestHideSecrets_WebDAV(t *testing.T) {
 	dir, conf := secretTree(t)
-	h, err := newWebDAVHandler(dir, false, newSecretGuard(conf, map[string]string{"": dir}))
-	mustNoError(t, err)
+	h := serveSecretDAV(t, dir, conf)
 
 	propfind := webDAVDo(t, h, "PROPFIND", "/", webDAVPropFindBody, nil)
 	expectEqual(t, http.StatusMultiStatus, propfind.Code, "PROPFIND status")
-	for _, name := range []string{"server.key", "ID_RSA", ".ssh", "own-private", "settings.txt"} {
+	for _, name := range []string{"server.key", "ID_RSA", ".ssh", "own-private", "settings.txt", "notes.txt"} {
 		if strings.Contains(propfind.Body.String(), name) {
 			t.Errorf("PROPFIND lists %s", name)
 		}
 	}
-	if !strings.Contains(propfind.Body.String(), "plain.txt") {
-		t.Error("PROPFIND lacks plain.txt")
+	for _, name := range []string{"plain.txt", "sub"} {
+		if !strings.Contains(propfind.Body.String(), name) {
+			t.Errorf("PROPFIND lacks %s", name)
+		}
 	}
 
-	for _, target := range []string{"/server.key", "/notes.txt", "/own-private", "/sub/.env", "/.ssh/config"} {
+	for _, target := range []string{
+		"/server.key", "/SERVER.KEY", "/server.key.", "/sub/../server.key", "/notes.txt", "/own-private", "/sub/.env", "/.ssh/config",
+	} {
 		if rec := webDAVDo(t, h, http.MethodGet, target, "", nil); rec.Code == http.StatusOK || strings.Contains(rec.Body.String(), secretBody) {
 			t.Errorf("GET %s = %d", target, rec.Code)
 		}
@@ -303,9 +316,52 @@ func TestHideSecrets_WebDAV(t *testing.T) {
 			}
 		}
 	}
-	webDAVDo(t, h, http.MethodPut, "/settings.txt", "replaced", nil)
-	expectEqual(t, secretOwnConf, string(readInRoot(t, dir, "settings.txt")), "the configuration file after PUT")
+	for _, target := range []string{"/settings.txt", "/server.key"} {
+		webDAVDo(t, h, http.MethodPut, target, "replaced", nil)
+		webDAVDo(t, h, http.MethodDelete, target, "", nil)
+	}
+	webDAVDo(t, h, http.MethodDelete, "/sub", "", nil)
+	webDAVDo(t, h, "MKCOL", "/.aws", "", nil)
+	if _, err := os.Stat(filepath.Join(dir, ".aws")); err == nil {
+		t.Error("MKCOL made .aws")
+	}
+	expectEqual(t, secretOwnConf, string(readInRoot(t, dir, "settings.txt")), "the configuration file after PUT and DELETE")
+	expectEqual(t, secretKeyPEM, string(readInRoot(t, dir, "server.key")), "the key after PUT and DELETE")
+	expectEqual(t, "TOKEN="+secretBody, string(readInRoot(t, dir, "sub/.env")), "the secret in a folder after DELETE")
+
 	expectEqual(t, http.StatusOK, webDAVDo(t, h, http.MethodGet, "/plain.txt", "", nil).Code, "GET /plain.txt")
+	expectEqual(t, http.StatusCreated, webDAVDo(t, h, http.MethodPut, "/notes.txt", "no key now", nil).Code, "PUT /notes.txt")
+	expectEqual(t, "no key now", webDAVDo(t, h, http.MethodGet, "/notes.txt", "", nil).Body.String(), "GET /notes.txt")
+}
+
+// TestHideSecrets_WebDAVDestination moves and copies secrets over a file, which
+// has to be there still when that's refused.
+func TestHideSecrets_WebDAVDestination(t *testing.T) {
+	dir, conf := secretTree(t)
+	h := serveSecretDAV(t, dir, conf)
+	for _, source := range []string{"/server.key", "/.ssh", "/sub"} {
+		for _, method := range []string{"MOVE", "COPY"} {
+			rec := webDAVDo(t, h, method, source, "", map[string]string{"Destination": "/plain.txt", "Overwrite": "T"})
+			expectEqual(t, http.StatusForbidden, rec.Code, method+" "+source)
+			expectEqual(t, "plain body", string(readInRoot(t, dir, "plain.txt")), "the destination after "+method+" "+source)
+		}
+	}
+}
+
+// TestHideSecrets_WebDAVServed asks the running server for secrets over WebDAV.
+func TestHideSecrets_WebDAVServed(t *testing.T) {
+	_, conf := secretTree(t)
+	conf.WebDAV = WebDAV{Enabled: true}
+	baseURL, closer := serveAsync(t, conf)
+	defer closer()
+	for _, target := range []string{"/webdav/server.key", "/webdav/own-private", "/webdav/notes.txt", "/webdav/sub/.env"} {
+		if status, body := rawGet(t, baseURL, target); status == http.StatusOK || strings.Contains(body, secretBody) {
+			t.Errorf("GET %s = %d %q", target, status, body)
+		}
+	}
+	status, body := rawGet(t, baseURL, "/webdav/plain.txt")
+	expectEqual(t, http.StatusOK, status, "GET /webdav/plain.txt")
+	expectEqual(t, "plain body", body, "GET /webdav/plain.txt")
 }
 
 func TestHideSecrets_OffByDefault(t *testing.T) {
