@@ -185,7 +185,7 @@ func (h *richViewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	f, err := h.baseFS.Open(fsPath)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, err.Error(), openErrorStatus(err))
 		return
 	}
 	defer func() {

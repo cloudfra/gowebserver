@@ -39,7 +39,7 @@ func webDAVTree(t *testing.T, readOnly bool) (string, http.Handler) {
 	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	h, err := newWebDAVHandler(dir, readOnly)
+	h, err := newWebDAVHandler(dir, readOnly, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,14 +170,14 @@ func TestWebDAVSource(t *testing.T) {
 }
 
 func TestWebDAVHandlerNeedsDirectory(t *testing.T) {
-	if _, err := newWebDAVHandler(filepath.Join(t.TempDir(), "missing"), false); err == nil {
+	if _, err := newWebDAVHandler(filepath.Join(t.TempDir(), "missing"), false, nil); err == nil {
 		t.Error("newWebDAVHandler() took a path that isn't a directory")
 	}
 	zip := filepath.Join(t.TempDir(), "archive.zip")
 	if err := os.WriteFile(zip, []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newWebDAVHandler(zip, true); err == nil {
+	if _, err := newWebDAVHandler(zip, true, nil); err == nil {
 		t.Error("newWebDAVHandler() took a file")
 	}
 }
