@@ -8,7 +8,7 @@ Scraping and alerts for gowebserver. The dashboards that go with them are in [..
 | [rules/gowebserver-alerts.yaml](rules/gowebserver-alerts.yaml)           | The alerts.                                                                                                |
 | [tests/gowebserver-alerts.test.yaml](tests/gowebserver-alerts.test.yaml) | Unit tests for the alerts.                                                                                 |
 
-gowebserver serves its metrics at `-monitoring.metrics.path` (`/metrics` unless changed) on its HTTP port.
+gowebserver serves its metrics at `-monitoring.metrics.path` (`/metrics` unless changed) on its HTTP port. They are on by default, for anyone who can reach the port and without [authentication](../../README.md#authentication); `-monitoring.metrics.path=` (empty), or `enabled: false` under `monitoring: metrics:` in the configuration file, turns them off.
 
 ## Using the alerts
 
