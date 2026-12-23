@@ -27,8 +27,9 @@ import (
 	"github.com/cloudfra/ufs/drivers/types"
 )
 
-// secretBody is in every file of a secretTree that must not be served.
-const secretBody = "SECRET-BODY"
+// secretBody is in every file of a secretTree that must not be served. It reads
+// as base64, as a key does.
+const secretBody = "SECRETBODYSECRETBODY"
 
 const (
 	secretKeyPEM  = "-----BEGIN EC PRIVATE KEY-----\n" + secretBody + "\n-----END EC PRIVATE KEY-----\n" // #nosec G101 -- not a key

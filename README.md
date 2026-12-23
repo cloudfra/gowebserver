@@ -151,8 +151,9 @@ security:
 A file counts as a secret when:
 
 * it is the server's own private key, root private key or configuration file, whatever it is called;
-* its name, or that of a folder it is in, is one that secrets go by: `*.key`, `*.pem`, `*.p12`, `*.pfx`, `*.jks`, `*.kdbx`, `*.ppk`, `id_rsa` and the other SSH keys, `.env`, `.netrc`, `.pgpass`, `.htpasswd`, `.git-credentials`, `credentials.json`, `.ssh`, `.gnupg`, `.aws`, `.kube`, `secrets` and a few more, in upper or lower case. This also covers certificates in `*.pem`;
-* it is up to 64 KiB and has a private key in text in it: PEM, PuTTY, age, or a `"private_key"` as in a service account's JSON.
+* its name, or that of a folder it is in, is one that secrets go by: `*.key`, `*.pem`, `*.p12`, `*.pfx`, `*.jks`, `*.kdbx`, `*.ppk`, `id_rsa` and the other SSH keys, `.env`, `.netrc`, `.pgpass`, `.htpasswd`, `.git-credentials`, `credentials.json`, `kubeconfig`, `*.tfstate`, `wp-config.php`, `.ssh`, `.gnupg`, `.aws`, `.kube`, `secrets` and the others in [the list of restrictfs](https://pkg.go.dev/github.com/cloudfra/ufs/drivers/wrappers/restrictfs#pkg-variables), in upper or lower case. This also covers certificates in `*.pem`;
+* it is up to 64 KiB and has a private key in text in it: PEM, PuTTY, age, WireGuard, or a `"private_key"` as in a service account's JSON. A file that only mentions a key, such as documentation, is no secret;
+* it is up to 64 KiB and is a private key in DER, a PKCS #12 file, a Java key store with a key in it, or a KeePass database.
 
 A secret's **name stays in the file browser**, without its size and date, and opening it answers 403. What is in it isn't served by any other way either: previews, metadata, the text viewer, files inside archives and WebDAV. A file that only its content gives away keeps its size and date. Over WebDAV, secrets are left out of the listing.
 
@@ -163,7 +164,7 @@ A link counts as the file or folder it leads to, and one that leads out of the s
 It does not cover:
 
 * an archive downloaded whole: the keys in `backup.zip` can't be opened when browsing it, and are still in the file;
-* secrets it can't tell from other files, such as a password in a text file, a binary key under an unusual name, or a copy of the configuration file;
+* secrets it can't tell from other files, such as a password in a text file, a key store larger than 64 KiB or an exported GnuPG key under an unusual name, or a copy of the configuration file;
 * a site served by proxy (a source that is an `http://` or `https://` URL), which decides for itself what it shows.
 
 So it is a safety net. Keep secrets out of served folders all the same. The rules are those of [restrictfs](https://pkg.go.dev/github.com/cloudfra/ufs/drivers/wrappers/restrictfs) in ufs.
