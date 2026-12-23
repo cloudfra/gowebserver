@@ -92,7 +92,7 @@ jobs:
         run: make test
       - name: Test (Deflake)
         if: ${{ github.event_name != 'pull_request' }}
-        run: make test-deflake
+        run: make GO_TEST_COUNT=10 test-deflake
       - name: Coverage
         # Coverage numbers are only tracked for the default branch, and this
         # is a second race-instrumented pass over every package, so a pull
