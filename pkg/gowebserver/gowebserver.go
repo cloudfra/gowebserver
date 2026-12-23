@@ -166,23 +166,10 @@ func createCertificate(conf *Config) error {
 		var parentKP *certtool.KeyPair
 
 		if conf.HTTPS.Certificate.RootCertificateFilePath != "" {
-			rootCertPath := conf.HTTPS.Certificate.RootCertificateFilePath
-			rootKeyPath := conf.HTTPS.Certificate.RootPrivateKeyFilePath
-			kp, err := certtool.GenerateAndWriteKeyPair(&certtool.Args{
-				KeyType: &certtool.KeyType{
-					Algorithm: "RSA",
-					KeyLength: 2048,
-				},
-				Validity: conf.HTTPS.Certificate.CertificateValidDuration,
-				CA:       true,
-			},
-				rootCertPath,
-				rootKeyPath)
-			slog.Debug("GenerateAndWriteKeyPair", "error", err, "certificateFile", rootCertPath, "privateKeyFile", rootKeyPath)
+			kp, err := rootKeyPair(conf.HTTPS.Certificate)
 			if err != nil {
-				return fmt.Errorf("cannot write public certificate, %w", err)
+				return err
 			}
-
 			parentKP = kp
 		}
 
@@ -204,4 +191,35 @@ func createCertificate(conf *Config) error {
 		}
 	}
 	return nil
+}
+
+// rootKeyPair is the root that signs the generated certificate: the one in
+// c's root files, or a new one written there when neither file exists.
+func rootKeyPair(c Certificate) (*certtool.KeyPair, error) {
+	certPath, keyPath := c.RootCertificateFilePath, c.RootPrivateKeyFilePath
+	_, certErr := os.Stat(certPath)
+	_, keyErr := os.Stat(keyPath)
+	if !c.ForceOverwrite && (!os.IsNotExist(certErr) || !os.IsNotExist(keyErr)) {
+		kp, err := certtool.ReadKeyPairFromFile(certPath, keyPath)
+		if err != nil {
+			return nil, fmt.Errorf("cannot read the root certificate, %w", err)
+		}
+		return kp, nil
+	}
+
+	kp, err := certtool.GenerateAndWriteKeyPair(&certtool.Args{
+		KeyType: &certtool.KeyType{
+			Algorithm: "RSA",
+			KeyLength: 2048,
+		},
+		Validity: c.CertificateValidDuration,
+		CA:       true,
+	},
+		certPath,
+		keyPath)
+	slog.Debug("GenerateAndWriteKeyPair", "error", err, "certificateFile", certPath, "privateKeyFile", keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("cannot write public certificate, %w", err)
+	}
+	return kp, nil
 }

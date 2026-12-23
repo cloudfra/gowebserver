@@ -50,8 +50,8 @@ var (
 	httpsPortFlag *int
 
 	// HTTPS Certificate Flags
-	rootPrivateKeyFilePathFlag  = flag.String("https.certificate.rootprivatekey", "", "(optional) Root private key file path for generating derived certificates.")
-	rootCertificateFilePathFlag = flag.String("https.certificate.rootpath", "", "(optional) Root public certificate for derived certificates.")
+	rootPrivateKeyFilePathFlag  = flag.String("https.certificate.rootprivatekey", "", "(optional) Root private key file path for generating derived certificates. Made with the root certificate when neither exists.")
+	rootCertificateFilePathFlag = flag.String("https.certificate.rootpath", "", "(optional) Root public certificate for derived certificates. An existing root is used as it is.")
 	privateKeyFilePathFlag      = flag.String("https.certificate.privatekey", "web.key", "Private key for HTTPS serving.")
 	certificateFilePathFlag     = flag.String("https.certificate.path", "web.cert", "Certificate to host HTTPS with.")
 	certHostsFlag               = flag.String("https.certificate.hosts", "", "Comma-separated hostnames and IPs to generate a certificate for.")
@@ -60,7 +60,7 @@ var (
 
 	// Monitoring Flags
 	monitoringTraceURIFlag = flag.String("monitoring.trace.uri", "", "OTLP HTTP endpoint URL for tracing (e.g. http://host:4318).")
-	monitoringMetricsPath  = flag.String("monitoring.metrics.path", "/metrics", "The URL path for exporting server metrics for Prometheus monitoring.")
+	monitoringMetricsPath  = flag.String("monitoring.metrics.path", "/metrics", "The URL path for exporting server metrics for Prometheus monitoring. Empty turns them off.")
 
 	// Debug Flags
 	debugEndpointFlag    = flag.String("debug.endpoint", "", "URL path prefix for the pprof and OpenTelemetry tracez debug endpoints. Empty turns them off.")
@@ -441,6 +441,10 @@ func Load() (*Config, error) {
 		slog.Info("configuration file", "path", configFile)
 		conf.ConfigurationFile = configFile
 		conf.DataDir = dataDir
+	}
+	// The path is what serves the metrics, and what is let past Auth.
+	if !conf.Monitoring.Metrics.Enabled {
+		conf.Monitoring.Metrics.Path = ""
 	}
 	if err := conf.validate(); err != nil {
 		return nil, err

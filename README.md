@@ -58,7 +58,7 @@ A `gowebserver.config.yaml` that was found but can't be read stops the server, r
 
 * Zero-config required, hosts on port 80 or 8080 based on root and supports Cloud9's $PORT variable.
 * HTTP and HTTPs serving
-* Automatic HTTPs certificate generation
+* Automatic HTTPs certificate generation, or a certificate of your own, renewed without a restart (see [HTTPS certificate](#https-certificate)).
 * A plain `http://` request sent to the HTTPS port is redirected to the same URL over `https://` (302, or 307 for methods other than GET and HEAD; temporary, so browsers don't remember it once the port serves plain HTTP again) instead of failing with "Client sent an HTTP request to an HTTPS server". A request without a usable `Host` header still gets a 400.
 * Optional configuration by flags or YAML config file.
 * Host local or HTTP served static files from:
@@ -127,6 +127,21 @@ debug:
 ```
 
 They used to be `monitoring.debugEndpoint` (`-monitoring.debugendpoint`) and a top-level `debug: true` (`-debug`). A configuration file that still uses those stops the server at startup with an error saying where each one is now.
+
+## HTTPS certificate
+
+The server makes a self-signed certificate when neither of its files exists, `web.cert` and `web.key` in the working directory unless you name others. To use one issued elsewhere, by a private CA for example, put it where these settings point:
+
+```yaml
+https:
+  certificate:
+    path: /etc/gowebserver/server.pem         # certificate, then any intermediates (-https.certificate.path)
+    privateKey: /etc/gowebserver/server.key   # its unencrypted key (-https.certificate.privatekey)
+```
+
+The certificate file is in PEM, the server's certificate first and the intermediate CAs after it; the whole chain is sent to clients. The files may be replaced while the server runs: a new connection serves the new pair within 10 seconds, and connections already open are left alone. While the two files don't match or can't be read, half way through a renewal for example, the server logs an error and goes on with the pair it has. TLS 1.2 is the oldest version accepted.
+
+The server never replaces either file once it exists, except with `-https.certificate.forceoverwrite`, which makes a new certificate at every start.
 
 ## Authentication
 
@@ -348,6 +363,7 @@ The core server implementation lives in `pkg/gowebserver/`:
 * `config.go` — CLI flags and YAML config loading.
 * `datadir.go` — finding `gowebserver.config.yaml`, and the folder for what the server writes itself.
 * `httpserver.go` — `WebServer` interface, HTTP/HTTPS listener setup, handler registration.
+* `certificate_reload.go` — the HTTPS certificate, read again when its files change.
 * `qrcode.go` — the QR code of the server's address printed on startup with `-qrcode`.
 * `auth.go` — the Basic Auth and API key door in front of every endpoint but the metrics path.
 * `webdav.go` — the WebDAV endpoint that mounts the first local served folder as a network drive.
