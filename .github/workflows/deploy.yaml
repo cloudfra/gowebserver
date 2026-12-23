@@ -108,7 +108,9 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.txt
           flags: unittests
-          fail_ci_if_error: true
+          # A project without the token cannot upload, which is not a build
+          # failure. With the token set, upload errors still fail the job.
+          fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}
           verbose: true
       - name: Benchmark
         # Benchmarks are for performance tracking, not PR correctness.
