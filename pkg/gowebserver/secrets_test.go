@@ -272,20 +272,20 @@ func TestHideSecrets_Writes(t *testing.T) {
 	expectEqual(t, secretOwnConf, string(readInRoot(t, dir, "settings.txt")), "the configuration file")
 }
 
-// serveSecretDAV serves dir over WebDAV, at the root of the server.
-func serveSecretDAV(t *testing.T, dir string, conf *Config) http.Handler {
+// serveSecretDAV serves dir over WebDAV at prefix.
+func serveSecretDAV(t *testing.T, prefix, dir string, conf *Config) http.Handler {
 	t.Helper()
 	guarded, err := openServed(t.Context(), dir, secretOptions(conf))
 	mustNoError(t, err)
 	t.Cleanup(func() { closeLogged(t, guarded) })
-	h, err := newWebDAVHandler(dir, false, guarded)
+	h, err := newWebDAVHandler(prefix, dir, false, guarded)
 	mustNoError(t, err)
 	return h
 }
 
 func TestHideSecrets_WebDAV(t *testing.T) {
 	dir, conf := secretTree(t)
-	h := serveSecretDAV(t, dir, conf)
+	h := serveSecretDAV(t, "", dir, conf)
 
 	propfind := webDAVDo(t, h, "PROPFIND", "/", webDAVPropFindBody, nil)
 	expectEqual(t, http.StatusMultiStatus, propfind.Code, "PROPFIND status")
@@ -337,13 +337,15 @@ func TestHideSecrets_WebDAV(t *testing.T) {
 // TestHideSecrets_WebDAVDestination moves and copies secrets over a file, which
 // has to be there still when that's refused.
 func TestHideSecrets_WebDAVDestination(t *testing.T) {
-	dir, conf := secretTree(t)
-	h := serveSecretDAV(t, dir, conf)
-	for _, source := range []string{"/server.key", "/.ssh", "/sub"} {
-		for _, method := range []string{"MOVE", "COPY"} {
-			rec := webDAVDo(t, h, method, source, "", map[string]string{"Destination": "/plain.txt", "Overwrite": "T"})
-			expectEqual(t, http.StatusForbidden, rec.Code, method+" "+source)
-			expectEqual(t, "plain body", string(readInRoot(t, dir, "plain.txt")), "the destination after "+method+" "+source)
+	for _, prefix := range []string{"", "/webdav"} {
+		dir, conf := secretTree(t)
+		h := serveSecretDAV(t, prefix, dir, conf)
+		for _, source := range []string{"/server.key", "/.ssh", "/sub"} {
+			for _, method := range []string{"MOVE", "COPY"} {
+				rec := webDAVDo(t, h, method, prefix+source, "", map[string]string{"Destination": prefix + "/plain.txt", "Overwrite": "T"})
+				expectEqual(t, http.StatusForbidden, rec.Code, method+" "+prefix+source)
+				expectEqual(t, "plain body", string(readInRoot(t, dir, "plain.txt")), "the destination after "+method+" "+prefix+source)
+			}
 		}
 	}
 }

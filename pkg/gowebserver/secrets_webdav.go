@@ -101,10 +101,10 @@ func (s secretDAV) Rename(ctx context.Context, oldPath, newPath string) error {
 
 // refuseSecretSource answers a MOVE or COPY of a secret, or of a folder with one
 // in it, before [webdav.Handler] removes what is at the destination.
-func refuseSecretSource(h http.Handler, guarded fs.FS) http.Handler {
+func refuseSecretSource(h http.Handler, prefix string, guarded fs.FS) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "MOVE" || r.Method == "COPY" {
-			if err := restrictfs.CheckTree(guarded, davName(r.URL.Path)); err != nil {
+			if err := restrictfs.CheckTree(guarded, davName(strings.TrimPrefix(r.URL.Path, prefix))); err != nil {
 				http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 				return
 			}

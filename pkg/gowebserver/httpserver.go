@@ -257,12 +257,12 @@ func (ws *webServerImpl) Serve(wait func()) error {
 				allCleanups = append(allCleanups, opened.Close)
 				guarded = opened
 			}
-			davHandler, err := newWebDAVHandler(local, ws.webdav.ReadOnly, guarded)
+			davHandler, err := newWebDAVHandler(strings.TrimRight(davPath, "/"), local, ws.webdav.ReadOnly, guarded)
 			if err != nil {
 				return err
 			}
 			slog.Info("Endpoint", "webdav", davPath, "localPath", local)
-			ws.addHandler(serverMux, davPath, http.StripPrefix(strings.TrimRight(davPath, "/"), davHandler), handlerWebDAV)
+			ws.addHandler(serverMux, davPath, davHandler, handlerWebDAV)
 		} else {
 			slog.Warn("WebDAV is on, but no served path is a local directory to mount")
 		}
