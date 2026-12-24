@@ -7,11 +7,18 @@
 // One instance (pip, below) holds them all, so they stack together.
 //
 // A picture in picture is dragged anywhere (a mouse, a pen or a finger:
-// pointer capture), always kept in the window; resized from its corner
-// at its own ratio, from MIN on its long side up to a quarter of the
+// pointer capture), always kept in the window; resized from any edge or
+// corner at its own ratio — eight invisible handles for a pointer that
+// hovers, the visible corner grip where it doesn't — from MIN on its
+// long side up to a quarter of the
 // window (half its width and half its height); the one touched comes to
-// the front. A video plays on, muted, with play/pause; every one has
-// close, and Escape in it closes it. Its controls show while the pointer
+// the front. A video plays on, muted, with play/pause, a sound button
+// (with the option on, the front video alone is audible), close and
+// full screen, and Escape in it closes it. Full screen hands
+// the item to the slideshow (its bar button, a double click on the PIP,
+// or F in it); the PIP is gone and the rest fall away, and closing the
+// slideshow shrinks back into the item's tile, not into the PIP. Its
+// controls show while the pointer
 // or focus is on it, and always where there's no hover. It's raised: a
 // soft two-layer shadow and a lift of a couple of pixels ease in as it
 // comes free, a little deeper while it's held (.raised, .dragging in
@@ -29,6 +36,17 @@
 // it takes to spring back to its own shape (or into the tile).
 var PIP_TEAR_PX = 24, PIP_SNAP_MS = 140;
 var PIP_SPRING = 'cubic-bezier(.34,1.56,.64,1)';
+// How long the others take to fall away when one goes full screen.
+var PIP_FALL_MS = 180;
+// The edges and corners a picture in picture resizes from: the grip in
+// that corner, or the invisible handle along it.
+var PIP_EDGES = ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw'];
+// Whether a PIP's videos play with sound (the toolbar's PIP sound
+// button, a video PIP's sound button); off until said otherwise. With
+// it on only the front video is audible, so several never talk over
+// each other.
+var PIP_SOUND_KEY = 'gows-pip-sound';
+var pipSound = store(PIP_SOUND_KEY) === '1';
 var PIP_SIZES = [256, 512, 1024], PIP_DPR = Math.min(window.devicePixelRatio || 1, 2);
 
 // The file at url's picture, at least w by h CSS pixels, at its own
@@ -96,6 +114,30 @@ function pips() {
     list.splice(i, 1);
     list.push(p);
     list.forEach(function (q, k) { q.el.style.zIndex = String(Math.min(ZMAX, Z + k)); });
+    applySound();
+  }
+
+  // The front video is the audible one: with the option on it plays
+  // with sound and the others are muted, with it off all are. The
+  // toolbar's button and every video's sound button say what the
+  // option is (the page's data-pip-sound is what the CSS reads).
+  function applySound() {
+    var heard = false;
+    for (var i = list.length - 1; i >= 0; i--) {
+      var q = list[i];
+      if (!q.video) continue;
+      q.video.muted = !pipSound || heard;
+      heard = heard || !q.video.muted;
+      if (q.snd) q.snd.setAttribute('aria-pressed', pipSound ? 'true' : 'false');
+    }
+    if (tbSound) tbSound.setAttribute('aria-pressed', pipSound ? 'true' : 'false');
+    doc.documentElement.dataset.pipSound = pipSound ? '1' : '';
+  }
+
+  function toggleSound() {
+    pipSound = !pipSound;
+    store(PIP_SOUND_KEY, pipSound ? '1' : null);
+    applySound();
   }
 
   // Lets go of what a copy loads or plays.
@@ -114,6 +156,54 @@ function pips() {
     list.splice(i, 1);
     release(p);
     p.el.remove();
+    applySound();
+  }
+
+  // Takes the one that goes full screen into the slideshow, and the rest
+  // fall away: they dim and tip over, and go. Closing the slideshow
+  // shrinks back into the item's grid tile, not into the PIP, which
+  // doesn't come back.
+  function full(p) {
+    var item = p.item || (p.url ? { list: [{ url: p.url, name: p.name, video: !!p.video }], pos: 0 } : null);
+    if (!item || p.gone || list.indexOf(p) < 0 || slideshow.isOpen()) return;
+    p.gone = true;
+    list.splice(list.indexOf(p), 1);
+    fallAway();
+    var at = p.video && p.video.currentTime > 0 ? p.video.currentTime : undefined;
+    var wasPaused = p.video && p.video.paused;
+    p.el.classList.add('ready');
+    slideshow.open(item.list, item.pos, p.el, false, at);
+    if (wasPaused) {
+      // playCurrentVideo started it; pausing now calls that off, so the
+      // slide stands where the PIP left it.
+      var m = slideshow.dock && slideshow.dock.current();
+      if (m && m.tagName === 'VIDEO') m.pause();
+    }
+    release(p);
+    p.el.remove();
+  }
+
+  // The PIPs still out, none of them: away they go, tipping a little as
+  // they dim.
+  function fallAway() {
+    list.slice().forEach(function (q, k) {
+      list.splice(list.indexOf(q), 1);
+      q.gone = true;
+      var gone = function () {
+        release(q);
+        q.el.remove();
+      };
+      if (reducedMotion.matches || !q.el.animate) {
+        gone();
+        return;
+      }
+      q.el.classList.add('falling');
+      var a = q.el.animate(
+        [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'rotate(' + (k % 2 ? 8 : -8) + 'deg) translateY(24px) scale(.88)' }],
+        { duration: PIP_FALL_MS, easing: 'cubic-bezier(.4,0,.6,1)' });
+      a.onfinish = a.oncancel = gone;
+      setTimeout(gone, PIP_FALL_MS + 60);
+    });
   }
 
   // The play/pause button says what it will do.
@@ -132,8 +222,21 @@ function pips() {
     return btn;
   }
 
-  // Starts dragging p (mode 'move') or resizing it ('size') with the
-  // pointer of ev.
+  // The eight handles a mouse resizes a PIP from: invisible strips
+  // along its edges, squares at its corners (custom-index.css). Where
+  // nothing hovers, the .pip-resize grip is what's grabbed instead.
+  function handles(el) {
+    PIP_EDGES.forEach(function (edge) {
+      var h = doc.createElement('span');
+      h.className = 'pip-h';
+      h.dataset.edge = edge;
+      h.setAttribute('aria-hidden', 'true');
+      el.appendChild(h);
+    });
+  }
+
+  // Starts dragging p (mode 'move') or resizing it ('size:'+edge, one
+  // of PIP_EDGES) with the pointer of ev.
   function start(p, ev, mode) {
     p.drag = { id: ev.pointerId, mode: mode, x: ev.clientX, y: ev.clientY, px: p.x, py: p.y, pw: p.w, ph: p.h };
     p.el.classList.add('dragging');
@@ -208,7 +311,7 @@ function pips() {
   function add(source, press, e) {
     var made = source.el ? source : copy(source);
     var el = made.el, was = el.isConnected;
-    var p = { el: el, img: made.img, video: made.video, drag: null, kind: source.kind || 'strip', item: source.item || null };
+    var p = { el: el, img: made.img, video: made.video, drag: null, kind: source.kind || 'strip', item: source.item || null, url: source.url || '', name: source.name || '' };
     var r = source.rect;
     if (!r) {
       var b = el.getBoundingClientRect();
@@ -248,7 +351,14 @@ function pips() {
       p.video.addEventListener('play', function () { playing(p); });
       p.video.addEventListener('pause', function () { playing(p); });
       bar.appendChild(p.play);
+      p.snd = button('pip-snd', 'PIP sound',
+        '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" /><path class="i-wave" d="M15.5 9.5a4.5 4.5 0 010 5" /><path class="i-mute" d="M17 9.5l5 5M22 9.5l-5 5" />');
+      p.snd.addEventListener('click', toggleSound);
+      bar.appendChild(p.snd);
     }
+    var grow = button('pip-full', 'Full screen', '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" />');
+    grow.addEventListener('click', function () { full(p); });
+    bar.appendChild(grow);
     var x = button('pip-close close-x', 'Close', '<path class="i-x1" d="M6 6l12 12" /><path class="i-x2" d="M18 6L6 18" />');
     x.addEventListener('click', function () { close(p); });
     bar.appendChild(x);
@@ -257,13 +367,15 @@ function pips() {
     grip.className = 'pip-resize';
     grip.setAttribute('aria-hidden', 'true');
     el.appendChild(grip);
+    handles(el);
     if (p.video) playing(p);
 
     el.addEventListener('pointerdown', function (ev) {
       front(p);
       var t = ev.target;
       if (ev.button || (t.closest && t.closest('.pip-btn'))) return;
-      start(p, ev, t.closest && t.closest('.pip-resize') ? 'size' : 'move');
+      var h = t.closest && t.closest('.pip-h');
+      start(p, ev, h ? 'size:' + h.dataset.edge : t.closest && t.closest('.pip-resize') ? 'size:se' : 'move');
       ev.preventDefault();
     });
     el.addEventListener('pointermove', function (ev) {
@@ -273,9 +385,17 @@ function pips() {
       if (d.mode === 'move') {
         p.x = d.px + dx;
         p.y = d.py + dy;
-      } else {
-        // The corner follows the pointer as far as the ratio lets it.
-        p.w = Math.max(d.pw + dx, (d.ph + dy) * p.ratio);
+      } else if (d.mode.slice(0, 5) === 'size:') {
+        // The dominant axis of the drag sets the width, at the ratio;
+        // a top or left edge moves x/y with it, so the opposite edge
+        // stays put. fit() keeps MIN, the quarter and the window.
+        var e = d.mode.slice(5), dxs = Math.abs(dx), dys = Math.abs(dy);
+        var dw = (dxs >= dys ? dx * (e.indexOf('w') >= 0 ? -1 : 1) :
+          dy * (e.indexOf('n') >= 0 ? -1 : 1) * p.ratio);
+        var w = Math.max(d.pw + dw, MIN * (p.ratio >= 1 ? 1 : p.ratio));
+        if (e.indexOf('n') >= 0) p.y = d.py + (d.ph - w / p.ratio);
+        if (e.indexOf('w') >= 0) p.x = d.px + (d.pw - w);
+        p.w = w;
       }
       fit(p);
     });
@@ -287,11 +407,20 @@ function pips() {
     }
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
+    el.addEventListener('dblclick', function (ev) {
+      if (ev.target && ev.target.closest && (ev.target.closest('.pip-btn') || ev.target.closest('.pip-resize') || ev.target.closest('.pip-h'))) return;
+      full(p);
+    });
     el.addEventListener('keydown', function (ev) {
-      if (ev.key !== 'Escape') return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      close(p);
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        close(p);
+      } else if (ev.key === 'f' || ev.key === 'F') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        full(p);
+      }
     });
 
     list.push(p);
@@ -367,6 +496,12 @@ function pips() {
   }
 
   addEventListener('resize', function () { list.forEach(fit); }, { passive: true });
+
+  // The toolbar's sound button, beside density and theme; the option
+  // is pip's own when a page has no toolbar to show it.
+  var tbSound = doc.getElementById('pip-sound');
+  if (tbSound) tbSound.addEventListener('click', toggleSound);
+  applySound();
 
   return {
     add: add,
