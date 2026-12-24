@@ -48,6 +48,7 @@ func TestPopulatedConfig(t *testing.T) {
 	conf := &Config{
 		Verbose: true,
 		QRCode:  true,
+		DataDir: "/var/lib/gowebserver",
 		Serve: []Serve{{
 			Source:   "/home/folder",
 			Endpoint: "/serving",
@@ -191,6 +192,7 @@ func TestPopulatedYamlConfig(t *testing.T) {
 	want := &Config{
 		Verbose: true,
 		QRCode:  true,
+		DataDir: "/var/lib/gowebserver",
 		Serve: []Serve{
 			{
 				Source:   "/home/folder",

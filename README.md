@@ -29,6 +29,31 @@ sc.exe failure gowebserver reset= 0 actions= restart/1000
 sc.exe start gowebserver
 ```
 
+## Running from one folder
+
+Without `-configfile`, the server uses `gowebserver.config.yaml` in the working directory or, failing that, beside the program, if there is one. With `dataDir` set there, everything it writes itself goes into that folder, so one folder holds the whole installation:
+
+```text
+gowebserver/
+├── gowebserver                 # the program
+├── gowebserver.config.yaml
+├── data/                       # web.cert, web.key, thumbnails.db, uploaded-files
+└── files/                      # what is served
+```
+
+```yaml
+dataDir: data                   # beside this file when relative (-datadir, relative to the working directory)
+serve:
+  - source: /srv/gowebserver/files
+    endpoint: /
+```
+
+Only `dataDir` is relative to the configuration file; other relative paths are still relative to the working directory, which for a service is seldom the program's folder, so write those in full. Serve a folder beside `data`, not the one around it: that would serve the private key in it.
+
+A path you set yourself, such as `https.certificate.path`, `upload.source` or `thumbnails.cachePath`, stays as it is. So does what an earlier run left at the default places (`web.cert`, `web.key` and `uploaded-files` in the working directory, thumbnails in the user's cache folder): the server goes on using it there and logs that it does. To take it along, stop the server and move it into the data folder. An ffmpeg the server downloads stays in the user's cache folder.
+
+A `gowebserver.config.yaml` that was found but can't be read stops the server, rather than starting it with other settings.
+
 ## Features
 
 * Zero-config required, hosts on port 80 or 8080 based on root and supports Cloud9's $PORT variable.
@@ -366,6 +391,7 @@ internal/gowebserver/testing/  # Test utilities and embedded test archives
 The core server implementation lives in `pkg/gowebserver/`:
 
 * `config.go` — CLI flags and YAML config loading.
+* `datadir.go` — finding `gowebserver.config.yaml`, and the folder for what the server writes itself.
 * `httpserver.go` — `WebServer` interface, HTTP/HTTPS listener setup, handler registration.
 * `certificate_reload.go` — the HTTPS certificate, read again when its files change.
 * `qrcode.go` — the QR code of the server's address printed on startup with `-qrcode`.

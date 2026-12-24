@@ -22,6 +22,7 @@ import (
 	"log/slog"
 	"os"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -33,7 +34,8 @@ var (
 	// Serving Flags
 	pathFlag       = flag.String("path", "", "Path to serve (local filesystem, git, zip, tarball files).")
 	servePathFlag  = flag.String("servepath", "/", "The HTTP/HTTPS serving root path for the hosted path.")
-	configFileFlag = flag.String("configfile", "", "YAML formatted configuration file. (overrides flag values)")
+	configFileFlag = flag.String("configfile", "", "YAML formatted configuration file. (overrides flag values) Empty uses "+defaultConfigFile+" in the working directory or beside the program, if there is one.")
+	dataDirFlag    = flag.String("datadir", "", "Folder for what the server writes itself: the generated certificate and its key, thumbnails and uploads. Empty keeps each at its own default place.")
 	verboseFlag    = flag.Bool("verbose", false, "Print out extra information.")
 	qrCodeFlag     = flag.Bool("qrcode", false, "Print a QR code of the LAN address on startup, for a phone to scan.")
 
@@ -157,6 +159,11 @@ type Config struct {
 	QRCode            bool    `yaml:"qrcode"`
 	Serve             []Serve `yaml:"serve"`
 	ConfigurationFile string  `yaml:"-"`
+	// DataDir is the folder for what the server writes itself: the
+	// generated certificate and its key, thumbnails and uploads. It's where
+	// Load puts those that have no path of their own; [New] doesn't read it.
+	// Relative in the configuration file, it's beside that file.
+	DataDir string `yaml:"dataDir"`
 
 	HTTP       HTTP       `yaml:"http"`
 	HTTPS      HTTPS      `yaml:"https"`
@@ -421,16 +428,31 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	if *configFileFlag != "" {
-		err := loadWithConfigFile(*configFileFlag, conf)
-		if errors.Is(err, errSettingMoved) {
-			// The rest of the file would load, and the server start without
-			// what was asked for.
-			return nil, fmt.Errorf("configuration file %s: %w", *configFileFlag, err)
+	configFile := *configFileFlag
+	if configFile == "" {
+		configFile = findConfigFile()
+	}
+	dataDir := conf.DataDir
+	if dir := configuredDataDir(configFile); dir != "" {
+		dataDir = dir
+	}
+	if dataDir != "" {
+		conf.storeIn(dataDir, explicitFlags())
+	}
+	if configFile != "" {
+		err := loadWithConfigFile(configFile, conf)
+		if errors.Is(err, errSettingMoved) || (err != nil && *configFileFlag == "") {
+			// The rest of the file would load, or none of a file that isn't
+			// known to be in use, and the server start without what was
+			// asked for.
+			return nil, fmt.Errorf("configuration file %s: %w", configFile, err)
 		}
 		if err != nil {
-			slog.Warn("Error Loading File", "error", err, "configFile", *configFileFlag)
+			slog.Warn("Error Loading File", "error", err, "configFile", configFile)
 		}
+		slog.Info("configuration file", "path", configFile)
+		conf.ConfigurationFile = configFile
+		conf.DataDir = dataDir
 	}
 	// The path is what serves the metrics, and what is let past Auth.
 	if !conf.Monitoring.Metrics.Enabled {
@@ -513,11 +535,18 @@ func loadFromFlags() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	dataDir := *dataDirFlag
+	if dataDir != "" {
+		if dataDir, err = filepath.Abs(dataDir); err != nil {
+			return nil, err
+		}
+	}
 	conf := &Config{
 		Verbose:           *verboseFlag,
 		QRCode:            *qrCodeFlag,
 		Serve:             sl,
 		ConfigurationFile: *configFileFlag,
+		DataDir:           dataDir,
 		HTTP: HTTP{
 			Port: *httpPortFlag,
 		},
