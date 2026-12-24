@@ -36,10 +36,17 @@ function setup(rows, covers, opts) {
   opts = opts || {};
   const asked = [];
   let observer = null;
+  // What a PIP hands to the slideshow (full()); it is a stand-in here.
+  const hands = [];
   const pg = page('<p id="summary"></p><p id="no-match" hidden></p><div id="files-body"></div>', {
     media: opts.media || { [FINE]: true },
     globals: {
       grid: null,
+      slideshow: {
+        open: (list, pos, tile, autoplay, at) => hands.push({ list, pos, tile, autoplay, at }),
+        isOpen: () => false,
+        dock: { current: () => null },
+      },
       GOWS: { sort: 'name', thumbs: opts.thumbs !== false, videoThumbs: opts.videoThumbs !== false, files: rows.map((r) => entry(r[0], r[1])), media: [], diag: '' },
       IntersectionObserver: class {
         constructor(fn) { this.fn = fn; this.rows = []; observer = this; }
@@ -87,7 +94,7 @@ function setup(rows, covers, opts) {
   d.applyFilter('');
   const rowsEl = pg.document.querySelectorAll('.row');
   return {
-    pg, asked, rows: rowsEl, fileList: d.fileList, applyFilter: d.applyFilter, previews: d.folderPreviews,
+    pg, asked, hands, rows: rowsEl, fileList: d.fileList, applyFilter: d.applyFilter, previews: d.folderPreviews,
     // The rows as they are now, once the list has built them again.
     current: () => pg.document.querySelectorAll('.row'),
     observed: () => observer ? observer.rows.slice() : [],
@@ -912,6 +919,20 @@ test('pulling the bubble detaches it into a picture in picture that the pointer 
   t.pg.tick(1000);
   t.pg.window.fire('scroll');
   assert.ok(b.isConnected, 'still there');
+});
+
+test('a detached bubble\'s full screen opens the slideshow over the strip\'s own pictures', async () => {
+  const { t, b } = await bubbled(); // Trip: 'a b.jpg', 'c.jpg', 'd.jpg'; this one is c.jpg
+  pull(b, 200, 150);
+  b.fire('pointerup', { pointerId: 1 });
+  b.querySelector('.pip-full').click();
+  assert.equal(t.hands.length, 1);
+  const hand = t.hands[0];
+  assert.equal(hand.pos, 1, 'where its picture sat in the strip');
+  assert.deepEqual(hand.list.map((x) => x.name), ['a b.jpg', 'c.jpg', 'd.jpg']);
+  assert.ok(hand.list[1].url.endsWith('/c.jpg') && hand.list[0].url.endsWith('/a%20b.jpg'), 'the strip\'s own items: ' + hand.list[0].url);
+  assert.equal(hand.tile, b, 'it grows from the PIP, not the strip');
+  assert.equal(pips(t).length, 0, 'and the PIP is gone');
 });
 
 test('a picture in picture stays in the window, and resizes at its ratio up to a quarter of it', async () => {
