@@ -17,6 +17,7 @@ package gowebserver
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -67,6 +68,9 @@ type webServerImpl struct {
 	webdav              WebDAV
 	qrCode              bool
 	certificateHosts    string
+	// exitFunc ends the process when /diediedie fires. It is os.Exit in the
+	// server; a test swaps it, because it can't end its own process.
+	exitFunc func(int)
 
 	httpListenPort  int
 	httpsListenPort int
@@ -123,18 +127,20 @@ func (ws *webServerImpl) getPorts() (int, int) {
 	return httpPort, httpsPort
 }
 
-type killHTTPServerHandler struct {
-	killFunc func()
-}
-
-func (k *killHTTPServerHandler) ServeHTTP(http.ResponseWriter, *http.Request) {
-	if k.killFunc != nil {
-		k.killFunc()
-		os.Exit(0)
+// closeListenerSocket closes a listener socket and reports the failure unless
+// the socket was already closed, which is what happens when /diediedie got
+// there before Serve returned.
+func closeListenerSocket(socket net.Listener, addr string) {
+	if err := socket.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		slog.Error("failed to close listener socket", "addr", addr, "error", err)
 	}
 }
 
 func (ws *webServerImpl) Serve(wait func()) error {
+	// Deferred first, so it runs after every other cleanup.
+	cleanedUp := make(chan struct{})
+	defer close(cleanedUp)
+
 	allCleanups := []func() error{}
 
 	displayPath := ""
@@ -287,40 +293,29 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		return err
 	}
 
-	defer func() {
-		if err := httpSocket.Close(); err != nil {
-			slog.Error("failed to close HTTP listener socket", "addr", ws.httpAddr, "error", err)
-		}
-	}()
+	// Each socket is closed once, whether /diediedie got there first or
+	// Serve is returning on its own.
+	closeHTTPSocket := sync.OnceFunc(func() { closeListenerSocket(httpSocket, ws.httpAddr) })
+
+	defer closeHTTPSocket()
 
 	httpsSocket, err := listenConfig.Listen(listenCtx, "tcp", ws.httpsAddr)
 	if err != nil {
 		return err
 	}
 
-	if ws.enableDebugMethods {
-		killFunc := func() {
-			if httpsSocket != nil {
-				if err := httpsSocket.Close(); err != nil {
-					slog.Error("failed to close HTTPS listener socket from /diediedie handler", "addr", ws.httpsAddr, "error", err)
-				}
-			}
-			if httpSocket != nil {
-				if err := httpSocket.Close(); err != nil {
-					slog.Error("failed to close HTTP listener socket from /diediedie handler", "addr", ws.httpAddr, "error", err)
-				}
-			}
-		}
+	closeHTTPSSocket := sync.OnceFunc(func() { closeListenerSocket(httpsSocket, ws.httpsAddr) })
 
-		slog.Info("Endpoint", "http", "/diediedie")
-		ws.addHandler(serverMux, "/diediedie", &killHTTPServerHandler{killFunc: killFunc}, handlerDebug)
+	// Never closed, and so never waited for, without /diediedie.
+	var stopCh <-chan struct{}
+	if ws.enableDebugMethods {
+		stopCh = ws.addShutdown(serverMux, func() {
+			closeHTTPSSocket()
+			closeHTTPSocket()
+		}, cleanedUp)
 	}
 
-	defer func() {
-		if err := httpsSocket.Close(); err != nil {
-			slog.Error("failed to close HTTPS listener socket", "addr", ws.httpsAddr, "error", err)
-		}
-	}()
+	defer closeHTTPSSocket()
 
 	// Auth is inside CORS: a preflight OPTIONS carries no credentials, and
 	// cors answers it without calling the wrapped handler, so cross-origin
@@ -346,6 +341,17 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		}
 	}
 
+	// Closing the servers on the way out is what keeps an accepted
+	// connection from outliving Serve.
+	servers := []*http.Server{}
+	defer func() {
+		for _, server := range servers {
+			if err := server.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+				slog.Error("failed to close HTTP server", "error", err)
+			}
+		}
+	}()
+
 	if ws.certificateFilePath != "" {
 		// A plain HTTP request to the HTTPS port is redirected to https://.
 		httpsListener, err := newHTTPSRedirectListener(httpsSocket, ws.monitoringCtx, httpsFirstByteTimeout, httpsRedirectTimeout)
@@ -353,6 +359,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 			return err
 		}
 		httpsServer := newHTTPServer(httpHandler)
+		servers = append(servers, httpsServer)
 		httpsServer.TLSConfig = &tls.Config{
 			GetCertificate: newCertificateReloader(ws.certificateFilePath, ws.privateKeyFilePath, certificateReloadInterval).getCertificate,
 			MinVersion:     tls.VersionTLS12,
@@ -361,11 +368,25 @@ func (ws *webServerImpl) Serve(wait func()) error {
 			checkError(httpsServer.ServeTLS(httpsListener, "", ""))
 		}()
 	}
+	httpServer := newHTTPServer(httpHandler)
+	servers = append(servers, httpServer)
 	go func() {
-		checkError(newHTTPServer(httpHandler).Serve(httpSocket))
+		checkError(httpServer.Serve(httpSocket))
 	}()
 
-	wait()
+	// The wait returns when the caller stops the server; stopCh closes when
+	// /diediedie does. Either way Serve returns and runs its cleanups. The
+	// wait goroutine is left blocked when /diediedie wins, since nothing
+	// outside gomain can release its wait, and the process ends next.
+	waitDone := make(chan struct{})
+	go func() {
+		defer close(waitDone)
+		wait()
+	}()
+	select {
+	case <-waitDone:
+	case <-stopCh:
+	}
 	// What's queued is committed now, while the filesystems it trashes
 	// through are still open: the cleanups close them.
 	if setup != nil {
@@ -452,6 +473,7 @@ func New(conf *Config) (WebServer, error) {
 		certificateFilePath: conf.HTTPS.Certificate.CertificateFilePath,
 		privateKeyFilePath:  conf.HTTPS.Certificate.PrivateKeyFilePath,
 		enableDebugMethods:  conf.Debug.Shutdown,
+		exitFunc:            os.Exit,
 		diagnosticsPath:     conf.Debug.Diagnostics,
 		thumbnails:          conf.Thumbnails,
 		uploadPath:          uploadPath,
