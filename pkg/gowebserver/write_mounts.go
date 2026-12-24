@@ -79,9 +79,18 @@ type writeSetup struct {
 	// mount alone (behind StripPrefix) sees paths relative to it, so its
 	// setup has the single key "".
 	mounts map[string]string
+	// locals maps the same keys to each mount's local directory, the
+	// paths uploads stage and commit on. Only the setups of a server's
+	// own filesystems have it; a setup built without serve paths (a
+	// test's) has none, and uploads refuse.
+	locals map[string]string
 	// queue holds deletes for their undo window. One queue is shared by
 	// every setup writeSetups returns; an item's scope is its setup.
 	queue *writeQueue
+	// uploads holds dropped files for their delay. Setups made by
+	// writeSetups share one store when write.upload.enabled is on; a
+	// setup built by hand has none, and its uploads are refused.
+	uploads *uploadStore
 }
 
 // writeSetups returns the setup for the handler that serves everything
@@ -92,12 +101,25 @@ func writeSetups(w Write, serve []servePath) (all *writeSetup, each map[string]*
 		return nil, nil
 	}
 	queue := newWriteQueue(realClock{})
-	all = &writeSetup{cfg: w, mounts: map[string]string{}, queue: queue}
+	all = &writeSetup{cfg: w, mounts: map[string]string{}, locals: map[string]string{}, queue: queue}
 	each = map[string]*writeSetup{}
+	roots := make([]string, 0, len(serve))
 	for _, sp := range serve {
 		reason := mountReason(sp.localPath)
-		all.mounts[strings.Trim(sp.httpPath, "/")] = reason
-		each[sp.httpPath] = &writeSetup{cfg: w, mounts: map[string]string{"": reason}, queue: queue}
+		key := strings.Trim(sp.httpPath, "/")
+		all.mounts[key] = reason
+		all.locals[key] = sp.localPath
+		roots = append(roots, sp.localPath)
+		each[sp.httpPath] = &writeSetup{cfg: w, mounts: map[string]string{"": reason}, locals: map[string]string{"": sp.localPath}, queue: queue}
+	}
+	if w.UploadOn() {
+		// One store for every setup: uploads pass through the spool on
+		// the served folders' devices, which one server clears once.
+		uploads := newUploadStore(roots)
+		all.uploads = uploads
+		for _, ws := range each {
+			ws.uploads = uploads
+		}
 	}
 	return all, each
 }

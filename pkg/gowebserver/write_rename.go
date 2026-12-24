@@ -415,6 +415,16 @@ func (h *writeHandler) renameOne(ctx context.Context, rfs types.RenameFS, dir st
 // is how it patches a renamed one without loading the folder again. It's
 // nil when the item can't be looked at, just after it moved.
 func (h *writeHandler) entryJSON(dir, name string) json.RawMessage {
+	d := h.pageEntry(dir, name)
+	if d == nil {
+		return nil
+	}
+	return json.RawMessage(d.ListJS(false))
+}
+
+// pageEntry is the file at dir/name (a slash path) as the page's lists
+// take an item, or nil when it can't be looked at.
+func (h *writeHandler) pageEntry(dir, name string) *DirEntry {
 	p := path.Join(dir, name)
 	info, err := fs.Stat(h.fsys, p)
 	if err != nil {
@@ -423,7 +433,7 @@ func (h *writeHandler) entryJSON(dir, name string) json.RawMessage {
 	isArchive := isArchiveDir(h.fsys, p)
 	isDir := info.IsDir() || isArchive
 	icon := nameToIconClass(isDir, name)
-	d := &DirEntry{
+	return &DirEntry{
 		Name:       name,
 		Size:       uint64(info.Size()), // #nosec G115 -- a file's size is not negative
 		ModTime:    info.ModTime(),
@@ -432,7 +442,6 @@ func (h *writeHandler) entryJSON(dir, name string) json.RawMessage {
 		IsViewable: !isDir && isRichViewable(icon),
 		IconClass:  icon,
 	}
-	return json.RawMessage(d.ListJS(false))
 }
 
 // renameFile moves the planned file to its name, then its sidecars.

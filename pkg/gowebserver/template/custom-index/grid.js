@@ -98,13 +98,21 @@ function createGrid(el) {
     } else {
       r.items.forEach(function (it, j) {
         var a = doc.createElement('a');
-        a.className = it.video ? 'tile vid' : 'tile';
-        a.href = it.url;
-        a.setAttribute('aria-label', it.name);
         a.style.width = r.tileW + 'px';
         a.style.height = r.tileH + 'px';
         a.style.left = (j * (r.tileW + r.gap)) + 'px';
         a._item = it;
+        if (it.up && typeof upSkeletonTile === 'function') {
+          // A file on its way up (upload.js): no link to open it, and a
+          // meter that fills as its bytes go up.
+          a.className = 'tile up-skel';
+          upSkeletonTile(a, it);
+          div.appendChild(a);
+          return;
+        }
+        a.className = it.video ? 'tile vid' : 'tile';
+        a.href = it.url;
+        a.setAttribute('aria-label', it.name);
         a._plain = it.video && !CFG.videoThumbs;
         // A video's picture is the server's thumbnail of it when it
         // makes them; the video itself comes on hover (previewVideo).
@@ -133,6 +141,7 @@ function createGrid(el) {
   // is too much to fetch and decode on the chance it's looked at.
   function loadTile(a, seen) {
     var it = a._item;
+    if (it.up) return; // a file on its way up (upload.js) has no picture yet
     if (a._plain) {
       if (seen && !a._loading) { a._loading = true; queueVideo(a); }
       else if (!seen && unqueueVideo(a)) a._loading = false;
@@ -322,9 +331,11 @@ function createGrid(el) {
     }
     var a = e.target.closest('.tile');
     if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var it = a._item;
+    // A file still going up (upload.js) has no picture to open yet.
+    if (it.up) return;
     e.preventDefault();
     if (a === framed) setFrame(null);
-    var it = a._item;
     slideshow.open(it.video ? vis.videos : vis.photos, it.pos, a, false);
   });
 

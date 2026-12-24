@@ -74,7 +74,7 @@ function freePort() {
 }
 
 // serve starts the server (the binary named by GOWEBSERVER) and resolves
-// once it answers, to {url, dir, uploads, close}. It serves opts.dir, or
+// once it answers, to {url, dir, close}. It serves opts.dir, or
 // else a new folder holding:
 //   opts.photos  that many PNGs, photo-00000.png onward
 //   opts.files   {name: content} for anything else
@@ -87,8 +87,8 @@ async function serve(opts) {
   if (!bin || !fs.existsSync(bin)) throw new Error('GOWEBSERVER must name the server binary; run this through make');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gows-browser-'));
   const dir = opts.dir ? path.resolve(opts.dir) : path.join(tmp, 'served');
-  const work = path.join(tmp, 'work'), uploads = path.join(tmp, 'uploads');
-  [work, uploads].forEach((d) => fs.mkdirSync(d));
+  const work = path.join(tmp, 'work');
+  fs.mkdirSync(work);
   if (!opts.dir) {
     fs.mkdirSync(dir);
     const size = opts.photoSize || [640, 480];
@@ -106,7 +106,7 @@ async function serve(opts) {
   // It writes its certificate where it runs, so that's a folder of its own.
   const proc = spawn(bin, [
     '-path', dir, '-http.port', String(port), '-https.port', String(tlsPort),
-    '-thumbnails.cachepath', 'memory:', '-upload.path', uploads,
+    '-thumbnails.cachepath', 'memory:',
   ].concat(opts.args || []), {
     cwd: work, stdio: ['ignore', 'ignore', 'pipe'], env: Object.assign({}, process.env, opts.env),
   });
@@ -129,21 +129,26 @@ async function serve(opts) {
       await new Promise((r) => setTimeout(r, 50));
     }
   }
-  return { url, dir, uploads, close, log: () => log };
+  return { url, dir, close, log: () => log };
 }
 
 // open starts the browser named by BROWSER (chromium, firefox or webkit)
 // and resolves to {browser, page, problems, name, close}. problems
 // collects what a healthy page doesn't do: script errors, console
 // errors, failed requests and error responses. Requests the page itself
-// canceled (a thumbnail scrolled away) aren't problems.
+// canceled (a thumbnail scrolled away) aren't problems. A screenshot
+// clip of a narrow band reads better at deviceScaleFactor 2, which is
+// what the PR's clips ask for.
 async function open(opts) {
   opts = opts || {};
   const name = process.env.BROWSER || 'chromium';
   const playwright = require('playwright');
   if (!playwright[name] || !playwright[name].launch) throw new Error('BROWSER=' + name + ': want chromium, firefox or webkit');
   const browser = await playwright[name].launch();
-  const context = await browser.newContext({ viewport: opts.viewport || { width: 1280, height: 800 } });
+  const context = await browser.newContext({
+    viewport: opts.viewport || { width: 1280, height: 800 },
+    deviceScaleFactor: opts.deviceScaleFactor || 1,
+  });
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', (e) => problems.push('error: ' + e.message));

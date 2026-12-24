@@ -19,9 +19,6 @@ monitoring:
   trace:
     enabled: false
     uri: ""
-upload:
-  source: ""
-  endpoint: ""
 ffmpeg:
   acceptLicense: false
   path: ""
@@ -40,6 +37,9 @@ write:
   delete:
     enabled: false
     undo: 0s
+  upload:
+    enabled: false
+    maxBytes: 0
   rename:
     enabled: false
     zone: ""

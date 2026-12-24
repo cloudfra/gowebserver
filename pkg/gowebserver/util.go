@@ -105,52 +105,6 @@ func copyFile(reader io.Reader, createdTime time.Time, modifiedTime time.Time, f
 // share (page-style, page-script); see its header.
 var pageThemeHTML = mustLoadTemplate("page-theme")
 
-var validChars = map[rune]interface{}{
-	'.':  nil,
-	'-':  nil,
-	'_':  nil,
-	' ':  nil,
-	'\\': nil,
-	'/':  nil,
-	'$':  nil,
-	'#':  nil,
-}
-
-func ensureDirs(fileName string) error {
-	absFullPath, err := filepath.Abs(filepath.Clean(fileName))
-	if err != nil {
-		return err
-	}
-
-	fullBaseDir := filepath.Dir(absFullPath)
-	return os.MkdirAll(fullBaseDir, 0o0750) // #nosec G703 -- a directory under the upload path, whose name sanitizeFileName made
-}
-
-func sanitizeFileName(fileName string) string {
-	name := strings.ReplaceAll(filepath.Clean(fileName), "..", ".")
-	var sanitized strings.Builder
-	sanitized.Grow(len(name))
-	for _, r := range name {
-		if _, ok := validChars[r]; ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z') || ('0' <= r && r <= '9') || ok {
-			sanitized.WriteRune(r)
-		}
-	}
-
-	parts := strings.Split(strings.ReplaceAll(sanitized.String(), "\\", "/"), "/")
-	sanitizedParts := []string{}
-	for _, part := range parts {
-		if strings.ReplaceAll(part, ".", "") != "" {
-			sanitizedParts = append(sanitizedParts, part)
-		}
-	}
-
-	result := strings.Join(sanitizedParts, "/")
-	if result == "" {
-		return "."
-	}
-	return result
-}
-
 func nilFunc() {
 }
 

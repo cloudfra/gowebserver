@@ -54,8 +54,6 @@ type webServerImpl struct {
 	certificateFilePath string
 	privateKeyFilePath  string
 	verbose             bool
-	uploadPath          string
-	uploadHTTPPath      string
 	enableDebugMethods  bool
 	diagnosticsPath     string
 	thumbnails          Thumbnails
@@ -234,14 +232,6 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		}
 	}()
 
-	if len(ws.uploadHTTPPath) > 0 {
-		uploadHandler, err := newUploadHandler(ws.monitoringCtx, ws.uploadHTTPPath, ws.uploadPath)
-		if err != nil {
-			return err
-		}
-		ws.addHandler(serverMux, ws.uploadHTTPPath, uploadHandler, handlerUpload)
-	}
-
 	if ws.webdav.Enabled {
 		if local, ok := webDAVSource(ws.fileSystemServePath); ok {
 			davPath := normalizeHTTPPath(ws.webdav.Path)
@@ -419,15 +409,6 @@ func New(conf *Config) (WebServer, error) {
 		})
 	}
 
-	uploadPath := ""
-	if conf.Upload.Source != "" {
-		dir, err := expandPath(conf.Upload.Source)
-		if err != nil {
-			return nil, fmt.Errorf("cannot expand path '%s', %w", conf.Upload.Source, err)
-		}
-		uploadPath = dir
-	}
-
 	monitoringCtx, err := setupMonitoring(conf.Monitoring, conf.Debug.Endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("cannot setup monitoring '%+v', %w", conf.Monitoring, err)
@@ -454,8 +435,6 @@ func New(conf *Config) (WebServer, error) {
 		enableDebugMethods:  conf.Debug.Shutdown,
 		diagnosticsPath:     conf.Debug.Diagnostics,
 		thumbnails:          conf.Thumbnails,
-		uploadPath:          uploadPath,
-		uploadHTTPPath:      conf.Upload.Endpoint,
 		verbose:             conf.Verbose,
 		ffmpeg:              ff,
 		write:               conf.Write,

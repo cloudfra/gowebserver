@@ -212,6 +212,25 @@ func (d *DirEntry) ListJS(useTimestamp bool) template.JS {
 	return template.JS(b) // #nosec G203 -- json.Marshal has escaped the names already
 }
 
+// MediaJS returns the entry as the file browser's grid is sent it, a
+// JavaScript array: [isVideo, url, name, size, mtime], the mtime in unix
+// seconds, as the template writes it. Only a photo or a video is grid
+// material; nil stands for the rest.
+func (d *DirEntry) MediaJS() template.JS {
+	if !d.IsMedia() {
+		return ""
+	}
+	video := 0
+	if d.IsVideo() {
+		video = 1
+	}
+	b, err := json.Marshal([]any{video, urlEncode(d.Name), d.Name, d.Size, d.ModTime.Unix()})
+	if err != nil {
+		return ""
+	}
+	return template.JS(b) // #nosec G203 -- json.Marshal has escaped the name already
+}
+
 // IsImage reports whether the entry is a photo for the grid. A folder
 // (or an archive listed as one) never is, whatever its name: 2024.jpg/
 // is a folder.
@@ -287,6 +306,8 @@ type pageWriteOps struct {
 	RenameOn bool     `json:"renameOn,omitempty"`
 	// Mkdir is whether a selection can get a new folder.
 	Mkdir bool `json:"mkdir,omitempty"`
+	// Upload is whether files can be dropped on this folder.
+	Upload bool `json:"upload,omitempty"`
 }
 
 type customIndexHandler struct {
@@ -486,7 +507,7 @@ func (c *customIndexHandler) serveListing(w http.ResponseWriter, r *http.Request
 		// the cache (back, forward) would offer an Undo too late.
 		w.Header().Set("Cache-Control", "no-store")
 		params.Write = &pageWrite{
-			Ops:      pageWriteOps{Delete: c.ws.cfg.DeleteOn(), Rename: c.ws.cfg.RenameTokens(), RenameOn: c.ws.cfg.RenameOn(), Mkdir: c.ws.cfg.MkdirOn()},
+			Ops:      pageWriteOps{Delete: c.ws.cfg.DeleteOn(), Rename: c.ws.cfg.RenameTokens(), RenameOn: c.ws.cfg.RenameOn(), Mkdir: c.ws.cfg.MkdirOn(), Upload: c.ws.cfg.UploadOn()},
 			Undo:     c.ws.cfg.Delete.Undo.Milliseconds(),
 			Pending:  []pendingStatus{},
 			ReadOnly: false,

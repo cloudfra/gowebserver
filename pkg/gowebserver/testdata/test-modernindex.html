@@ -9806,16 +9806,23 @@
           var row = doc.createElement('div');
           row.className = 'row';
           if (f.dir) row.setAttribute('data-dir', '');
-          
-          
-          var open = f.url + (f.kind === 2 ? '/' : '');
-          var main = f.kind === 1 ? f.url + '?view=rich' : f.kind === 3 ? f.url + '.d/' : open;
-          var name = escapeHTML(f.name), icon = escapeHTML(f.icon);
-          row.innerHTML = '<a class="row-icon" href="' + escapeHTML(open) + '" aria-label="Open ' + name + ' directly">' +
-            '<span class="chip icon-' + icon + '">' + svgUse('icon-' + icon) + '</span></a>' +
-            '<a class="row-main" href="' + escapeHTML(main) + '" title="' + name + '"><span class="name">' + name + '</span>' +
-            '<span class="meta"><span class="size">' + (f.kind === 2 ? 'Folder' : fmtBytes(f.size)) + '</span>' +
-            '<span class="date">' + escapeHTML(f.date) + '</span></span></a>';
+          if (f.up && typeof upSkeletonRow === 'function') {
+            
+            
+            row.classList.add('up-skel');
+            upSkeletonRow(row, f);
+          } else {
+            
+            
+            var open = f.url + (f.kind === 2 ? '/' : '');
+            var main = f.kind === 1 ? f.url + '?view=rich' : f.kind === 3 ? f.url + '.d/' : open;
+            var name = escapeHTML(f.name), icon = escapeHTML(f.icon);
+            row.innerHTML = '<a class="row-icon" href="' + escapeHTML(open) + '" aria-label="Open ' + name + ' directly">' +
+              '<span class="chip icon-' + icon + '">' + svgUse('icon-' + icon) + '</span></a>' +
+              '<a class="row-main" href="' + escapeHTML(main) + '" title="' + name + '"><span class="name">' + name + '</span>' +
+              '<span class="meta"><span class="size">' + (f.kind === 2 ? 'Folder' : fmtBytes(f.size)) + '</span>' +
+              '<span class="date">' + escapeHTML(f.date) + '</span></span></a>';
+          }
           row._file = f;
           row._new = true;
           return row;
@@ -9891,7 +9898,12 @@
         
         function look() {
           var top = body.getBoundingClientRect().top;
-          var h = rows.length ? rows[0].getBoundingClientRect().height : 0;
+          
+          
+          var h = 0;
+          for (var i = 0; i < rows.length && !h; i++) {
+            if (!rows[i]._file.up) h = rows[i].getBoundingClientRect().height;
+          }
           if (h > 0 && Math.abs(h - height()) > 0.01) rowH = h;
           return -top;
         }
@@ -10156,13 +10168,21 @@
           } else {
             r.items.forEach(function (it, j) {
               var a = doc.createElement('a');
-              a.className = it.video ? 'tile vid' : 'tile';
-              a.href = it.url;
-              a.setAttribute('aria-label', it.name);
               a.style.width = r.tileW + 'px';
               a.style.height = r.tileH + 'px';
               a.style.left = (j * (r.tileW + r.gap)) + 'px';
               a._item = it;
+              if (it.up && typeof upSkeletonTile === 'function') {
+                
+                
+                a.className = 'tile up-skel';
+                upSkeletonTile(a, it);
+                div.appendChild(a);
+                return;
+              }
+              a.className = it.video ? 'tile vid' : 'tile';
+              a.href = it.url;
+              a.setAttribute('aria-label', it.name);
               a._plain = it.video && !CFG.videoThumbs;
               
               
@@ -10191,6 +10211,7 @@
         
         function loadTile(a, seen) {
           var it = a._item;
+          if (it.up) return; 
           if (a._plain) {
             if (seen && !a._loading) { a._loading = true; queueVideo(a); }
             else if (!seen && unqueueVideo(a)) a._loading = false;
@@ -10380,9 +10401,11 @@
           }
           var a = e.target.closest('.tile');
           if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          var it = a._item;
+          
+          if (it.up) return;
           e.preventDefault();
           if (a === framed) setFrame(null);
-          var it = a._item;
           slideshow.open(it.video ? vis.videos : vis.photos, it.pos, a, false);
         });
 
