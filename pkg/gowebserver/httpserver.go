@@ -67,6 +67,7 @@ type webServerImpl struct {
 	webdav              WebDAV
 	qrCode              bool
 	certificateHosts    string
+	clientAuthority     *clientAuthority // nil when clients need no certificate
 
 	httpListenPort  int
 	httpsListenPort int
@@ -148,7 +149,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 	if ws.monitoringCtx != nil {
 		for endpoint, h := range ws.monitoringCtx.handlers {
 			slog.Info("Endpoint", "http", endpoint)
-			serverMux.Handle(endpoint, h)
+			serverMux.Handle(endpoint, ws.clientAuthority.guardMonitoring(h))
 		}
 		allCleanups = append(allCleanups, func() error {
 			ws.monitoringCtx.shutdown()
@@ -346,6 +347,8 @@ func (ws *webServerImpl) Serve(wait func()) error {
 		}
 	}
 
+	httpHandler = ws.clientAuthority.guardAll(httpHandler)
+
 	if ws.certificateFilePath != "" {
 		// A plain HTTP request to the HTTPS port is redirected to https://.
 		httpsListener, err := newHTTPSRedirectListener(httpsSocket, ws.monitoringCtx, httpsFirstByteTimeout, httpsRedirectTimeout)
@@ -357,6 +360,7 @@ func (ws *webServerImpl) Serve(wait func()) error {
 			GetCertificate: newCertificateReloader(ws.certificateFilePath, ws.privateKeyFilePath, certificateReloadInterval).getCertificate,
 			MinVersion:     tls.VersionTLS12,
 		}
+		ws.clientAuthority.configure(httpsServer.TLSConfig)
 		go func() {
 			checkError(httpsServer.ServeTLS(httpsListener, "", ""))
 		}()
@@ -405,6 +409,10 @@ func New(conf *Config) (WebServer, error) {
 	// A Config can reach here without Load, so the check that turns a
 	// half-set credential into a startup error runs here too.
 	if err := conf.Auth.validate(); err != nil {
+		return nil, err
+	}
+	authority, err := newClientAuthority(conf.HTTPS)
+	if err != nil {
 		return nil, err
 	}
 	sp := []servePath{}
@@ -463,6 +471,7 @@ func New(conf *Config) (WebServer, error) {
 		webdav:              conf.WebDAV,
 		qrCode:              conf.QRCode,
 		certificateHosts:    conf.HTTPS.Certificate.CertificateHosts,
+		clientAuthority:     authority,
 	}
 
 	return ws, nil

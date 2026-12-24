@@ -12,6 +12,9 @@ https:
     path: ""
     hosts: ""
     duration: 0s
+  clientAuth:
+    caPath: ""
+    scope: ""
 monitoring:
   metrics:
     enabled: false
