@@ -114,6 +114,45 @@ func TestDiagnosticsNeverWriteNames(t *testing.T) {
 	}
 }
 
+func TestDiagnosticsPIPEvent(t *testing.T) {
+	h, read := withDiagnostics(t)
+
+	// The page's pictures in picture: its state, where it came from and
+	// how many are open are kept; a state that isn't one of the three is
+	// not.
+	body := strings.Join([]string{
+		`{"ev":"pip","state":"open","kind":"strip","count":1}`,
+		`{"ev":"pip","state":"Alice beach","kind":"Secret Vacation","count":0}`,
+	}, "\n")
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/__diag", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status %d", rec.Code)
+	}
+
+	var pip []string
+	for _, l := range strings.Split(strings.TrimSpace(read()), "\n") {
+		if strings.Contains(l, " pip ") || strings.HasSuffix(l, " pip") {
+			pip = append(pip, l)
+		}
+	}
+	if len(pip) != 2 {
+		t.Fatalf("pip lines: %v", pip)
+	}
+	for _, want := range []string{"state=open", "kind=strip", "count=1"} {
+		if !strings.Contains(pip[0], want) {
+			t.Errorf("the pip line %q has no %s", pip[0], want)
+		}
+	}
+	if strings.Contains(pip[1], "state=") || strings.Contains(pip[1], "kind=") {
+		t.Errorf("an unsafe state or kind was kept: %q", pip[1])
+	}
+	if !strings.Contains(pip[1], "count=0") {
+		t.Errorf("a plain number was dropped: %q", pip[1])
+	}
+}
+
 func TestDiagnosticsLines(t *testing.T) {
 	_, read := withDiagnostics(t)
 	diagEvent("server", "thumbnail", map[string]any{"ms": int64(812), "result": "made", "file": "abc.mp4", "zeta": 1.5, "err": "", "rect": []any{1.0, 2.0}, "why": "two words"})
