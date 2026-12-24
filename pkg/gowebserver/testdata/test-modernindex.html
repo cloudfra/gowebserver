@@ -13,6 +13,8 @@
       
       var d = localStorage.getItem('gows-density');
       if (d === 'compact' || d === 'spacious') document.documentElement.dataset.density = d;
+      
+      if (localStorage.getItem('gows-pip-sound') === '1') document.documentElement.dataset.pipSound = '1';
     } catch (e) { }
   </script>
   <style>
@@ -1452,6 +1454,16 @@
       cursor: grabbing;
     }
 
+     
+    .pip.falling {
+      pointer-events: none;
+    }
+
+     
+    .pip.pinch-back {
+      transition: left 0.14s cubic-bezier(.34, 1.56, .64, 1), top 0.14s cubic-bezier(.34, 1.56, .64, 1), width 0.14s cubic-bezier(.34, 1.56, .64, 1), height 0.14s cubic-bezier(.34, 1.56, .64, 1);
+    }
+
     .pip:focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
@@ -1490,7 +1502,7 @@
       position: absolute;
       top: 6px;
       right: 6px;
-      z-index: 1;
+      z-index: 2;
       display: flex;
       gap: 4px;
     }
@@ -1541,6 +1553,22 @@
     }
 
      
+    .pip-snd .i-wave,
+    #pip-sound .i-wave {
+      display: none;
+    }
+
+    :root[data-pip-sound="1"] .pip-snd .i-wave,
+    :root[data-pip-sound="1"] #pip-sound .i-wave {
+      display: inline;
+    }
+
+    :root[data-pip-sound="1"] .pip-snd .i-mute,
+    :root[data-pip-sound="1"] #pip-sound .i-mute {
+      display: none;
+    }
+
+     
     .pip-resize {
       position: absolute;
       right: 2px;
@@ -1552,6 +1580,77 @@
       background: linear-gradient(135deg, transparent 50%, rgba(255, 255, 255, 0.8) 50% 57%, transparent 57% 68%, rgba(255, 255, 255, 0.8) 68% 75%, transparent 75%);
     }
 
+     
+    .pip-h {
+      position: absolute;
+      z-index: 1;
+    }
+
+    .pip-h[data-edge="n"] {
+      top: 0;
+      left: 14px;
+      right: 14px;
+      height: 6px;
+      cursor: ns-resize;
+    }
+
+    .pip-h[data-edge="s"] {
+      bottom: 0;
+      left: 14px;
+      right: 14px;
+      height: 6px;
+      cursor: ns-resize;
+    }
+
+    .pip-h[data-edge="w"] {
+      left: 0;
+      top: 14px;
+      bottom: 14px;
+      width: 6px;
+      cursor: ew-resize;
+    }
+
+    .pip-h[data-edge="e"] {
+      right: 0;
+      top: 14px;
+      bottom: 14px;
+      width: 6px;
+      cursor: ew-resize;
+    }
+
+    .pip-h[data-edge="nw"] {
+      left: 0;
+      top: 0;
+      width: 14px;
+      height: 14px;
+      cursor: nwse-resize;
+    }
+
+    .pip-h[data-edge="ne"] {
+      right: 0;
+      top: 0;
+      width: 14px;
+      height: 14px;
+      cursor: nesw-resize;
+    }
+
+    .pip-h[data-edge="sw"] {
+      left: 0;
+      bottom: 0;
+      width: 14px;
+      height: 14px;
+      cursor: nesw-resize;
+    }
+
+    .pip-h[data-edge="se"] {
+      right: 0;
+      bottom: 0;
+      width: 14px;
+      height: 14px;
+      cursor: nwse-resize;
+    }
+
+     
     @media (hover: hover) {
       .pip-bar,
       .pip-resize {
@@ -1564,6 +1663,12 @@
       .pip:focus-within .pip-bar,
       .pip.dragging .pip-resize {
         opacity: 1;
+      }
+    }
+
+    @media (hover: none) {
+      .pip-h {
+        pointer-events: none;
       }
     }
 
@@ -7155,6 +7260,9 @@
       <button class="icon-btn" id="theme" type="button" aria-label="Switch theme">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 010 16z" fill="currentColor" /></svg>
       </button>
+      <button class="icon-btn" id="pip-sound" type="button" aria-pressed="false" aria-label="PIP sound" title="PIP sound">
+        <svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" /><path class="i-wave" d="M15.5 9.5a4.5 4.5 0 010 5" /><path class="i-mute" d="M17 9.5l5 5M22 9.5l-5 5" /></svg>
+      </button>
     </div>
 
     <main>
@@ -8574,11 +8682,37 @@
       
       
       
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
 
       
       
       var PIP_TEAR_PX = 24, PIP_SNAP_MS = 140;
       var PIP_SPRING = 'cubic-bezier(.34,1.56,.64,1)';
+      
+      var PIP_FALL_MS = 180;
+      
+      
+      var PIP_EDGES = ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw'];
+      
+      
+      
+      var FULL_PINCH = 0.35, PIP_FLICK = 1.5;
+      
+      
+      
+      
+      var PIP_SOUND_KEY = 'gows-pip-sound';
+      var pipSound = store(PIP_SOUND_KEY) === '1';
       var PIP_SIZES = [256, 512, 1024], PIP_DPR = Math.min(window.devicePixelRatio || 1, 2);
 
       
@@ -8646,6 +8780,30 @@
           list.splice(i, 1);
           list.push(p);
           list.forEach(function (q, k) { q.el.style.zIndex = String(Math.min(ZMAX, Z + k)); });
+          applySound();
+        }
+
+        
+        
+        
+        
+        function applySound() {
+          var heard = false;
+          for (var i = list.length - 1; i >= 0; i--) {
+            var q = list[i];
+            if (!q.video) continue;
+            q.video.muted = !pipSound || heard;
+            heard = heard || !q.video.muted;
+            if (q.snd) q.snd.setAttribute('aria-pressed', pipSound ? 'true' : 'false');
+          }
+          if (tbSound) tbSound.setAttribute('aria-pressed', pipSound ? 'true' : 'false');
+          doc.documentElement.dataset.pipSound = pipSound ? '1' : '';
+        }
+
+        function toggleSound() {
+          pipSound = !pipSound;
+          store(PIP_SOUND_KEY, pipSound ? '1' : null);
+          applySound();
         }
 
         
@@ -8664,6 +8822,54 @@
           list.splice(i, 1);
           release(p);
           p.el.remove();
+          applySound();
+        }
+
+        
+        
+        
+        
+        function full(p) {
+          var item = p.item || (p.url ? { list: [{ url: p.url, name: p.name, video: !!p.video }], pos: 0 } : null);
+          if (!item || p.gone || list.indexOf(p) < 0 || slideshow.isOpen()) return;
+          p.gone = true;
+          list.splice(list.indexOf(p), 1);
+          fallAway();
+          var at = p.video && p.video.currentTime > 0 ? p.video.currentTime : undefined;
+          var wasPaused = p.video && p.video.paused;
+          p.el.classList.add('ready');
+          slideshow.open(item.list, item.pos, p.el, false, at);
+          if (wasPaused) {
+            
+            
+            var m = slideshow.dock && slideshow.dock.current();
+            if (m && m.tagName === 'VIDEO') m.pause();
+          }
+          release(p);
+          p.el.remove();
+        }
+
+        
+        
+        function fallAway() {
+          list.slice().forEach(function (q, k) {
+            list.splice(list.indexOf(q), 1);
+            q.gone = true;
+            var gone = function () {
+              release(q);
+              q.el.remove();
+            };
+            if (reducedMotion.matches || !q.el.animate) {
+              gone();
+              return;
+            }
+            q.el.classList.add('falling');
+            var a = q.el.animate(
+              [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'rotate(' + (k % 2 ? 8 : -8) + 'deg) translateY(24px) scale(.88)' }],
+              { duration: PIP_FALL_MS, easing: 'cubic-bezier(.4,0,.6,1)' });
+            a.onfinish = a.oncancel = gone;
+            setTimeout(gone, PIP_FALL_MS + 60);
+          });
         }
 
         
@@ -8684,10 +8890,130 @@
 
         
         
+        
+        function handles(el) {
+          PIP_EDGES.forEach(function (edge) {
+            var h = doc.createElement('span');
+            h.className = 'pip-h';
+            h.dataset.edge = edge;
+            h.setAttribute('aria-hidden', 'true');
+            el.appendChild(h);
+          });
+        }
+
+        
+        
         function start(p, ev, mode) {
           p.drag = { id: ev.pointerId, mode: mode, x: ev.clientX, y: ev.clientY, px: p.x, py: p.y, pw: p.w, ph: p.h };
           p.el.classList.add('dragging');
           try { p.el.setPointerCapture(ev.pointerId); } catch (err) { }
+        }
+
+        
+        
+        function bounds(p) {
+          var v = view();
+          var maxW = Math.max(1, Math.min(v.w / 2, (v.h / 2) * p.ratio));
+          return { v: v, maxW: maxW, minW: Math.min(maxW, p.ratio >= 1 ? MIN : MIN * p.ratio) };
+        }
+
+        
+        
+        
+        function startPinch(p) {
+          var ids = [], a = null;
+          p.pts.forEach(function (pt, id) { ids.push(id); });
+          a = p.pts.get(ids[0]);
+          var b = p.pts.get(ids[1]);
+          p.pinch = {
+            ids: ids, d0: Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)) || 1,
+            w0: p.w, w: p.w, t: performance.now(),
+          };
+          p.pinProg = 0; p.pinOver = false; p.pinVel = 0;
+          p.drag = null;
+          p.el.classList.add('dragging');
+          ids.forEach(function (id) { try { p.el.setPointerCapture(id); } catch (err) { } });
+        }
+
+        
+        
+        
+        
+        
+        function pinchMove(p, ev) {
+          var pt = p.pts.get(ev.pointerId);
+          if (pt) { pt.x = ev.clientX; pt.y = ev.clientY; }
+          var a = p.pts.get(p.pinch.ids[0]), b = p.pts.get(p.pinch.ids[1]);
+          if (!a || !b) return;
+          var d = Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+          var bd = bounds(p);
+          var wanted = p.pinch.w0 * d / p.pinch.d0;
+          var now = performance.now(), dt = now - p.pinch.t;
+          if (dt >= 16) {
+            p.pinVel = (wanted - p.pinch.w) / dt * 1000 / bd.maxW;
+            p.pinch.w = wanted; p.pinch.t = now;
+          }
+          var mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+          if (wanted <= bd.maxW) {
+            p.w = Math.max(bd.minW, wanted);
+            p.x = mid.x - p.w / 2;
+            p.y = mid.y - p.w / p.ratio / 2;
+            p.pinProg = 0; p.pinOver = false;
+            others(p, 0);
+            fit(p);
+            return;
+          }
+          var prog = Math.min(1, (wanted / bd.maxW - 1) / FULL_PINCH);
+          p.pinProg = prog; p.pinOver = true;
+          p.w = bd.maxW;
+          p.x = mid.x - p.w / 2;
+          p.y = mid.y - p.w / p.ratio / 2;
+          fit(p);
+          
+          
+          var st = p.el.style, w = p.w + (bd.v.w - p.w) * prog, h = p.w / p.ratio + (bd.v.h - p.w / p.ratio) * prog;
+          st.left = Math.round(p.x + (mid.x - w / 2 - p.x) * prog) + 'px';
+          st.top = Math.round(p.y + (mid.y - h / 2 - p.y) * prog) + 'px';
+          st.width = Math.round(w) + 'px';
+          st.height = Math.round(h) + 'px';
+          others(p, prog);
+        }
+
+        
+        
+        function others(p, prog) {
+          list.forEach(function (q, k) {
+            if (q === p) return;
+            q.el.style.opacity = prog ? String(1 - prog) : '';
+            q.el.style.transform = prog ? 'rotate(' + ((k % 2 ? 8 : -8) * prog).toFixed(2) + 'deg)' : '';
+          });
+        }
+
+        
+        
+        
+        
+        
+        function finishPinch(p, cancel) {
+          p.pinch = null;
+          p.el.classList.remove('dragging');
+          if (!cancel && (p.pinProg >= 0.5 || (p.pinOver && p.pinVel > PIP_FLICK)) && !p.gone && !slideshow.isOpen()) {
+            others(p, 0);
+            full(p);
+            return;
+          }
+          var over = p.pinOver;
+          p.pinProg = 0; p.pinOver = false; p.pinVel = 0;
+          others(p, 0);
+          if (over && !reducedMotion.matches) {
+            p.el.classList.add('pinch-back');
+            setTimeout(function () { p.el.classList.remove('pinch-back'); }, PIP_SNAP_MS);
+          }
+          fit(p);
+          if (!cancel && p.pts.size === 1) {
+            var id = Array.from(p.pts.keys())[0], pt = p.pts.get(id);
+            start(p, { pointerId: id, clientX: pt.x, clientY: pt.y }, 'move');
+          }
         }
 
         
@@ -8755,10 +9081,12 @@
         
         
         
-        function add(source, press, e) {
+        
+        
+        function add(source, press, e, more) {
           var made = source.el ? source : copy(source);
           var el = made.el, was = el.isConnected;
-          var p = { el: el, img: made.img, video: made.video, drag: null, kind: source.kind || 'strip', item: source.item || null };
+          var p = { el: el, img: made.img, video: made.video, drag: null, pts: new Map(), pinch: null, pinProg: 0, pinOver: false, pinVel: 0, kind: source.kind || 'strip', item: source.item || null, url: source.url || '', name: source.name || '' };
           var r = source.rect;
           if (!r) {
             var b = el.getBoundingClientRect();
@@ -8798,7 +9126,14 @@
             p.video.addEventListener('play', function () { playing(p); });
             p.video.addEventListener('pause', function () { playing(p); });
             bar.appendChild(p.play);
+            p.snd = button('pip-snd', 'PIP sound',
+              '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" /><path class="i-wave" d="M15.5 9.5a4.5 4.5 0 010 5" /><path class="i-mute" d="M17 9.5l5 5M22 9.5l-5 5" />');
+            p.snd.addEventListener('click', toggleSound);
+            bar.appendChild(p.snd);
           }
+          var grow = button('pip-full', 'Full screen', '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" />');
+          grow.addEventListener('click', function () { full(p); });
+          bar.appendChild(grow);
           var x = button('pip-close close-x', 'Close', '<path class="i-x1" d="M6 6l12 12" /><path class="i-x2" d="M18 6L6 18" />');
           x.addEventListener('click', function () { close(p); });
           bar.appendChild(x);
@@ -8807,50 +9142,97 @@
           grip.className = 'pip-resize';
           grip.setAttribute('aria-hidden', 'true');
           el.appendChild(grip);
+          handles(el);
           if (p.video) playing(p);
 
           el.addEventListener('pointerdown', function (ev) {
             front(p);
             var t = ev.target;
             if (ev.button || (t.closest && t.closest('.pip-btn'))) return;
-            start(p, ev, t.closest && t.closest('.pip-resize') ? 'size' : 'move');
+            var seen = p.pts.has(ev.pointerId);
+            p.pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
             ev.preventDefault();
+            if (p.pinch || (!seen && p.pts.size > 1)) {
+              
+              
+              if (!p.pinch) startPinch(p);
+              return;
+            }
+            var h = t.closest && t.closest('.pip-h');
+            start(p, ev, h ? 'size:' + h.dataset.edge : t.closest && t.closest('.pip-resize') ? 'size:se' : 'move');
           });
           el.addEventListener('pointermove', function (ev) {
+            if (p.pinch && p.pinch.ids.indexOf(ev.pointerId) >= 0) {
+              pinchMove(p, ev);
+              return;
+            }
             var d = p.drag;
             if (!d || ev.pointerId !== d.id) return;
             var dx = ev.clientX - d.x, dy = ev.clientY - d.y;
             if (d.mode === 'move') {
               p.x = d.px + dx;
               p.y = d.py + dy;
-            } else {
+            } else if (d.mode.slice(0, 5) === 'size:') {
               
-              p.w = Math.max(d.pw + dx, (d.ph + dy) * p.ratio);
+              
+              
+              var e = d.mode.slice(5), dxs = Math.abs(dx), dys = Math.abs(dy);
+              var dw = (dxs >= dys ? dx * (e.indexOf('w') >= 0 ? -1 : 1) :
+                dy * (e.indexOf('n') >= 0 ? -1 : 1) * p.ratio);
+              var w = Math.max(d.pw + dw, MIN * (p.ratio >= 1 ? 1 : p.ratio));
+              if (e.indexOf('n') >= 0) p.y = d.py + (d.ph - w / p.ratio);
+              if (e.indexOf('w') >= 0) p.x = d.px + (d.pw - w);
+              p.w = w;
             }
             fit(p);
           });
-          function end(ev) {
+          function end(ev, cancel) {
+            var pinching = p.pinch && p.pinch.ids.indexOf(ev.pointerId) >= 0;
+            p.pts.delete(ev.pointerId);
+            try { el.releasePointerCapture(ev.pointerId); } catch (err) { }
+            if (pinching) {
+              finishPinch(p, cancel);
+              return;
+            }
             if (!p.drag || ev.pointerId !== p.drag.id) return;
             p.drag = null;
             el.classList.remove('dragging');
-            try { el.releasePointerCapture(ev.pointerId); } catch (err) { }
           }
-          el.addEventListener('pointerup', end);
-          el.addEventListener('pointercancel', end);
+          el.addEventListener('pointerup', function (ev) { end(ev, false); });
+          
+          
+          el.addEventListener('pointercancel', function (ev) { end(ev, true); });
+          el.addEventListener('dblclick', function (ev) {
+            if (ev.target && ev.target.closest && (ev.target.closest('.pip-btn') || ev.target.closest('.pip-resize') || ev.target.closest('.pip-h'))) return;
+            full(p);
+          });
           el.addEventListener('keydown', function (ev) {
-            if (ev.key !== 'Escape') return;
-            ev.preventDefault();
-            ev.stopPropagation();
-            close(p);
+            if (ev.key === 'Escape') {
+              ev.preventDefault();
+              ev.stopPropagation();
+              close(p);
+            } else if (ev.key === 'f' || ev.key === 'F') {
+              ev.preventDefault();
+              ev.stopPropagation();
+              full(p);
+            }
           });
 
           list.push(p);
           front(p);
           if (press) {
             
-            start(p, { pointerId: press.id, clientX: press.x, clientY: press.y }, 'move');
-            p.x += e.clientX - press.x;
-            p.y += e.clientY - press.y;
+            
+            
+            p.pts.set(press.id, { x: e.clientX, y: e.clientY });
+            if (more) {
+              p.pts.set(more.id, { x: more.x, y: more.y });
+              startPinch(p);
+            } else {
+              start(p, { pointerId: press.id, clientX: press.x, clientY: press.y }, 'move');
+              p.x += e.clientX - press.x;
+              p.y += e.clientY - press.y;
+            }
           }
           fit(p);
           if (!was) doc.body.appendChild(el);
@@ -8896,11 +9278,11 @@
               from = pipStretch(source.rect.width, source.rect.height, dx, dy, both);
               made.el.style.transform = from;
             },
-            free: function (press, e, center) {
+            free: function (press, e, center, more) {
               var s = Object.assign({}, source, { center: center || source.center, from: from });
               if (made) { s.el = made.el; s.img = made.img; s.video = made.video; }
               made = null;
-              return add(s, press, e);
+              return add(s, press, e, more);
             },
             back: function () {
               var m = made;
@@ -8917,6 +9299,12 @@
         }
 
         addEventListener('resize', function () { list.forEach(fit); }, { passive: true });
+
+        
+        
+        var tbSound = doc.getElementById('pip-sound');
+        if (tbSound) tbSound.addEventListener('click', toggleSound);
+        applySound();
 
         return {
           add: add,
@@ -8955,7 +9343,12 @@
 
         
         function itemOf(url, it) {
-          return { url: url + it.file.split('/').map(encodeURIComponent).join('/'), video: !!it.video };
+          var file = it.file;
+          return {
+            url: url + file.split('/').map(encodeURIComponent).join('/'),
+            video: !!it.video,
+            name: decodeURIComponent(file.slice(file.lastIndexOf('/') + 1)),
+          };
         }
 
         function next() {
@@ -9448,11 +9841,17 @@
 
         
         
+        
         function detach(b, press, e) {
           bubble = null;
           hp.close();
           sync();
-          pip.add({ el: b.el, img: b.img, video: b.video, name: b.name, kind: 'strip' }, press, e);
+          var strip = b.pic.closest('.row-strip'), all = strip && strip.all;
+          var pos = all ? all.indexOf(b.pic._item) : -1;
+          pip.add({
+            el: b.el, img: b.img, video: b.video, name: b.name, kind: 'strip',
+            item: pos >= 0 ? { list: all, pos: pos } : null,
+          }, press, e);
         }
 
         function shut() {
@@ -10542,7 +10941,8 @@
           pinching = null;
           p.ids.forEach(function (id) { touches.delete(id); lifted.add(id); });
           var at = { id: p.ids[0], x: p1.x, y: p1.y };
-          p.pull.free(at, { clientX: p1.x, clientY: p1.y }, { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 });
+          p.pull.free(at, { clientX: p1.x, clientY: p1.y }, { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 },
+            { id: p.ids[1], x: p2.x, y: p2.y });
         }
 
         
@@ -15749,7 +16149,7 @@
         }
         addEventListener('resize', function () { if (isOpen) { relayoutSlides(); renderStrip(); } });
 
-        return { open: open, openFromHash: openFromHash, dock: dock, info: info, tombChanged: tombChanged, dropped: dropped, renamed: renamed };
+        return { open: open, openFromHash: openFromHash, isOpen: function () { return isOpen; }, dock: dock, info: info, tombChanged: tombChanged, dropped: dropped, renamed: renamed };
       })();
 
       

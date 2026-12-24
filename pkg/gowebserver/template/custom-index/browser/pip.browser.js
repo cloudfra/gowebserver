@@ -148,8 +148,9 @@ test('on touch, two fingers spreading on a tile lift it out; one finger scrolls 
     assert.ok(Math.abs(r.x + r.width / 2 - mx) < 40 && Math.abs(r.y + r.height / 2 - my) < 40, 'over the fingers');
     assert.equal(await p.evaluate(() => document.getElementById('ss').open), false, 'no slideshow');
 
-    // Again on another tile, and then, still down, the first finger drags
-    // the PIP straight down: it follows, and the page doesn't scroll.
+    // Again on another tile, and then the second finger lets go and the
+    // first drags the PIP straight down: it follows, and the page
+    // doesn't scroll.
     await pip.locator('.pip-close').tap();
     await p.waitForTimeout(100);
     const box3 = await p.evaluate(() => {
@@ -161,14 +162,16 @@ test('on touch, two fingers spreading on a tile lift it out; one finger scrolls 
     const send = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x: Math.round(x), y: Math.round(y), id })) });
     await send('touchStart', [[nx - 25, ny], [nx + 25, ny]]);
     for (let i = 1; i <= 10; i++) {
-      await send('touchMove', [[nx - 25 - 3.5 * i, ny], [nx + 25 + 3.5 * i, ny]]);
+      await send('touchMove', [[nx - 25 - 2 * i, ny], [nx + 25 + 2 * i, ny]]);
       await p.waitForTimeout(16);
     }
     assert.equal(await pip.count(), 1, 'lifted again');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ x: Math.round(nx + 45), y: Math.round(ny), id: 1 }] });
+    await p.waitForTimeout(250);
     const scrolled = await p.evaluate(() => scrollY);
     const a = await pip.boundingBox();
     for (let i = 1; i <= 10; i++) {
-      await send('touchMove', [[nx - 60, ny + 15 * i], [nx + 60, ny]]);
+      await send('touchMove', [[nx - 45, ny + 15 * i]]);
       await p.waitForTimeout(16);
     }
     await send('touchEnd', []);
@@ -180,4 +183,25 @@ test('on touch, two fingers spreading on a tile lift it out; one finger scrolls 
   } finally {
     await ctx.close();
   }
+});
+
+test('full screen: a PIP grows into the slideshow, the other falls away, and closing shrinks into the tile', async () => {
+  const p = b.page;
+  await ready(p, 7);
+  for (const i of [7, 8]) {
+    await p.evaluate((i) => document.querySelectorAll('.tile')[i].focus(), i);
+    await p.keyboard.press('p');
+  }
+  const pips = p.locator('.pip');
+  assert.equal(await pips.count(), 2, 'two lifted, the second in front');
+  await pips.nth(1).locator('.pip-full').click();
+  await p.waitForFunction(() => document.getElementById('ss').open, null, { timeout: 2000 });
+  await p.waitForTimeout(500); // the flight in, the other falling away
+  assert.equal(await pips.count(), 0, 'both PIPs are gone');
+  assert.ok(await p.evaluate(() => !!document.querySelector('#ss-stage img, #ss-stage video')), 'the slide shows');
+  await p.keyboard.press('Escape');
+  await p.waitForFunction(() => !document.getElementById('ss').open);
+  await p.waitForTimeout(500); // the flight back to the tile
+  assert.equal(await pips.count(), 0, 'nothing comes back');
+  assert.deepEqual(b.problems, []);
 });
