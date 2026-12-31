@@ -65,3 +65,5 @@ webdav:
   enabled: true
   path: /webdav
   readOnly: true
+security:
+  hideSecrets: true

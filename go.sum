@@ -82,8 +82,8 @@ github.com/cloudfra/certtool v0.10.0 h1:ZV3Jntu7e6+7OlassDt0ufnrI3o2Ytf14aKJvUMi
 github.com/cloudfra/certtool v0.10.0/go.mod h1:2W83SuBES8YfCevieE3/m9gS/l4Sx2REJByAsZfu1vo=
 github.com/cloudfra/gomain v0.19.0 h1:Csk8tiHStkldDmr6ZqAbgMEMDyT1PIawEHMVVN3Gm4o=
 github.com/cloudfra/gomain v0.19.0/go.mod h1:trefS1Lg5OJ4Kr0E0ohqM1542VtgX7+kruw/8Ur+JAA=
-github.com/cloudfra/ufs v0.18.3-0.20261210163626-c3ac4ba01d9d h1:rR8cqqHD7k3AeQ8M4oCdGJ03dayVYFCUYCZNm9JyAMQ=
-github.com/cloudfra/ufs v0.18.3-0.20261210163626-c3ac4ba01d9d/go.mod h1:DqU47DDQpCiHIYFVcuNpAzrdYeOLE1r/ffon1ZlYRi8=
+github.com/cloudfra/ufs v0.19.1 h1:2MOTmHEcnTHC11Ze2w7G7LVaDdj/WBEQmc8eGS8mb5A=
+github.com/cloudfra/ufs v0.19.1/go.mod h1:ObAjQabO0S0uxyjWDVA0vl0ZGWLiu4SZhWiZL+AiMts=
 github.com/cncf/udpa/go v0.0.0-20191209042840-269d4d468f6f/go.mod h1:M8M6+tZqaGXZJjfX53e64911xZQV5JYwmTeXPW+k8Sc=
 github.com/cncf/xds/go v0.0.0-20261218164300-4d933fe32d2f h1:RA6ACwFgSNVywMDmM1E+DaX5KiaHEsEYZDGofjQLHmw=
 github.com/cncf/xds/go v0.0.0-20261218164300-4d933fe32d2f/go.mod h1:G3Y5cW/7Jic3nt9uOXjiErDAmnilc6y2ZH883oxO08E=
@@ -91,8 +91,8 @@ github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSs
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/dlclark/regexp2 v1.4.0/go.mod h1:2pZnwuY/m+8K6iRw6wQdMtk+rH5tNGR1i55kozfMjCc=
 github.com/dlclark/regexp2 v1.7.0/go.mod h1:DHkYz0B9wPfa6wondMfaivmHpzrQ3v9q8cnmRbL6yW8=
-github.com/dlclark/regexp2/v2 v2.15.1 h1:snM7tr9B5wX+NScqrQG3O6I0u55YOSmYEuTLpfKhRmQ=
-github.com/dlclark/regexp2/v2 v2.15.1/go.mod h1:avUrQvPaLz2DrFNHJF0taWAFFX2C1GMSSoeiqFjcBmU=
+github.com/dlclark/regexp2/v2 v2.16.0 h1:4YNQCnh9Pys5cl27TBo3pzE8ln4/kQrBd7EeeOF56sM=
+github.com/dlclark/regexp2/v2 v2.16.0/go.mod h1:avUrQvPaLz2DrFNHJF0taWAFFX2C1GMSSoeiqFjcBmU=
 github.com/dsnet/compress v0.0.2-0.20230904184137-39efe44ab707 h1:2tV76y6Q9BB+NEBasnqvs7e49aEBFI8ejC89PSnWH+4=
 github.com/dsnet/compress v0.0.2-0.20230904184137-39efe44ab707/go.mod h1:qssHWj60/X5sZFNxpG4HBPDHVqxNm4DfnCKgrbZOT+s=
 github.com/dsnet/golib v0.0.0-20171103203638-1ea166775780/go.mod h1:Lj+Z9rebOhdfkVLjJ8T6VcRQv3SXugXy999NBtR9aFY=
