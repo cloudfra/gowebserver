@@ -66,6 +66,7 @@ func TestPopulatedConfig(t *testing.T) {
 				CertificateValidDuration: time.Hour * 24,
 				ForceOverwrite:           true,
 			},
+			ClientAuth: ClientAuth{CAPath: "clients-ca.pem", Scope: "monitoring"},
 		},
 		Monitoring: Monitoring{
 			Metrics: Metrics{
@@ -212,6 +213,7 @@ func TestPopulatedYamlConfig(t *testing.T) {
 				CertificateValidDuration: time.Hour * 24,
 				ForceOverwrite:           false,
 			},
+			ClientAuth: ClientAuth{CAPath: "clients-ca.pem", Scope: "monitoring"},
 		},
 		Monitoring: Monitoring{
 			Metrics: Metrics{

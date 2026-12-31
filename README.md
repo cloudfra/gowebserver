@@ -118,6 +118,21 @@ The certificate file is in PEM, the server's certificate first and the intermedi
 
 The server never replaces either file once it exists, except with `-https.certificate.forceoverwrite`, which makes a new certificate at every start.
 
+### Client certificates
+
+`https.clientAuth` lets in only clients with a certificate from a CA you name (mutual TLS). It's off by default:
+
+```yaml
+https:
+  clientAuth:
+    caPath: /etc/gowebserver/clients-ca.pem   # CAs of the clients' certificates, in PEM (-https.clientauth.capath)
+    scope: monitoring                         # all (the default) or monitoring (-https.clientauth.scope)
+```
+
+With `scope: all` everything needs a certificate. With `scope: monitoring` only the metrics and the [debug endpoints](#debugging) do, so Prometheus can scrape with its certificate and nobody else can read them; the rest is served as before, though a browser that has a certificate from that CA may ask whether to send it. In both cases what needs a certificate is answered with 403 on the plain HTTP port, which has no certificates to check.
+
+Any unexpired certificate from the CA that allows client authentication is accepted, whoever it names. A revoked one is too: revocation lists aren't checked. `/diediedie` is covered by `all` only. The CA file is read when the server starts, and one that can't be used stops the server. A proxy in front of the server that ends TLS itself presents its own certificate, not the client's. [Authentication](#authentication), when set, is asked for as well, except on the metrics path.
+
 ## Authentication
 
 By default the server answers anyone who can reach it. `auth` puts a door in front of it: HTTP Basic Auth, a static API key, or both. Each is off unless set, and with none set nothing is asked for:
@@ -368,6 +383,7 @@ The core server implementation lives in `pkg/gowebserver/`:
 * `config.go` — CLI flags and YAML config loading.
 * `httpserver.go` — `WebServer` interface, HTTP/HTTPS listener setup, handler registration.
 * `certificate_reload.go` — the HTTPS certificate, read again when its files change.
+* `clientauth.go` — client certificates, for the whole server or the metrics and debug endpoints.
 * `qrcode.go` — the QR code of the server's address printed on startup with `-qrcode`.
 * `auth.go` — the Basic Auth and API key door in front of every endpoint but the metrics path.
 * `secrets.go` and `secrets_webdav.go` — `security.hideSecrets`: the served file systems wrapped in ufs's `restrictfs`, and WebDAV asking it.

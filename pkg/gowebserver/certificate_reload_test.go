@@ -131,8 +131,9 @@ func TestCertificateReloader_WaitsBetweenReads(t *testing.T) {
 	expectEqual(t, "first", servedName(t, r), "certificate within the interval")
 }
 
-// serveTLS serves cfg and returns the address of its HTTPS port.
-func serveTLS(t *testing.T, cfg *Config) string {
+// servePorts serves cfg and returns the addresses of its HTTP and HTTPS
+// ports.
+func servePorts(t *testing.T, cfg *Config) (httpAddr, httpsAddr string) {
 	t.Helper()
 	ws, err := New(cfg)
 	mustNoError(t, err)
@@ -140,13 +141,13 @@ func serveTLS(t *testing.T, cfg *Config) string {
 	closer := gomainTesting.Main(wsi.Serve)
 	t.Cleanup(func() { mustNoError(t, closer()) })
 	for range 100 {
-		if _, port := wsi.getPorts(); port != 0 {
-			return "localhost" + toAddr(port)
+		if httpPort, httpsPort := wsi.getPorts(); httpsPort != 0 {
+			return "localhost" + toAddr(httpPort), "localhost" + toAddr(httpsPort)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("the server did not start")
-	return ""
+	return "", ""
 }
 
 // TestServe_CertificateChain serves a certificate from an intermediate CA
@@ -160,7 +161,7 @@ func TestServe_CertificateChain(t *testing.T) {
 		PublicCertificate: append(append([]byte{}, leaf.PublicCertificate...), intermediate.PublicCertificate...),
 		PrivateKey:        leaf.PrivateKey,
 	})
-	addr := serveTLS(t, &Config{HTTPS: HTTPS{Certificate: Certificate{
+	_, addr := servePorts(t, &Config{HTTPS: HTTPS{Certificate: Certificate{
 		CertificateFilePath: files.cert,
 		PrivateKeyFilePath:  files.key,
 	}}})
