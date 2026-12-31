@@ -92,7 +92,7 @@ jobs:
         run: make test
       - name: Test (Deflake)
         if: ${{ github.event_name != 'pull_request' }}
-        run: make test-deflake
+        run: make GO_TEST_COUNT=10 test-deflake
       - name: Coverage
         # Coverage numbers are only tracked for the default branch, and this
         # is a second race-instrumented pass over every package, so a pull
@@ -108,7 +108,9 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.txt
           flags: unittests
-          fail_ci_if_error: true
+          # A project without the token cannot upload, which is not a build
+          # failure. With the token set, upload errors still fail the job.
+          fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}
           verbose: true
       - name: Benchmark
         # Benchmarks are for performance tracking, not PR correctness.
