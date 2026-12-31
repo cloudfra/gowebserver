@@ -975,8 +975,10 @@ type videoFrame struct {
 // to what spec needs. When spec is a WebP ffmpeg can make by itself (see
 // thumbnailSpec.direct), it makes the whole thumbnail in the same run,
 // and that's returned as whole instead.
-// Files on local disk are passed by path so ffmpeg can seek.
-// Others, inside archives, are piped in, which works for streamable
+// The video is piped to ffmpeg rather than named to it: ffmpeg opens
+// what it is given a path to without delete sharing, which stops a
+// delete from moving the file to the Recycle Bin, while the server's
+// own handles share deletion. The pipe works for streamable
 // containers; when it doesn't (an MP4 with its index at the end, the
 // usual layout), the file is copied to a temporary file up to
 // thumbnailMaxVideoCopy bytes.
@@ -1020,13 +1022,8 @@ func (h *thumbnailHandler) videoFrame(ctx context.Context, name string, spec *th
 		return nil, nil, err
 	}
 	info, statErr := f.Stat()
-	localPath, local := localFilePath(f, info)
 	if err := f.Close(); err != nil {
 		slog.Error("failed to close video after thumbnailing", "path", name, "error", err)
-	}
-	if local {
-		fr, err := h.ffmpegFrames(ctx, localPath, "", grab)
-		return fr.img, fr.whole, err
 	}
 
 	fr, err := h.ffmpegFrames(ctx, "pipe:0", name, grab)
