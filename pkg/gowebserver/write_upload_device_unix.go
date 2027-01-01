@@ -37,7 +37,7 @@ func deviceOf(p string) (uint64, bool) {
 		return 0, false
 	}
 	if tst, ok := st.Sys().(*syscall.Stat_t); ok {
-		return tst.Dev, true
+		return uint64(tst.Dev), true //nolint:unconvert // st_dev is uint32 on the MIPS platforms
 	}
 	return 0, false
 }
