@@ -135,6 +135,13 @@ jobs:
         # next run's `actions/checkout` removed with `git clean -ffdx`.
         # See BIN_OUT in Makefile_build.mk.
         run: make all -j"$(nproc)" CHECK_ALL=1
+      - name: Clean
+        # Leave the workspace clean for the next run, as the Windows job does:
+        # a run that is canceled, or that fails after `make assets`, would
+        # otherwise leave its work in build/ for the next `actions/checkout` to
+        # delete with `git clean -ffdx`.
+        if: always()
+        run: make clean
 
   build-windows:
     name: "Build Windows"
