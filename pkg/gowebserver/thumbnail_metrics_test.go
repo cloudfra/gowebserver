@@ -101,7 +101,7 @@ func TestThumbnailMetrics(t *testing.T) {
 		"clip.mp4":   {Data: []byte("not really a video")},
 	}
 	base := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	h := th.handler(base, fsys, "src")
+	h := th.handler(base, fsys, "src", nil)
 
 	// Made, with where the time went for the browser's network panel.
 	rec := thumbGet(t, h, "/photo.jpg?width=64", nil)
@@ -247,7 +247,7 @@ func TestThumbnailFFmpegMetrics(t *testing.T) {
 	})
 	clip := []byte("not really a video")
 	base := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	h := th.handler(base, fstest.MapFS{"clip.mp4": {Data: clip}}, "src")
+	h := th.handler(base, fstest.MapFS{"clip.mp4": {Data: clip}}, "src", nil)
 	decodeThumb(t, thumbGet(t, h, "/clip.mp4?width=32", nil))
 
 	got := collected(t, reader)

@@ -587,3 +587,23 @@ func TestWriteUndoWaitsOnce(t *testing.T) {
 	assert.GreaterOrEqual(t, took, wait)
 	assert.Less(t, took, 2*wait, "each id waited on its own")
 }
+
+// TestWriteQueueDeleting checks what a mount's handlers see of a queued
+// delete: that entry only, until it commits or is undone.
+func TestWriteQueueDeleting(t *testing.T) {
+	q := newWriteQueue(realClock{})
+	ws := &writeSetup{queue: q}
+	assert.False(t, ws.deleting("a/clip.mp4"), "nothing is queued yet")
+	st := q.Enqueue(ws, "a", "clip.mp4", time.Hour, func() writeResult { return writeResult{OK: true} })
+	assert.Equal(t, pendingStatePending, st.State)
+	assert.True(t, ws.deleting("a/clip.mp4"))
+	assert.False(t, ws.deleting("clip.mp4"), "a file of the same name at the root")
+	assert.False(t, ws.deleting("a/other.mp4"), "another entry of the same folder")
+	assert.False(t, (&writeSetup{queue: q}).deleting("a/clip.mp4"), "another mount's queue is none of its business")
+	q.Undo(st.ID)
+	assert.False(t, ws.deleting("a/clip.mp4"), "an undone delete")
+	q.Enqueue(ws, "a", "box", time.Hour, func() writeResult { return writeResult{OK: true} })
+	assert.True(t, ws.deleting("a/box/clip.mp4"), "a file in a queued folder")
+	assert.True(t, ws.deleting("a/box/deep/clip.mp4"), "as deep as it likes")
+	assert.False(t, ws.deleting("a/boxx/clip.mp4"), "a folder named alike isn't the same folder")
+}

@@ -280,7 +280,7 @@ func TestMediaInfoTimedWithoutSeeking(t *testing.T) {
 		if !seek {
 			fsys = noSeekFS{files}
 		}
-		h := newMediaInfoHandler(http.NotFoundHandler(), fsys, newVideoMetaHandler(http.NotFoundHandler(), fsys, "mem", nil, nil))
+		h := newMediaInfoHandler(http.NotFoundHandler(), fsys, newVideoMetaHandler(http.NotFoundHandler(), fsys, "mem", nil, nil, nil))
 		build := func(name string) *mediaInfo {
 			info, err := fs.Stat(files, name)
 			if err != nil {

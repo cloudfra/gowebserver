@@ -212,7 +212,7 @@ func detailsFixture(t *testing.T, files map[string][]byte, probe func(context.Co
 	for n, d := range files {
 		fsys[n] = &fstest.MapFile{Data: d, ModTime: time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)}
 	}
-	vm := newVideoMetaHandler(http.NotFoundHandler(), fsys, "mem", nil, nil)
+	vm := newVideoMetaHandler(http.NotFoundHandler(), fsys, "mem", nil, nil, nil)
 	mi := newMediaInfoHandler(http.NotFoundHandler(), fsys, vm)
 	if probe != nil {
 		mi.probe = probe

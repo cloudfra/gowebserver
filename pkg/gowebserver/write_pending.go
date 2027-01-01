@@ -334,6 +334,16 @@ func (q *writeQueue) Pending(scope any, dir string) []pendingStatus {
 	return out
 }
 
+// deleting reports whether the item name of the folder dir has a delete
+// queued in scope, a running commit included: the entry still stands
+// where it is, and its move to the trash comes.
+func (q *writeQueue) deleting(scope any, dir, name string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	_, ok := q.pending[pendingKey{scope: scope, dir: dir, name: name}]
+	return ok
+}
+
 // Close commits all pending now and waits for them, at most
 // writeQueueCloseWait; a later Enqueue is refused (pendingStateStopping).
 func (q *writeQueue) Close() {
