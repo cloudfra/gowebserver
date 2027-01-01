@@ -10,6 +10,7 @@ Go Web Server is a static file HTTP/HTTPS server that can serve content from loc
 
 ```bash
 make all              # Build binaries for all platforms
+make all CHECK_ALL=1 # Link every platform, keep nothing (what CI builds)
 make clean            # Clean build artifacts
 make test             # Run unit tests with race detection
 make test-10          # Run tests 10 times (CI standard)

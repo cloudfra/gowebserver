@@ -127,7 +127,14 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - name: Build Binaries
-        run: make all -j"$(nproc)"
+        # CHECK_ALL=1 links every platform of ALL_PLATFORMS to /dev/null, so
+        # the check that each one still compiles and links writes none of the
+        # executables plain `make all` left in build/bin/ on every push to
+        # main - 3.9 GB of gowebserver this job has no reader for, since it
+        # neither publishes them nor puts them in a container, and which the
+        # next run's `actions/checkout` removed with `git clean -ffdx`.
+        # See BIN_OUT in Makefile_build.mk.
+        run: make all -j"$(nproc)" CHECK_ALL=1
 
   build-windows:
     name: "Build Windows"
