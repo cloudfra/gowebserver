@@ -35,8 +35,5 @@ monitoring:
     path: /metrics
   trace:
     enabled: false
-upload:
-  source: /gowebserver/upload
-  endpoint: /upload
 debug:
   endpoint: /debug

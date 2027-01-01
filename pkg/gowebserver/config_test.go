@@ -77,10 +77,6 @@ func TestPopulatedConfig(t *testing.T) {
 				URI:     "remotehost",
 			},
 		},
-		Upload: Serve{
-			Source:   "/home/upload",
-			Endpoint: "/postage",
-		},
 		FFmpeg: FFmpeg{
 			AcceptLicense:   true,
 			Path:            "/usr/bin/ffmpeg",
@@ -95,6 +91,7 @@ func TestPopulatedConfig(t *testing.T) {
 			Enabled:        true,
 			AllowedOrigins: []string{"https://files.example.com"},
 			Delete:         WriteDelete{Enabled: true},
+			Upload:         WriteUpload{Enabled: true, MaxBytes: 1 << 20},
 			Rename: WriteRename{
 				Enabled: true,
 				Zone:    "Europe/Paris",
@@ -166,10 +163,6 @@ func TestNoDefaultConfig(t *testing.T) {
 				URI:     "somewhere",
 			},
 		},
-		Upload: Serve{
-			Source:   "dropsite",
-			Endpoint: "/upload.jspx",
-		},
 	}
 
 	if diff := cmp.Diff(want, got, gowsTesting.IgnoreCarriageReturns()); diff != "" {
@@ -224,10 +217,6 @@ func TestPopulatedYamlConfig(t *testing.T) {
 			},
 		},
 
-		Upload: Serve{
-			Source:   "/home/upload",
-			Endpoint: "/postage",
-		},
 		FFmpeg: FFmpeg{
 			AcceptLicense:   true,
 			Path:            "/usr/bin/ffmpeg",
@@ -242,6 +231,7 @@ func TestPopulatedYamlConfig(t *testing.T) {
 			Enabled:        true,
 			AllowedOrigins: []string{"https://files.example.com"},
 			Delete:         WriteDelete{Enabled: true},
+			Upload:         WriteUpload{Enabled: true, MaxBytes: 1 << 20},
 			Rename: WriteRename{
 				Enabled: true,
 				Zone:    "Europe/Paris",
@@ -308,14 +298,10 @@ func TestDefaultConfiguration(t *testing.T) {
 				URI:     "",
 			},
 		},
-		Upload: Serve{
-			Source:   "uploaded-files",
-			Endpoint: "/upload.asp",
-		},
 		Thumbnails: Thumbnails{
 			Enabled: true,
 		},
-		Write:  Write{Delete: WriteDelete{Undo: 15 * time.Second}},
+		Write:  Write{Delete: WriteDelete{Undo: 15 * time.Second}, Upload: WriteUpload{}},
 		WebDAV: WebDAV{Path: webDAVDefaultPath},
 	}
 
@@ -342,6 +328,10 @@ func TestMovedSettings(t *testing.T) {
 		"both": {
 			yaml: "debug: false\nmonitoring:\n  debugEndpoint: /x\n",
 			want: []string{`"debug: false"`, `"endpoint: /x"`},
+		},
+		"upload:": {
+			yaml: "upload:\n  source: /here\n  endpoint: /there\n",
+			want: []string{`the upload page is gone; "upload:" is now "write:" with "upload:" under it`},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -374,7 +364,7 @@ func TestWriteConfigDefaultsOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff(Write{Delete: WriteDelete{Undo: 15 * time.Second}}, got.Write); diff != "" {
+	if diff := cmp.Diff(Write{Delete: WriteDelete{Undo: 15 * time.Second}, Upload: WriteUpload{}}, got.Write); diff != "" {
 		t.Errorf("default Write mismatch (-want +got):\n%s", diff)
 	}
 	if got.Write.DeleteOn() {
