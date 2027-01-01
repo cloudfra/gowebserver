@@ -50,7 +50,7 @@ func uploadTestSetup(t *testing.T, dir string, cfg Write) *writeSetup {
 // uploadTestServer serves dir with the setup ws.
 func uploadTestServer(t *testing.T, dir string, ws *writeSetup) *httptest.Server {
 	t.Helper()
-	h, closeFS, err := newHandlerFromFS(dir, nil, nil, nil, ws)
+	h, closeFS, err := newHandlerFromFS(dir, nil, nil, nil, ws, nil)
 	require.NoError(t, err)
 	ts := httptest.NewServer(h)
 	t.Cleanup(func() {
