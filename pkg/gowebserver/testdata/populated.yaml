@@ -3,6 +3,7 @@ qrcode: true
 serve:
   - source: /home/folder
     endpoint: /serving
+dataDir: /var/lib/gowebserver
 http:
   port: 1000
 https:

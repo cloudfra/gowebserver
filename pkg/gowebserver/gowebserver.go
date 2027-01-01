@@ -90,6 +90,9 @@ func runApplication(wait func()) error {
 
 	slog.Debug("config", "config", conf)
 
+	if err := createDataDir(conf); err != nil {
+		return err
+	}
 	checkError(createCertificate(conf))
 
 	httpServer, err := New(conf)

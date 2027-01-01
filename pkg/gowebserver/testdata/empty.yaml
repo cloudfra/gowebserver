@@ -1,6 +1,7 @@
 verbose: false
 qrcode: false
 serve: []
+dataDir: ""
 http:
   port: 0
 https:
