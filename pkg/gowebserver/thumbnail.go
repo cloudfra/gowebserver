@@ -521,17 +521,19 @@ func (t *thumbnailer) rememberUnsupported(key string) {
 // handler serves thumbnails for files in fsys and passes every other
 // request to base. source names what fsys serves (its ufs URI): the store
 // is shared by every served filesystem and outlives the server, so each
-// source's thumbnails are kept apart.
-func (t *thumbnailer) handler(base http.Handler, fsys fs.FS, source string) http.Handler {
+// source's thumbnails are kept apart. ws is the mount's write setup, nil
+// when writes are off.
+func (t *thumbnailer) handler(base http.Handler, fsys fs.FS, source string, ws *writeSetup) http.Handler {
 	sum := sha256.Sum256([]byte(source))
-	return &thumbnailHandler{t: t, base: base, fsys: fsys, source: hex.EncodeToString(sum[:8])}
+	return &thumbnailHandler{t: t, base: base, fsys: fsys, ws: ws, source: hex.EncodeToString(sum[:8])}
 }
 
 type thumbnailHandler struct {
 	t      *thumbnailer
 	base   http.Handler
 	fsys   fs.FS
-	source string // hash of the served filesystem's URI
+	ws     *writeSetup // the mount's write setup, nil when writes are off
+	source string      // hash of the served filesystem's URI
 }
 
 // thumbnail is a generated thumbnail, or a failed one (data nil).
@@ -563,6 +565,14 @@ func (h *thumbnailHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	info, err := fs.Stat(h.fsys, name)
 	if err != nil || info.IsDir() {
+		h.base.ServeHTTP(w, r)
+		return
+	}
+	if video && h.ws.deleting(name) {
+		// ffmpeg opening the video could hold it against the queued
+		// move to the trash, so no frame until the delete commits or is
+		// undone; the page gets the file itself, as for a video that
+		// makes no thumbnail.
 		h.base.ServeHTTP(w, r)
 		return
 	}
@@ -975,8 +985,10 @@ type videoFrame struct {
 // to what spec needs. When spec is a WebP ffmpeg can make by itself (see
 // thumbnailSpec.direct), it makes the whole thumbnail in the same run,
 // and that's returned as whole instead.
-// Files on local disk are passed by path so ffmpeg can seek.
-// Others, inside archives, are piped in, which works for streamable
+// The video is piped to ffmpeg rather than named to it: ffmpeg opens
+// what it is given a path to without delete sharing, which stops a
+// delete from moving the file to the Recycle Bin, while the server's
+// own handles share deletion. The pipe works for streamable
 // containers; when it doesn't (an MP4 with its index at the end, the
 // usual layout), the file is copied to a temporary file up to
 // thumbnailMaxVideoCopy bytes.
@@ -1020,13 +1032,8 @@ func (h *thumbnailHandler) videoFrame(ctx context.Context, name string, spec *th
 		return nil, nil, err
 	}
 	info, statErr := f.Stat()
-	localPath, local := localFilePath(f, info)
 	if err := f.Close(); err != nil {
 		slog.Error("failed to close video after thumbnailing", "path", name, "error", err)
-	}
-	if local {
-		fr, err := h.ffmpegFrames(ctx, localPath, "", grab)
-		return fr.img, fr.whole, err
 	}
 
 	fr, err := h.ffmpegFrames(ctx, "pipe:0", name, grab)

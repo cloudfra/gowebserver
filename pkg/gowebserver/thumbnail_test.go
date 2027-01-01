@@ -154,7 +154,7 @@ func newTestThumbnailHandler(t *testing.T, fsys fs.FS, ffmpegPath string) (http.
 			t.Errorf("close: %v", err)
 		}
 	})
-	return th.handler(base, fsys, "test:"), &baseCalls
+	return th.handler(base, fsys, "test:", nil), &baseCalls
 }
 
 func thumbGet(t *testing.T, h http.Handler, target string, header http.Header) *httptest.ResponseRecorder {
@@ -441,7 +441,7 @@ func TestThumbnailStore(t *testing.T) {
 		return matches
 	}
 
-	h := th.handler(base, fsys, "/srv/photos")
+	h := th.handler(base, fsys, "/srv/photos", nil)
 	rec := thumbGet(t, h, "/photos/a.jpg?width=20&height=20&fit=cover", nil)
 	decodeThumb(t, rec)
 
@@ -456,7 +456,7 @@ func TestThumbnailStore(t *testing.T) {
 	}
 
 	// Another served filesystem with a file at the same path has its own.
-	thumbGet(t, th.handler(base, fsys, "/srv/other"), "/photos/a.jpg?width=20&height=20&fit=cover", nil)
+	thumbGet(t, th.handler(base, fsys, "/srv/other", nil), "/photos/a.jpg?width=20&height=20&fit=cover", nil)
 	if n := len(stored(th, "*/photos/a.jpg/20x20-cover@*")); n != 2 {
 		t.Errorf("%d thumbnails for two served filesystems, want 2", n)
 	}
@@ -466,7 +466,7 @@ func TestThumbnailStore(t *testing.T) {
 	// the photo.
 	open()
 	defer closeStore()
-	h = th.handler(base, fsys, "/srv/photos")
+	h = th.handler(base, fsys, "/srv/photos", nil)
 	opens := fsys.opens.Load()
 	if again := thumbGet(t, h, "/photos/a.jpg?width=20&height=20&fit=cover", nil); !bytes.Equal(again.Body.Bytes(), rec.Body.Bytes()) {
 		t.Error("thumbnail changed across a restart")
@@ -499,7 +499,7 @@ func TestThumbnailStoreMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decodeThumb(t, thumbGet(t, th.handler(http.NotFoundHandler(), fsys, "test:"), "/a.jpg?width=10", nil))
+	decodeThumb(t, thumbGet(t, th.handler(http.NotFoundHandler(), fsys, "test:", nil), "/a.jpg?width=10", nil))
 	if err := th.close(); err != nil {
 		t.Fatal(err)
 	}
@@ -810,7 +810,7 @@ func TestThumbnailVideo(t *testing.T) {
 		}
 	})
 
-	t.Run("local file by path", func(t *testing.T) {
+	t.Run("local file piped too", func(t *testing.T) {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "clip.mp4"), []byte("not really a video"), 0o600); err != nil {
 			t.Fatal(err)
@@ -818,11 +818,14 @@ func TestThumbnailVideo(t *testing.T) {
 		bin, argsFile := fakeFFmpeg(t, stripes(64, 36), "00:00:20.00")
 		h, _ := newTestThumbnailHandler(t, os.DirFS(dir), bin)
 		decodeThumb(t, thumbGet(t, h, "/clip.mp4?width=32&height=32", nil))
+		// What ffmpeg opens by path has no delete sharing on Windows, which
+		// stops a delete from moving the file, so the video is piped even
+		// when it stands on local disk.
 		args := readAt(t, argsFile)
-		if !strings.Contains(string(args), "-i "+filepath.Join(dir, "clip.mp4")) {
-			t.Errorf("ffmpeg args %q: want the file's path so ffmpeg can seek", args)
+		if !strings.Contains(string(args), "-i pipe:0") {
+			t.Errorf("ffmpeg args %q: want the file piped to stdin", args)
 		}
-		if runs := frameArgs(t, argsFile); len(runs) != 1 || !strings.Contains(runs[0], "-ss 10.000 -i ") {
+		if runs := frameArgs(t, argsFile); len(runs) != 1 || !strings.Contains(runs[0], "-ss 10.000 -i pipe:0") {
 			t.Errorf("frame runs %q: want one at 10s", runs)
 		}
 		// The video's length wasn't needed, so it wasn't asked for.
@@ -866,9 +869,13 @@ func TestThumbnailVideo(t *testing.T) {
 		noFrameExcept(t, bin, "-ss 1.000 ")
 		h, _ := newTestThumbnailHandler(t, os.DirFS(dir), bin)
 		decodeThumb(t, thumbGet(t, h, "/clip.mp4?width=32", nil))
+		// An unknown length through a pipe sends the caller to a temporary
+		// copy, which is then read by its own path.
 		runs := frameArgs(t, argsFile)
-		if len(runs) != 2 || !strings.Contains(runs[0], "-ss 10.000 ") || !strings.Contains(runs[1], "-ss 1.000 ") {
-			t.Errorf("frame runs %q: want 10s, then a second in", runs)
+		if len(runs) != 3 || !strings.Contains(runs[0], "-ss 10.000 -i pipe:0") ||
+			!strings.Contains(runs[1], "-ss 10.000 -i ") || !strings.Contains(runs[1], "gowebserver-video-") ||
+			!strings.Contains(runs[2], "-ss 1.000 -i ") || !strings.Contains(runs[2], "gowebserver-video-") {
+			t.Errorf("frame runs %q: want 10s piped, then 10s and a second in from a copy", runs)
 		}
 	})
 
@@ -920,5 +927,30 @@ func TestParseThumbnailSpec(t *testing.T) {
 	}
 	if a.key() == b.key() {
 		t.Error("different fits share a cache key")
+	}
+}
+
+// TestThumbnailVideoPendingDelete: while a video's delete waits in the
+// queue, its thumbnail isn't made: ffmpeg opening the video could hold it
+// against the move to the trash. The page gets the file itself.
+func TestThumbnailVideoPendingDelete(t *testing.T) {
+	video := fstest.MapFS{"clip.mp4": {Data: []byte("not really a video")}}
+	bin, argsFile := fakeFFmpeg(t, stripes(64, 36), "00:00:20.00")
+	h, baseCalls := newTestThumbnailHandler(t, video, bin)
+	ws := &writeSetup{queue: newWriteQueue(realClock{})}
+	if st := ws.queue.Enqueue(ws, "", "clip.mp4", time.Hour, func() writeResult {
+		return writeResult{OK: true}
+	}); st.State != pendingStatePending {
+		t.Fatalf("enqueue state %q, want pending", st.State)
+	}
+	h.(*thumbnailHandler).ws = ws
+	if rec := thumbGet(t, h, "/clip.mp4?width=32", nil); rec.Code != http.StatusOK {
+		t.Errorf("status = %d, want the video itself", rec.Code)
+	}
+	if n := baseCalls.Load(); n != 1 {
+		t.Errorf("the video itself was served %d times, want once", n)
+	}
+	if n := ffmpegRuns(t, argsFile); n != 0 {
+		t.Errorf("ffmpeg ran %d times over a video whose delete is queued, want none", n)
 	}
 }

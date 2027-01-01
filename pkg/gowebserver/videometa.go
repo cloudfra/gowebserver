@@ -582,6 +582,11 @@ const videoProbesAtOnce = 2
 // isn't tried again until thumbnailUnsupportedFor has passed.
 var errVideoUnreadable = errors.New("videometa: ffmpeg can't read this video")
 
+// errVideoPendingDelete is the error for leaving a video whose delete is
+// queued alone until its move to the trash commits or is undone: ffmpeg
+// opening it would hold it against that move.
+var errVideoPendingDelete = errors.New("videometa: a delete of this video is queued")
+
 // probeResult is what ffmpeg said about a video: its description, or
 // that it couldn't read it (until a time).
 type probeResult struct {
@@ -599,6 +604,7 @@ type videoMetaHandler struct {
 	source string         // hash of the served filesystem's URI, as thumbnailHandler's
 	t      *thumbnailer   // nil when thumbnails, and so sprites, are off
 	ff     *ffmpeg.FFmpeg // nil when ffmpeg is unavailable
+	ws     *writeSetup    // the mount's write setup, nil when writes are off
 
 	probes   singleflight.Group
 	probeSem chan struct{}
@@ -607,10 +613,10 @@ type videoMetaHandler struct {
 	info     map[string]probeResult // probes, by video version
 }
 
-func newVideoMetaHandler(base http.Handler, fsys fs.FS, source string, t *thumbnailer, ff *ffmpeg.FFmpeg) *videoMetaHandler {
+func newVideoMetaHandler(base http.Handler, fsys fs.FS, source string, t *thumbnailer, ff *ffmpeg.FFmpeg, ws *writeSetup) *videoMetaHandler {
 	sum := sha256.Sum256([]byte(source))
 	return &videoMetaHandler{
-		base: base, fsys: fsys, source: hex.EncodeToString(sum[:8]), t: t, ff: ff,
+		base: base, fsys: fsys, source: hex.EncodeToString(sum[:8]), t: t, ff: ff, ws: ws,
 		probeSem: make(chan struct{}, videoProbesAtOnce),
 		docs:     map[string][]byte{}, info: map[string]probeResult{},
 	}
@@ -869,7 +875,7 @@ func (h *videoMetaHandler) probe(ctx context.Context, name string, info fs.FileI
 		if errors.Is(err, ffmpeg.ErrNotStarted) && h.t != nil {
 			h.t.ffmpegFailed(err)
 		}
-		if errors.Is(err, ffmpeg.ErrNotStarted) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || ctx.Err() != nil {
+		if errors.Is(err, ffmpeg.ErrNotStarted) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, errVideoPendingDelete) || ctx.Err() != nil {
 			return nil, err // not the video's fault: try again next time
 		}
 		if err != nil {
@@ -913,6 +919,9 @@ func hashHex(s string) string {
 // or else piped to it. It's timed with the thumbnails' ffmpeg runs when
 // there's a thumbnailer.
 func (h *videoMetaHandler) withVideoInput(ctx context.Context, name string, info fs.FileInfo, operation string, fn func(ctx context.Context, input string, stdin io.Reader) error) (err error) {
+	if h.ws.deleting(name) {
+		return errVideoPendingDelete
+	}
 	f, err := h.fsys.Open(name)
 	if err != nil {
 		return err

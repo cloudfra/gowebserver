@@ -123,7 +123,9 @@ function modeNear(el, margin) {
 // shows its state.
 function modeMark(el) {
   var e = modeEntry(el);
-  if (!e) return;
+  // A file still going up (upload.js) isn't in the folder: nothing to
+  // select, and no facts to show.
+  if (!e || e.up) return;
   if (!el._selCheck || el._selCheck.parentNode !== el) {
     var check = doc.createElement('span');
     check.className = 'sel-check';
@@ -342,10 +344,12 @@ function modeKeep(k) {
   if (Math.abs(dy) >= 1) scrollTo(scrollX, scrollY + dy);
 }
 
-// Toggles the item named; returns whether it's selected now. A
-// tombstone's item can't be.
+// Toggles the item named; returns whether it's selected now. A tombstone's
+// item can't be, nor a file still going up (upload.js), which the folder
+// doesn't have yet.
 function toggle(name) {
-  if (!modeOn || tombstones.has(name)) return false;
+  var e = typeof entryNamed === 'function' ? entryNamed(name) : null;
+  if (!modeOn || tombstones.has(name) || (e && e.up)) return false;
   var on = !selected.has(name);
   if (on) selected.add(name); else selected.delete(name);
   modeLast = name;
@@ -370,7 +374,7 @@ function selectRange(from, to) {
   if (b < 0) return;
   if (a < 0) a = b;
   for (i = Math.min(a, b); i <= Math.max(a, b); i++) {
-    if (!tombstones.has(order[i].name)) selected.add(order[i].name);
+    if (!tombstones.has(order[i].name) && !order[i].up) selected.add(order[i].name);
   }
   modeRepaint();
   var last = elementsFor(to);
@@ -398,7 +402,7 @@ function selectAll() {
   if (!modeOn) return;
   [vis.files, vis.videos, vis.photos].forEach(function (list) {
     for (var i = 0; i < list.length; i++) {
-      if (!tombstones.has(list[i].name)) selected.add(list[i].name);
+      if (!tombstones.has(list[i].name) && !list[i].up) selected.add(list[i].name);
     }
   });
   modeRepaint();

@@ -21,9 +21,6 @@ monitoring:
   trace:
     enabled: true
     uri: remotehost
-upload:
-  source: /home/upload
-  endpoint: /postage
 ffmpeg:
   acceptLicense: true
   path: /usr/bin/ffmpeg
@@ -43,6 +40,9 @@ write:
   delete:
     enabled: true
     undo: 0s
+  upload:
+    enabled: true
+    maxBytes: 1048576
   rename:
     enabled: true
     zone: Europe/Paris

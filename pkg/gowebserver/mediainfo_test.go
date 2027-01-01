@@ -38,7 +38,7 @@ import (
 func mediaInfoOf(t *testing.T, name string, data []byte) *mediaInfo {
 	t.Helper()
 	fsys := fstest.MapFS{name: {Data: data, ModTime: time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)}}
-	h := newMediaInfoHandler(http.NotFoundHandler(), fsys, newVideoMetaHandler(http.NotFoundHandler(), fsys, "mem", nil, nil))
+	h := newMediaInfoHandler(http.NotFoundHandler(), fsys, newVideoMetaHandler(http.NotFoundHandler(), fsys, "mem", nil, nil, nil))
 	info, err := fs.Stat(fsys, name)
 	if err != nil {
 		t.Fatal(err)
@@ -298,7 +298,7 @@ func TestMediaInfoWithoutSeeking(t *testing.T) {
 		"huge.mp4": {Data: testMP4(mediaInfoSkipMax + 1)},
 		"p.heic":   {Data: testHEIF(photoExif())},
 	}}
-	h := newMediaInfoHandler(http.NotFoundHandler(), fsys, newVideoMetaHandler(http.NotFoundHandler(), fsys, "mem", nil, nil))
+	h := newMediaInfoHandler(http.NotFoundHandler(), fsys, newVideoMetaHandler(http.NotFoundHandler(), fsys, "mem", nil, nil, nil))
 	build := func(name string) *mediaInfo {
 		info, err := fs.Stat(fsys.FS, name)
 		if err != nil {

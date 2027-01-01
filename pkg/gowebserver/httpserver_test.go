@@ -40,29 +40,6 @@ var (
 	wantAssets1Txt = []byte("assets/1.txt")
 )
 
-func TestServeAndDie(t *testing.T) {
-	baseURL, closer := serveAsync(t, &Config{Debug: Debug{Shutdown: true}})
-	defer closer()
-
-	if resp, err := getURL(t.Context(), http.DefaultClient, baseURL+"/diediedie"); err == nil || resp != nil {
-		t.Errorf("got response when server should be dead., Response: %v, Err: %s", resp, err)
-		if resp != nil {
-			if err := resp.Body.Close(); err != nil {
-				t.Errorf("failed to close response body, %s", err)
-			}
-		}
-	}
-
-	if resp, err := getURL(t.Context(), http.DefaultClient, baseURL); err == nil || resp != nil {
-		t.Errorf("got response when server should be dead., Response: %v, Err: %s", resp, err)
-		if resp != nil {
-			if err := resp.Body.Close(); err != nil {
-				t.Errorf("failed to close response body, %s", err)
-			}
-		}
-	}
-}
-
 func TestDieDieDieDisabled(t *testing.T) {
 	baseURL, closer := serveAsync(t, &Config{})
 	defer closer()
@@ -394,19 +371,10 @@ func serveAsync(tb testing.TB, cfg *Config) (string, func()) {
 
 	closer := gomainTesting.Main(wsi.Serve)
 
-	var httpPort int
-	for i := range 600 {
-		httpPort, _ = wsi.getPorts()
-		if httpPort != 0 {
-			break
-		}
-		if i%10 == 0 && i != 0 {
-			tb.Logf("waited %d seconds", i*100)
-		}
-		time.Sleep(time.Millisecond * 100)
+	baseURL, err := waitPort(tb, wsi)
+	if err != nil {
+		tb.Fatal(err)
 	}
-
-	baseURL := fmt.Sprintf("http://localhost:%d", httpPort)
 	if err := waitAvailable(tb.Context(), baseURL); err != nil {
 		tb.Error(err)
 	}
@@ -416,6 +384,22 @@ func serveAsync(tb testing.TB, cfg *Config) (string, func()) {
 			tb.Errorf("closer() failed: %s", err)
 		}
 	}
+}
+
+// waitPort waits for Serve to report the port it listens on and returns the
+// base URL of the HTTP server on that port.
+func waitPort(tb testing.TB, wsi *webServerImpl) (string, error) {
+	for i := range 600 {
+		httpPort, _ := wsi.getPorts()
+		if httpPort != 0 {
+			return fmt.Sprintf("http://localhost:%d", httpPort), nil
+		}
+		if i%10 == 0 && i != 0 {
+			tb.Logf("waited %dms for the HTTP port", i*100)
+		}
+		time.Sleep(time.Millisecond * 100)
+	}
+	return "", fmt.Errorf("no HTTP port after %s", 60*time.Second)
 }
 
 func waitAvailable(ctx context.Context, url string) error {

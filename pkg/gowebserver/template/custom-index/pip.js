@@ -11,7 +11,11 @@
 // at its own ratio, from MIN on its long side up to a quarter of the
 // window (half its width and half its height); the one touched comes to
 // the front. A video plays on, muted, with play/pause; every one has
-// close, and Escape in it closes it. Its controls show while the pointer
+// close and full screen, and Escape in it closes it. Full screen hands
+// the item to the slideshow (its bar button, a double click on the PIP,
+// or F in it); the PIP is gone and the rest fall away, and closing the
+// slideshow shrinks back into the item's tile, not into the PIP. Its
+// controls show while the pointer
 // or focus is on it, and always where there's no hover. It's raised: a
 // soft two-layer shadow and a lift of a couple of pixels ease in as it
 // comes free, a little deeper while it's held (.raised, .dragging in
@@ -29,6 +33,8 @@
 // it takes to spring back to its own shape (or into the tile).
 var PIP_TEAR_PX = 24, PIP_SNAP_MS = 140;
 var PIP_SPRING = 'cubic-bezier(.34,1.56,.64,1)';
+// How long the others take to fall away when one goes full screen.
+var PIP_FALL_MS = 180;
 var PIP_SIZES = [256, 512, 1024], PIP_DPR = Math.min(window.devicePixelRatio || 1, 2);
 
 // The file at url's picture, at least w by h CSS pixels, at its own
@@ -114,6 +120,53 @@ function pips() {
     list.splice(i, 1);
     release(p);
     p.el.remove();
+  }
+
+  // Takes the one that goes full screen into the slideshow, and the rest
+  // fall away: they dim and tip over, and go. Closing the slideshow
+  // shrinks back into the item's grid tile, not into the PIP, which
+  // doesn't come back.
+  function full(p) {
+    var item = p.item || (p.url ? { list: [{ url: p.url, name: p.name, video: !!p.video }], pos: 0 } : null);
+    if (!item || p.gone || list.indexOf(p) < 0 || slideshow.isOpen()) return;
+    p.gone = true;
+    list.splice(list.indexOf(p), 1);
+    fallAway();
+    var at = p.video && p.video.currentTime > 0 ? p.video.currentTime : undefined;
+    var wasPaused = p.video && p.video.paused;
+    p.el.classList.add('ready');
+    slideshow.open(item.list, item.pos, p.el, false, at);
+    if (wasPaused) {
+      // playCurrentVideo started it; pausing now calls that off, so the
+      // slide stands where the PIP left it.
+      var m = slideshow.dock && slideshow.dock.current();
+      if (m && m.tagName === 'VIDEO') m.pause();
+    }
+    release(p);
+    p.el.remove();
+  }
+
+  // The PIPs still out, none of them: away they go, tipping a little as
+  // they dim.
+  function fallAway() {
+    list.slice().forEach(function (q, k) {
+      list.splice(list.indexOf(q), 1);
+      q.gone = true;
+      var gone = function () {
+        release(q);
+        q.el.remove();
+      };
+      if (reducedMotion.matches || !q.el.animate) {
+        gone();
+        return;
+      }
+      q.el.classList.add('falling');
+      var a = q.el.animate(
+        [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'rotate(' + (k % 2 ? 8 : -8) + 'deg) translateY(24px) scale(.88)' }],
+        { duration: PIP_FALL_MS, easing: 'cubic-bezier(.4,0,.6,1)' });
+      a.onfinish = a.oncancel = gone;
+      setTimeout(gone, PIP_FALL_MS + 60);
+    });
   }
 
   // The play/pause button says what it will do.
@@ -208,7 +261,7 @@ function pips() {
   function add(source, press, e) {
     var made = source.el ? source : copy(source);
     var el = made.el, was = el.isConnected;
-    var p = { el: el, img: made.img, video: made.video, drag: null, kind: source.kind || 'strip', item: source.item || null };
+    var p = { el: el, img: made.img, video: made.video, drag: null, kind: source.kind || 'strip', item: source.item || null, url: source.url || '', name: source.name || '' };
     var r = source.rect;
     if (!r) {
       var b = el.getBoundingClientRect();
@@ -249,6 +302,9 @@ function pips() {
       p.video.addEventListener('pause', function () { playing(p); });
       bar.appendChild(p.play);
     }
+    var grow = button('pip-full', 'Full screen', '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" />');
+    grow.addEventListener('click', function () { full(p); });
+    bar.appendChild(grow);
     var x = button('pip-close close-x', 'Close', '<path class="i-x1" d="M6 6l12 12" /><path class="i-x2" d="M18 6L6 18" />');
     x.addEventListener('click', function () { close(p); });
     bar.appendChild(x);
@@ -287,11 +343,20 @@ function pips() {
     }
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
+    el.addEventListener('dblclick', function (ev) {
+      if (ev.target && ev.target.closest && (ev.target.closest('.pip-btn') || ev.target.closest('.pip-resize'))) return;
+      full(p);
+    });
     el.addEventListener('keydown', function (ev) {
-      if (ev.key !== 'Escape') return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      close(p);
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        close(p);
+      } else if (ev.key === 'f' || ev.key === 'F') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        full(p);
+      }
     });
 
     list.push(p);

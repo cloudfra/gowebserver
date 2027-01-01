@@ -52,7 +52,7 @@ func writeTestServer(t *testing.T, dir string, cfg Write, mc *monitoringContext)
 	t.Helper()
 	var ws *writeSetup
 	if cfg.Enabled {
-		ws = &writeSetup{cfg: cfg, mounts: map[string]string{"": mountReason(dir)}}
+		ws = &writeSetup{cfg: cfg, mounts: map[string]string{"": mountReason(dir)}, locals: map[string]string{"": dir}}
 	}
 	return writeTestServerSpec(t, dir, ws, mc)
 }
