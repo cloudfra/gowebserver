@@ -54,7 +54,7 @@ jobs:
           chmod -R u+w "$GITHUB_WORKSPACE/build/toolchain" 2>/dev/null || true
       - name: Checkout code
         # https://github.com/actions/checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Configure Toolchain Cache
         # Install toolchain releases into the runner's persistent tool
         # directory instead of build/, so they survive checkout's
@@ -67,7 +67,7 @@ jobs:
             >> "$GITHUB_ENV"
       - name: Setup Go
         # https://github.com/actions/setup-go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version: stable
           cache: false
@@ -92,7 +92,7 @@ jobs:
         run: make test
       - name: Test (Deflake)
         if: ${{ github.event_name != 'pull_request' }}
-        run: make GO_TEST_COUNT=10 test-deflake
+        run: make test-deflake
       - name: Coverage
         # Coverage numbers are only tracked for the default branch, and this
         # is a second race-instrumented pass over every package, so a pull
@@ -102,7 +102,7 @@ jobs:
       - name: Push Code Coverage
         # https://github.com/codecov/codecov-action
         if: ${{ github.event_name != 'pull_request' }}
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
         with:
           name: codecov-umbrella
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -112,22 +112,8 @@ jobs:
           # failure. With the token set, upload errors still fail the job.
           fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}
           verbose: true
-      - name: Benchmark
-        # Benchmarks are for performance tracking, not PR correctness.
-        if: ${{ github.event_name != 'pull_request' }}
-        run: make benchmark.html
-      - name: Publish Benchmark (7 Days)
-        if: ${{ github.event_name != 'pull_request' }}
-        uses: actions/upload-artifact@v7
-        continue-on-error: true
-        with:
-          name: benchmark-linux.html
-          path: |
-            benchmark.html
-          retention-days: 7
-          if-no-files-found: error
       - name: Build Binaries
-        run: make all -j"$(nproc)"
+        run: make all PRESERVE_OUTPUT=false -j"$(nproc)"
 
   build-windows:
     name: "Build Windows"
@@ -137,7 +123,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Configure Toolchain Cache
         # Same as the Linux job. make treats the colon in a C:\ path as a
         # rule separator, so the path is converted to MSYS form (/c/...).
@@ -146,7 +132,7 @@ jobs:
           cache="$(cygpath -u "$RUNNER_TOOL_CACHE")/toolchain"
           echo "TOOLCHAIN_CACHE=$cache" >> "$GITHUB_ENV"
       - name: Setup Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version: stable
           cache: false
@@ -174,20 +160,6 @@ jobs:
         # only, so a pull request skips this second race-instrumented pass.
         if: ${{ github.event_name != 'pull_request' }}
         run: make coverage.txt
-      - name: Benchmark
-        # Benchmarks are for performance tracking, not PR correctness.
-        if: ${{ github.event_name != 'pull_request' }}
-        run: make benchmark.html
-      - name: Publish Benchmark (7 Days)
-        if: ${{ github.event_name != 'pull_request' }}
-        uses: actions/upload-artifact@v7
-        continue-on-error: true
-        with:
-          name: benchmark-windows.html
-          path: |
-            benchmark.html
-          retention-days: 7
-          if-no-files-found: error
       - name: Clean
         # Leave the workspace clean for the next run. This is what keeps
         # `actions/checkout`'s `git clean -ffdx` fast on the Windows

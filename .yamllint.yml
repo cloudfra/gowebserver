@@ -22,3 +22,7 @@ rules:
     check-keys: false
   # No YAML in this repo uses a "---" document-start marker.
   document-start: disable
+  # Fits an action pinned to a commit with its version in a comment, which
+  # Dependabot only updates on the same line.
+  line-length:
+    max: 110

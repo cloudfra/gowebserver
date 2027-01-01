@@ -42,7 +42,7 @@ jobs:
           chmod -R u+w "$GITHUB_WORKSPACE/build/toolchain" 2>/dev/null || true
       - name: Checkout code
         # https://github.com/actions/checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Configure Toolchain Cache
         # The same runner tool directory as deploy.yaml, so the release
         # reuses the toolchain CI already installed. See TOOLCHAIN_CACHE in
@@ -52,7 +52,7 @@ jobs:
             >> "$GITHUB_ENV"
       - name: Setup Go
         # https://github.com/actions/setup-go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version: stable
           cache: false
@@ -76,11 +76,14 @@ jobs:
         run: make all -j"$(nproc)"
       - name: Release Package
         run: make build/packages/release.tar.gz
+      - name: Checksums
+        # After the package, which packs every file in build/release/.
+        run: make build/release/SHA256SUMS
       - name: Create Release
         # https://github.com/softprops/action-gh-release
         # The globs pick up every app in ALL_APPS, so the list needs no
         # per-project edits.
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5  # v3.1.1
         with:
           generate_release_notes: true
           draft: false
@@ -88,14 +91,27 @@ jobs:
           files: |
             LICENSE
             build/packages/release.tar.gz
+            build/release/SHA256SUMS
             build/release/*-darwin_arm64
             build/release/*-linux_amd64
             build/release/*-linux_arm64
             build/release/*-windows_amd64.exe
             build/release/*-windows_arm64.exe
+      - name: Keep Files for the Bucket
+        # https://github.com/actions/upload-artifact
+        if: ${{ vars.RELEASE_BUCKET != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: release-files
+          path: |
+            build/packages/release.tar.gz
+            build/release/SHA256SUMS
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
       - name: Set up Docker Buildx (Scan)
         # https://github.com/docker/setup-buildx-action
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
       - name: Scan Container Image
         # Builds a local single-arch image with --load purely so trivy has
         # something to scan; independent of the multi-arch push below, which
@@ -104,24 +120,60 @@ jobs:
         run: make scan-images
       - name: Login to GitHub Container Registry
         # https://github.com/docker/login-action#github-packages-docker-registry
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Login to Docker Hub
         # https://github.com/docker/login-action#github-packages-docker-registry
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_TOKEN }}
       - name: Set up QEMU
         # https://github.com/docker/setup-qemu-action
-        uses: docker/setup-qemu-action@v4
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
       - name: Set up Docker Buildx
         # https://github.com/docker/setup-buildx-action
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
       - name: Push Images
         run: |
           make DOCKER_PUSH=--push REGISTRY=docker.io/cloudfra images
           make DOCKER_PUSH=--push REGISTRY=ghcr.io/cloudfra images
+
+  publish-bucket:
+    # Optional: see "Verifying a release" in README.md for the variables.
+    name: "Publish to Bucket"
+    if: ${{ vars.RELEASE_BUCKET != '' }}
+    needs: [build-release]
+    runs-on: ["self-hosted", "linux"]
+    permissions:
+      contents: read
+      # For the token that Google exchanges for one of its own.
+      id-token: write
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        # https://github.com/actions/checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Download Release Files
+        # https://github.com/actions/download-artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: release-files
+          path: build
+      - name: Sign in to Google Cloud
+        # https://github.com/google-github-actions/auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77  # v3.1.0
+        with:
+          workload_identity_provider: >-
+            ${{ vars.RELEASE_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.RELEASE_SERVICE_ACCOUNT }}
+      - name: Install the Google Cloud CLI
+        # https://github.com/google-github-actions/setup-gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db  # v3.0.1
+      - name: Publish
+        env:
+          RELEASE_BUCKET: ${{ vars.RELEASE_BUCKET }}
+        run: ./scripts/template-go/publish-release.sh

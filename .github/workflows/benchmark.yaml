@@ -1,0 +1,136 @@
+# Copyright 2026 Cloudfra
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: Benchmark
+
+# Benchmarks are expensive but run on every submit (push to main) and can be
+# requested manually. They are kept out of pull-request CI so PRs stay fast.
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark-linux:
+    name: "Benchmark Linux"
+    runs-on: ["self-hosted", "linux"]
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - name: Fix mod cache permissions
+        run: |
+          chmod -R u+w "$GITHUB_WORKSPACE/build/toolchain" 2>/dev/null || true
+      - name: Checkout code
+        # https://github.com/actions/checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Configure Toolchain Cache
+        # Install toolchain releases into the runner's persistent tool
+        # directory instead of build/, so they survive checkout's
+        # `git clean -ffdx` and the Clean step below and are installed once
+        # per runner. Projects made from template-go share it, and only
+        # install the versions they pin that are not there yet. See
+        # TOOLCHAIN_CACHE in Makefile_core.mk.
+        run: |
+          echo "TOOLCHAIN_CACHE=$RUNNER_TOOL_CACHE/toolchain" \
+            >> "$GITHUB_ENV"
+      - name: Setup Go
+        # https://github.com/actions/setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Prepare CI
+        run: ./scripts/prepare-ci.sh
+      - name: Clean
+        run: make clean
+      - name: Build Assets
+        run: make assets testassets
+      - name: Download Dependencies
+        run: make deps
+      - name: Install Toolchain
+        run: make tools -j"$(nproc)"
+      - name: Benchmark
+        run: make benchmark.html
+      - name: Publish Benchmark (7 Days)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        continue-on-error: true
+        with:
+          name: benchmark-linux.html
+          path: |
+            benchmark.html
+          retention-days: 7
+          if-no-files-found: error
+
+  benchmark-windows:
+    name: "Benchmark Windows"
+    runs-on: ["self-hosted", "windows"]
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Configure Toolchain Cache
+        # Same as the Linux job. make treats the colon in a C:\ path as a
+        # rule separator, so the path is converted to MSYS form (/c/...).
+        shell: bash
+        run: |
+          cache="$(cygpath -u "$RUNNER_TOOL_CACHE")/toolchain"
+          echo "TOOLCHAIN_CACHE=$cache" >> "$GITHUB_ENV"
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Initialize CI
+        shell: powershell
+        run: ./scripts/Initialize-CI.ps1
+      - name: System Information
+        run: make system-info
+      - name: Clean
+        run: make clean
+      - name: Build Assets
+        run: make assets testassets
+      - name: Download Dependencies
+        run: make deps
+      - name: Install Toolchain
+        run: make tools -j"$(nproc)"
+      - name: Benchmark
+        run: make benchmark.html
+      - name: Publish Benchmark (7 Days)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        continue-on-error: true
+        with:
+          name: benchmark-windows.html
+          path: |
+            benchmark.html
+          retention-days: 7
+          if-no-files-found: error
+      - name: Clean
+        # Leave the workspace clean for the next run. This is what keeps
+        # `actions/checkout`'s `git clean -ffdx` fast on the Windows
+        # self-hosted runner: without it, a previous build leaves the read-only
+        # Go toolchain/module cache under build/ and the next checkout's
+        # `git clean -ffdx` must delete those read-only files (hundreds of
+        # "access denied", over a minute). `make clean` handles them with
+        # `-chmod -R +w build/` before `rm -rf build/`. `if: always()` makes it
+        # run even when an earlier step failed, so a failed build still leaves
+        # a clean workspace instead of poisoning the next checkout.
+        if: always()
+        run: make clean

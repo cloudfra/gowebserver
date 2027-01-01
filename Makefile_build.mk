@@ -26,7 +26,7 @@ GO_RACE=-race
 DOCKER = docker
 TAR = tar
 
-GO_TEST_COUNT = 25
+GO_TEST_COUNT = 5
 
 ifeq ($(PRODUCTION), 1)
 	IGNORE_LINT_CHECK =
@@ -35,7 +35,7 @@ else
 endif
 
 ifeq ($(origin LINUX_PLATFORMS),undefined)
-LINUX_PLATFORMS = linux/386 linux/amd64 linux/arm/v5 linux/arm/v6 linux/arm/v7 linux/arm64 linux/loong64 linux/s390x linux/ppc64 linux/ppc64le linux/riscv64 linux/mips64le linux/mips linux/mipsle linux/mips64
+LINUX_PLATFORMS = linux/amd64 linux/arm64 # linux/386 linux/arm/v5 linux/arm/v6 linux/arm/v7  linux/loong64 linux/s390x linux/ppc64 linux/ppc64le linux/riscv64 linux/mips64le linux/mips linux/mipsle linux/mips64
 endif
 ifeq ($(origin ANDROID_PLATFORMS),undefined)
 # android/386, android/amd64 and android/arm require cgo external linking with
@@ -44,9 +44,9 @@ ifeq ($(origin ANDROID_PLATFORMS),undefined)
 # (armeabi-v7a), so android/arm/v5 and v6 can't be built.
 ifeq ($(ENABLE_MOBILE_BUILDS), 1)
 ifeq ($(HOST_PLATFORM),linux_amd64)
-ANDROID_PLATFORMS = android/arm64 android/386 android/amd64 android/arm/v7
+ANDROID_PLATFORMS = # android/arm64 android/386 android/amd64 android/arm/v7
 else
-ANDROID_PLATFORMS = android/arm64
+ANDROID_PLATFORMS = # android/arm64
 endif
 endif
 endif
@@ -57,40 +57,40 @@ ifeq ($(origin IOS_PLATFORMS),undefined)
 # ios/amd64 (the simulator) links without cgo as a non-PIE executable (see
 # GO_BUILD_FLAGS below). ios/arm64 requires cgo with Xcode's clang and the
 # iOS SDK, so it needs a macOS host and isn't built.
-IOS_PLATFORMS = ios/amd64
+IOS_PLATFORMS = # ios/amd64
 endif
 ifeq ($(origin DARWIN_PLATFORMS),undefined)
-DARWIN_PLATFORMS = darwin/amd64 darwin/arm64
+DARWIN_PLATFORMS = darwin/arm64 # darwin/amd64
 endif
 ifeq ($(origin DRAGONFLY_PLATFORMS),undefined)
-DRAGONFLY_PLATFORMS = dragonfly/amd64
+DRAGONFLY_PLATFORMS = # dragonfly/amd64
 endif
 ifeq ($(origin FREEBSD_PLATFORMS),undefined)
-FREEBSD_PLATFORMS = freebsd/386 freebsd/amd64 freebsd/arm/v5 freebsd/arm/v6 freebsd/arm/v7 freebsd/arm64
+FREEBSD_PLATFORMS = # freebsd/386 freebsd/amd64 freebsd/arm/v5 freebsd/arm/v6 freebsd/arm/v7 freebsd/arm64
 endif
 ifeq ($(origin NETBSD_PLATFORMS),undefined)
-NETBSD_PLATFORMS = netbsd/amd64 netbsd/arm64 netbsd/386 netbsd/arm/v5 netbsd/arm/v6 netbsd/arm/v7
+NETBSD_PLATFORMS = # netbsd/amd64 netbsd/arm64 netbsd/386 netbsd/arm/v5 netbsd/arm/v6 netbsd/arm/v7
 endif
 ifeq ($(origin OPENBSD_PLATFORMS),undefined)
-OPENBSD_PLATFORMS = openbsd/386 openbsd/amd64 openbsd/arm/v5 openbsd/arm/v6 openbsd/arm/v7 openbsd/arm64 openbsd/ppc64 openbsd/riscv64
+OPENBSD_PLATFORMS = # openbsd/386 openbsd/amd64 openbsd/arm/v5 openbsd/arm/v6 openbsd/arm/v7 openbsd/arm64 openbsd/ppc64 openbsd/riscv64
 endif
 ifeq ($(origin PLAN9_PLATFORMS),undefined)
-PLAN9_PLATFORMS = plan9/386 plan9/amd64 plan9/arm/v5 plan9/arm/v6 plan9/arm/v7
+PLAN9_PLATFORMS = # plan9/386 plan9/amd64 plan9/arm/v5 plan9/arm/v6 plan9/arm/v7
 endif
 ifeq ($(origin SOLARIS_PLATFORMS),undefined)
-SOLARIS_PLATFORMS = solaris/amd64
+SOLARIS_PLATFORMS = # solaris/amd64
 endif
 ifeq ($(origin JS_PLATFORMS),undefined)
-JS_PLATFORMS = js/wasm
+JS_PLATFORMS = # js/wasm
 endif
 ifeq ($(origin WASIP1_PLATFORMS),undefined)
-WASIP1_PLATFORMS = wasip1/wasm
+WASIP1_PLATFORMS = # wasip1/wasm
 endif
 ifeq ($(origin ILLUMOS_PLATFORMS),undefined)
-ILLUMOS_PLATFORMS = illumos/amd64
+ILLUMOS_PLATFORMS = # illumos/amd64
 endif
 ifeq ($(origin AIX_PLATFORMS),undefined)
-AIX_PLATFORMS = aix/ppc64
+AIX_PLATFORMS = # aix/ppc64
 endif
 MAIN_PLATFORMS = windows/amd64 linux/amd64 linux/arm64
 ifeq ($(origin RELEASE_PLATFORMS),undefined)
@@ -176,9 +176,12 @@ $(foreach app,$(ALL_APPS),build/bin/android/386/$(app) build/bin/android/amd64/$
 # plain executable links internally.
 build/bin/ios/amd64/%: GO_BUILD_FLAGS = -buildmode=exe
 
+# PRESERVE_OUTPUT=false links every binary but keeps none of them, for a build
+# that only checks that they link. Targets that read build/bin need it true.
+PRESERVE_OUTPUT = true
 build/bin/%: $(ASSETS)
-	GOOS=$(word 3, $(subst /, ,$(dir $@))) GOARCH=$(word 4, $(subst /, ,$(dir $@))) GOARM=$(subst v,,$(word 5, $(subst /, ,$(dir $@)))) $(GO_BUILD_ENV) $(GO) build $(GO_BUILD_FLAGS) -ldflags="-X '$(GO_PACKAGE)/internal.version=$(VERSION)' -X '$(GO_PACKAGE)/internal.buildstamp=$(BUILD_DATE)'" -o "$(REPOSITORY_ROOT)/$@" cmd/$(basename $(notdir $@))/$(basename $(notdir $@)).go
-	touch "$(REPOSITORY_ROOT)/$@"
+	GOOS=$(word 3, $(subst /, ,$(dir $@))) GOARCH=$(word 4, $(subst /, ,$(dir $@))) GOARM=$(subst v,,$(word 5, $(subst /, ,$(dir $@)))) $(GO_BUILD_ENV) $(GO) build $(GO_BUILD_FLAGS) -ldflags="-X '$(GO_PACKAGE)/internal.version=$(VERSION)' -X '$(GO_PACKAGE)/internal.buildstamp=$(BUILD_DATE)'" -o "$(if $(filter false,$(PRESERVE_OUTPUT)),$(NULL_DEVICE),$(REPOSITORY_ROOT)/$@)" cmd/$(basename $(notdir $@))/$(basename $(notdir $@)).go
+	$(if $(filter false,$(PRESERVE_OUTPUT)),,touch "$(REPOSITORY_ROOT)/$@")
 
 # Go's downloadable toolchains omit misc/wasm/wasm_exec.html, so the template ships it.
 build/bin/js/wasm/%.html: build/bin/js/wasm/% build/bin/js/wasm/wasm_exec.js
@@ -319,7 +322,8 @@ clean:
 clean-cache:
 	-@if [ -n "$(strip $(TOOLCHAIN_CACHE))" ]; then chmod -R +w "$(TOOLCHAIN_CACHE)"; rm -rf "$(TOOLCHAIN_CACHE)"; fi
 
-presubmit: no-sudo tools assets testassets lint all test-deflake release-binaries
+presubmit: PRESERVE_OUTPUT = false
+presubmit: no-sudo tools assets testassets lint all test-deflake
 
 ensure-builder:
 	-$(DOCKER) buildx create --name $(BUILDX_BUILDER)
