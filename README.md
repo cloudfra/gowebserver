@@ -97,7 +97,7 @@ Settings only for debugging and diagnosing the server are in one block, all off 
 ```yaml
 debug:
   endpoint: /debug    # pprof and OpenTelemetry tracez under this path (-debug.endpoint)
-  shutdown: false     # /diediedie shuts the server down, for tests (-debug.shutdown)
+  shutdown: false     # /diediedie shuts the server down, for tests; cleanup gets 5 seconds (-debug.shutdown)
   diagnostics: ""     # anonymized browsing diagnostics to this file; see below (-debug.diagnostics)
 ```
 
