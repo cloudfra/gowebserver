@@ -165,6 +165,32 @@ endif
 GO_BUILD_ENV = CGO_ENABLED=0
 GO_BUILD_FLAGS =
 
+# The path `go build` leaves the executable it has linked at: the path of the
+# target, or /dev/null when CHECK_ALL=1 says the build only has to prove that
+# every platform still compiles and links. That is all the build job of
+# deploy.yaml wants: it has no reader for these executables, since it neither
+# publishes them nor puts them in a container, and the next run of the job
+# deletes them with the `git clean -ffdx` of `actions/checkout` - yet plain
+# `make all` writes all of them to build/bin/, which is 3.9 GB of gowebserver
+# across the 45 platforms of ALL_PLATFORMS today. Linked to /dev/null, every
+# platform is still compiled and linked and none of it is written.
+BIN_OUT = $(REPOSITORY_ROOT)/$@
+# An executable left somewhere other than its target is no target to mark up
+# to date, so that recipe ends in nothing instead of the touch.
+BIN_OUT_DONE = touch "$(REPOSITORY_ROOT)/$@"
+ifeq ($(CHECK_ALL),1)
+BIN_OUT = /dev/null
+BIN_OUT_DONE = @:
+# The WebAssembly executables are the one platform of the matrix that has to
+# stay where its target says, because the page
+# build/bin/js/wasm/<app>.html below is built from the executable beside it.
+# A pattern-specific variable is what keeps them there while the rest of the
+# matrix goes to /dev/null, and it is deferred rather than immediate so that
+# $@ is the executable being linked.
+build/bin/js/wasm/%: BIN_OUT = $(REPOSITORY_ROOT)/$@
+build/bin/js/wasm/%: BIN_OUT_DONE = touch "$(REPOSITORY_ROOT)/$@"
+endif
+
 # These Android ports require external linking, so they build with cgo and
 # the NDK's clang for the target (CC), and depend on the NDK download.
 build/bin/android/386/%: GO_BUILD_ENV = CGO_ENABLED=1 CC="$(ANDROID_NDK_BIN)/i686-linux-android$(ANDROID_API)-clang"
@@ -177,8 +203,8 @@ $(foreach app,$(ALL_APPS),build/bin/android/386/$(app) build/bin/android/amd64/$
 build/bin/ios/amd64/%: GO_BUILD_FLAGS = -buildmode=exe
 
 build/bin/%: $(ASSETS)
-	GOOS=$(word 3, $(subst /, ,$(dir $@))) GOARCH=$(word 4, $(subst /, ,$(dir $@))) GOARM=$(subst v,,$(word 5, $(subst /, ,$(dir $@)))) $(GO_BUILD_ENV) $(GO) build $(GO_BUILD_FLAGS) -ldflags="-X '$(GO_PACKAGE)/internal.version=$(VERSION)' -X '$(GO_PACKAGE)/internal.buildstamp=$(BUILD_DATE)'" -o "$(REPOSITORY_ROOT)/$@" cmd/$(basename $(notdir $@))/$(basename $(notdir $@)).go
-	touch "$(REPOSITORY_ROOT)/$@"
+	GOOS=$(word 3, $(subst /, ,$(dir $@))) GOARCH=$(word 4, $(subst /, ,$(dir $@))) GOARM=$(subst v,,$(word 5, $(subst /, ,$(dir $@)))) $(GO_BUILD_ENV) $(GO) build $(GO_BUILD_FLAGS) -ldflags="-X '$(GO_PACKAGE)/internal.version=$(VERSION)' -X '$(GO_PACKAGE)/internal.buildstamp=$(BUILD_DATE)'" -o "$(BIN_OUT)" cmd/$(basename $(notdir $@))/$(basename $(notdir $@)).go
+	$(BIN_OUT_DONE)
 
 # Go's downloadable toolchains omit misc/wasm/wasm_exec.html, so the template ships it.
 build/bin/js/wasm/%.html: build/bin/js/wasm/% build/bin/js/wasm/wasm_exec.js
