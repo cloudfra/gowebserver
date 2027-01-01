@@ -810,7 +810,7 @@ func TestThumbnailVideo(t *testing.T) {
 		}
 	})
 
-	t.Run("local file by path", func(t *testing.T) {
+	t.Run("local file piped too", func(t *testing.T) {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "clip.mp4"), []byte("not really a video"), 0o600); err != nil {
 			t.Fatal(err)
@@ -818,11 +818,14 @@ func TestThumbnailVideo(t *testing.T) {
 		bin, argsFile := fakeFFmpeg(t, stripes(64, 36), "00:00:20.00")
 		h, _ := newTestThumbnailHandler(t, os.DirFS(dir), bin)
 		decodeThumb(t, thumbGet(t, h, "/clip.mp4?width=32&height=32", nil))
+		// What ffmpeg opens by path has no delete sharing on Windows, which
+		// stops a delete from moving the file, so the video is piped even
+		// when it stands on local disk.
 		args := readAt(t, argsFile)
-		if !strings.Contains(string(args), "-i "+filepath.Join(dir, "clip.mp4")) {
-			t.Errorf("ffmpeg args %q: want the file's path so ffmpeg can seek", args)
+		if !strings.Contains(string(args), "-i pipe:0") {
+			t.Errorf("ffmpeg args %q: want the file piped to stdin", args)
 		}
-		if runs := frameArgs(t, argsFile); len(runs) != 1 || !strings.Contains(runs[0], "-ss 10.000 -i ") {
+		if runs := frameArgs(t, argsFile); len(runs) != 1 || !strings.Contains(runs[0], "-ss 10.000 -i pipe:0") {
 			t.Errorf("frame runs %q: want one at 10s", runs)
 		}
 		// The video's length wasn't needed, so it wasn't asked for.
@@ -866,9 +869,13 @@ func TestThumbnailVideo(t *testing.T) {
 		noFrameExcept(t, bin, "-ss 1.000 ")
 		h, _ := newTestThumbnailHandler(t, os.DirFS(dir), bin)
 		decodeThumb(t, thumbGet(t, h, "/clip.mp4?width=32", nil))
+		// An unknown length through a pipe sends the caller to a temporary
+		// copy, which is then read by its own path.
 		runs := frameArgs(t, argsFile)
-		if len(runs) != 2 || !strings.Contains(runs[0], "-ss 10.000 ") || !strings.Contains(runs[1], "-ss 1.000 ") {
-			t.Errorf("frame runs %q: want 10s, then a second in", runs)
+		if len(runs) != 3 || !strings.Contains(runs[0], "-ss 10.000 -i pipe:0") ||
+			!strings.Contains(runs[1], "-ss 10.000 -i ") || !strings.Contains(runs[1], "gowebserver-video-") ||
+			!strings.Contains(runs[2], "-ss 1.000 -i ") || !strings.Contains(runs[2], "gowebserver-video-") {
+			t.Errorf("frame runs %q: want 10s piped, then 10s and a second in from a copy", runs)
 		}
 	})
 

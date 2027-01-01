@@ -17,7 +17,6 @@ package gowebserver
 import (
 	"image"
 	"image/color"
-	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -184,39 +183,6 @@ func TestThumbnailFFmpegWontStart(t *testing.T) {
 // osFileWrapper stands in for ufs on Windows, which hands out its own
 // type around *os.File.
 type osFileWrapper struct{ *os.File }
-
-type wrappingFS struct{ fs.FS }
-
-func (w wrappingFS) Open(name string) (fs.File, error) {
-	f, err := w.FS.Open(name)
-	if osf, ok := f.(*os.File); ok {
-		return osFileWrapper{osf}, nil
-	}
-	return f, err
-}
-
-func TestThumbnailVideoWrappedLocalFile(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "clip.mp4"), []byte("not really a video"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	bin, argsFile := fakeFFmpeg(t, stripes(64, 36), "00:00:20.00")
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := root.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	h, _ := newTestThumbnailHandler(t, wrappingFS{root.FS()}, bin)
-	decodeThumb(t, thumbGet(t, h, "/clip.mp4?width=32", nil))
-	args := readAt(t, argsFile)
-	if !strings.Contains(string(args), "-i "+filepath.Join(dir, "clip.mp4")) {
-		t.Errorf("ffmpeg args %q: want the file's path, not a pipe or a copy", args)
-	}
-}
 
 func TestLocalFilePath(t *testing.T) {
 	dir := t.TempDir()
