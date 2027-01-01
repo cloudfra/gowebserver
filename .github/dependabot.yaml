@@ -37,11 +37,13 @@ updates:
     directory: "/"
     schedule:
       interval: "daily"
-    ignore:
-      - dependency-name: "*"
+    # Actions are pinned to commits, so minor and patch releases arrive only
+    # through these pull requests; one for all of them keeps the number down.
+    groups:
+      actions:
         update-types:
-          - "version-update:semver-minor"
-          - "version-update:semver-patch"
+          - "minor"
+          - "patch"
   - package-ecosystem: "terraform"
     directory: "/install/terraform"
     schedule:

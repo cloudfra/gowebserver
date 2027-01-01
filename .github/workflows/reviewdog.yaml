@@ -55,12 +55,12 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out code.
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # https://github.com/marketplace/actions/run-misspell-with-reviewdog
       - name: misspell
         # https://github.com/reviewdog/action-misspell
-        uses: reviewdog/action-misspell@v1
+        uses: reviewdog/action-misspell@e7d3587f2dc1c4648266ac00a4ab7142273e8300  # v1.31.2
         with:
           github_token: ${{ secrets.github_token }}
           locale: "US"
@@ -75,7 +75,7 @@ jobs:
       # https://github.com/marketplace/actions/run-hadolint-with-reviewdog
       - name: hadolint
         # https://github.com/reviewdog/action-hadolint
-        uses: reviewdog/action-hadolint@v1
+        uses: reviewdog/action-hadolint@51420894b1014f78e75ada23c1a2732291ffc774  # v1.58.0
         with:
           github_token: ${{ secrets.github_token }}
           reporter: github-pr-review  # Default is github-pr-check
@@ -83,7 +83,7 @@ jobs:
       # https://github.com/marketplace/actions/run-yamllint-with-reviewdog
       - name: yamllint
         # https://github.com/reviewdog/action-yamllint
-        uses: reviewdog/action-yamllint@v1
+        uses: reviewdog/action-yamllint@884438037f62a3a1f821cb725a50a08e1e1af9b0  # v1.26.4
         with:
           github_token: ${{ secrets.github_token }}
           reporter: github-pr-review  # Default is github-pr-check
@@ -98,7 +98,7 @@ jobs:
       # codespell` once Alpine picked up a PEP 668 externally-managed
       # Python. Use the actively maintained official action instead.
       - name: codespell
-        uses: codespell-project/actions-codespell@v2.4.3
+        uses: codespell-project/actions-codespell@e3258cca84ce02b0bb36a3d41f2c18f719a0cc1a  # v2.4.3
         with:
           # third_party is vendored upstream proto sources we don't maintain;
           # codespell's dictionary is broad enough to flag real typos in it
@@ -121,5 +121,5 @@ jobs:
       # (blocking) mode with zero further changes once the repo goes public
       # or GHAS gets licensed.
       - name: dependency-review
-        uses: actions/dependency-review-action@v5
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec  # v5.0.1
         continue-on-error: ${{ github.event.repository.private }}

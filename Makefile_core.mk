@@ -15,6 +15,7 @@
 COMMA := ,
 EXE =
 FIND = find
+NULL_DEVICE = /dev/null
 
 REPOSITORY_ROOT := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 BUILD_DIR = $(REPOSITORY_ROOT)/build
@@ -88,6 +89,8 @@ ifeq ($(OS),Windows_NT)
 	# Give priority to /usr/bin because it conflicts with C:\Windows\system32 within Msys32 environment.
 	FIND = /usr/bin/find.exe
 	EXE = .exe
+	# go build only recognizes the host's own name for it.
+	NULL_DEVICE = NUL
 	SED_REPLACE = sed -i
 else
 	UNAME_S := $(shell uname -s)
