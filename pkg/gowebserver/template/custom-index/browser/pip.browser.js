@@ -181,3 +181,24 @@ test('on touch, two fingers spreading on a tile lift it out; one finger scrolls 
     await ctx.close();
   }
 });
+
+test('full screen: a PIP grows into the slideshow, the other falls away, and closing shrinks into the tile', async () => {
+  const p = b.page;
+  await ready(p, 7);
+  for (const i of [7, 8]) {
+    await p.evaluate((i) => document.querySelectorAll('.tile')[i].focus(), i);
+    await p.keyboard.press('p');
+  }
+  const pips = p.locator('.pip');
+  assert.equal(await pips.count(), 2, 'two lifted, the second in front');
+  await pips.nth(1).locator('.pip-full').click();
+  await p.waitForFunction(() => document.getElementById('ss').open, null, { timeout: 2000 });
+  await p.waitForTimeout(500); // the flight in, the other falling away
+  assert.equal(await pips.count(), 0, 'both PIPs are gone');
+  assert.ok(await p.evaluate(() => !!document.querySelector('#ss-stage img, #ss-stage video')), 'the slide shows');
+  await p.keyboard.press('Escape');
+  await p.waitForFunction(() => !document.getElementById('ss').open);
+  await p.waitForTimeout(500); // the flight back to the tile
+  assert.equal(await pips.count(), 0, 'nothing comes back');
+  assert.deepEqual(b.problems, []);
+});

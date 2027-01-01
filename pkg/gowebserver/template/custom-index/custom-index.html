@@ -13,6 +13,8 @@
       // The listing's density (density.js), before the first paint.
       var d = localStorage.getItem('gows-density');
       if (d === 'compact' || d === 'spacious') document.documentElement.dataset.density = d;
+      // Sound in a picture in picture (pip.js), before the first paint.
+      if (localStorage.getItem('gows-pip-sound') === '1') document.documentElement.dataset.pipSound = '1';
     } catch (e) { }
   </script>
   <style>
@@ -490,6 +492,9 @@
       </div>
       <button class="icon-btn" id="theme" type="button" aria-label="Switch theme">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 010 16z" fill="currentColor" /></svg>
+      </button>
+      <button class="icon-btn" id="pip-sound" type="button" aria-pressed="false" aria-label="PIP sound" title="PIP sound">
+        <svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" /><path class="i-wave" d="M15.5 9.5a4.5 4.5 0 010 5" /><path class="i-mute" d="M17 9.5l5 5M22 9.5l-5 5" /></svg>
       </button>
     </div>
 
