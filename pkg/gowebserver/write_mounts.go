@@ -16,6 +16,7 @@ package gowebserver
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -82,6 +83,28 @@ type writeSetup struct {
 	// queue holds deletes for their undo window. One queue is shared by
 	// every setup writeSetups returns; an item's scope is its setup.
 	queue *writeQueue
+}
+
+// deleting reports whether a delete of name, a clean path relative to
+// the mount, is queued: the entry still stands, and its move to the
+// trash comes. ffmpeg-backed answers hold off on such an entry, as its
+// move can't complete while ffmpeg has it open. An entry inside a
+// queued folder is held too: moving the folder is one move of its whole
+// tree.
+func (ws *writeSetup) deleting(name string) bool {
+	if ws == nil || ws.queue == nil {
+		return false
+	}
+	for {
+		dir, base := path.Split(name)
+		if base == "" {
+			return false
+		}
+		if ws.queue.deleting(ws, strings.TrimSuffix(dir, "/"), base) {
+			return true
+		}
+		name = strings.TrimSuffix(dir, "/")
+	}
 }
 
 // writeSetups returns the setup for the handler that serves everything

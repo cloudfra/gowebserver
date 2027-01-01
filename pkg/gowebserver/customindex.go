@@ -83,9 +83,9 @@ func newHandlerFromFS(fsSpec string, mc *monitoringContext, thumbs *thumbnailer,
 	}
 	var h http.Handler = rv
 	if thumbs != nil {
-		h = thumbs.handler(rv, nFS, fsSpec)
+		h = thumbs.handler(rv, nFS, fsSpec, ws)
 	}
-	vm := newVideoMetaHandler(h, nFS, fsSpec, thumbs, ff)
+	vm := newVideoMetaHandler(h, nFS, fsSpec, thumbs, ff, ws)
 	mi := newMediaInfoHandler(vm, nFS, vm)
 	h = mi
 	if ws != nil {

@@ -678,3 +678,46 @@ func TestListingFolderNamedLikeAVideo(t *testing.T) {
 		t.Error("a folder named like subtitles badges the video")
 	}
 }
+
+// TestVideoMetaPendingDelete: while a video's delete waits in the queue,
+// ffmpeg isn't run on it: its handle could hold the file against the move
+// to the trash. The document is then the sidecars' alone, and is kept.
+func TestVideoMetaPendingDelete(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"clip.mp4": "not really a video"})
+	bin, argsFile := fakeFFmpeg(t, stripes(64, 36), "00:00:20.00")
+	ff, err := ffmpeg.Find(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	th, err := newThumbnailer(Thumbnails{Enabled: true, CachePath: thumbnailCacheMemory}, ff, &monitoringContext{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := th.close(); err != nil {
+			t.Error(err)
+		}
+	})
+	ws := &writeSetup{cfg: Write{Enabled: true}, mounts: map[string]string{"": ""}, queue: newWriteQueue(realClock{})}
+	if st := ws.queue.Enqueue(ws, "", "clip.mp4", time.Hour, func() writeResult {
+		return writeResult{OK: true}
+	}); st.State != pendingStatePending {
+		t.Fatalf("enqueue state %q, want pending", st.State)
+	}
+	h, closeFS, err := newHandlerFromFS(dir, &monitoringContext{}, th, ff, ws, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := closeFS(); err != nil {
+			t.Error(err)
+		}
+	})
+	if m := getMeta(t, h, "/clip.mp4?meta=1"); m["duration"] != nil {
+		t.Errorf("duration %v: the container wasn't to be read while its delete waits", m["duration"])
+	}
+	if n := ffmpegRuns(t, argsFile); n != 0 {
+		t.Errorf("ffmpeg ran %d times over a video whose delete is queued, want none", n)
+	}
+}
