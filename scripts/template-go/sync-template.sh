@@ -19,26 +19,31 @@
 # up template changes (new lint config, CI workflows, Makefile targets, ...)
 # without hand-merging.
 #
-# In the target project it replaces:
-#   * every Makefile_*.mk        (Makefile and Makefile_testassets.mk are preserved)
-#   * every root dotfile config   (e.g. .golangci.yml, .yamllint.yml), plus
-#                                  codecov.yml, the one root tool config that
-#                                  is not a dotfile
-#   * the whole .github/ directory (.github/workflows/deploy-*.yaml are preserved)
+# In the target project it overwrites:
+#   * every Makefile_*.mk the template ships  (Makefile and
+#     Makefile_testassets.mk are preserved)
+#   * every root dotfile config the template ships (e.g. .golangci.yml,
+#     .yamllint.yml), plus codecov.yml, the one root tool config that is
+#     not a dotfile
+#   * .github/, copied over the project's own (.github/workflows/deploy-*.yaml
+#     are preserved)
 #   * the whole scripts/template-go/ directory (the standard scripts, this one
 #     included)
-#   * the whole .opencode/ directory (the template's agent skills, so they
-#     reach consumer repos and stay current; managed exactly like .github/,
-#     so anything under it that the template does not ship - a project's own
-#     skill, for example - does not survive the sync)
-# with the upstream equivalents. Files upstream no longer ships are deleted,
-# files it now ships are added, and shared files are overwritten.
+#   * .opencode/, copied over the project's own (the template's agent skills
+#     reach consumer repos and stay current, and a project's own skill under
+#     it survives)
+# with the upstream equivalents, and adds files it newly ships. Anything the
+# template does not ship belongs to the project and survives the sync: a
+# project's own Makefile_*.mk fragment (Makefile_web.mk and friends - see
+# https://github.com/cloudfra/template-go/issues/187), an extra workflow, a
+# skill of its own, a dotfile. The template takes such a file back only by
+# retiring it by name in RETIRED below.
 #
-# Nothing is deleted inside those directories beyond the wholesale
-# replacement. A project customizes what lives in there, so a file that stops
-# shipping upstream is removed by name in RETIRED below instead: when the
-# template retires a workflow or a skill, its paths get listed here so every
-# consumer drops it and the sync says which file went away.
+# Nothing else is deleted in those directories: a project customizes what
+# lives in there, so a file the template retires is removed by name in
+# RETIRED below instead: when the template retires a workflow, a skill or a
+# Makefile fragment, its path gets listed here so every consumer drops it and
+# the sync says which file went away.
 #
 # That includes .github/workflows/create-release.yaml, the tag-triggered
 # release pipeline. Its release files are globs (build/release/*-linux_amd64
@@ -52,12 +57,15 @@
 # target does not already have one and is never overwritten, because the whole
 # point of those is to be customized - init-project.sh rewrites CONTRIBUTING
 # and SECURITY for the new project, so overwriting them would undo that. A
-# project can edit them freely and re-running the sync keeps its version.
+# project can edit them freely and re-running the sync keeps its version. The
+# one file under scripts/ the sync does remove is an unchanged leftover copy of
+# a script that has since moved into scripts/template-go/ - a project that
+# edited its copy, or that wrote its own script of the same name, keeps it.
 #
-# This is a HARD replace: local edits to any of the managed files are
-# discarded and project-specific versions (e.g. a customized .golangci.yml) are
-# clobbered. Prefer running it on a branch/PR, or with --dry-run first, so the
-# change is reviewable.
+# This is a HARD replace of everything the template ships: local edits to a
+# shipped file are discarded and a project-specific version of it (e.g. a
+# customized .golangci.yml) is clobbered. Prefer running it on a branch/PR,
+# or with --dry-run first, so the change is reviewable.
 #
 # Nothing runs it for you: the template ships no workflow that syncs on a
 # schedule, because reviewing a hard replace needs a pull request and a
@@ -89,12 +97,13 @@ SEED_ROOT_FILES=(".codespellignore" ".gitignore" "AGENTS.md" "CODE_OF_CONDUCT.md
 # init-project.sh clears).
 MANAGED_ROOT_FILES=("codecov.yml")
 
-# Files the template has retired, deleted from the target by name. Listed one
-# by one rather than worked out from the replaced directories: a project
-# customizes what lives inside .github/, scripts/template-go/ and .opencode/,
-# so the sync removes nothing in there beyond the replacement it already
-# makes. Add the paths of a workflow, a skill (and any file that existed only
-# for it) when the template stops shipping it.
+# Files the template has retired, deleted from the target by name. This is
+# how a managed file goes away: the sync keeps everything the template does
+# not ship, because a project customizes what lives in .github/,
+# scripts/template-go/ and .opencode/ and owns any Makefile_*.mk the template
+# never shipped. Add the paths of a workflow, a skill (and any file that
+# existed only for it), a root config or a Makefile fragment when the template
+# stops shipping it.
 RETIRED=(
   ".github/dependency-update-pr-body.md"
   ".github/template-sync-pr-body.md"
@@ -111,14 +120,17 @@ Usage: $0 [options]
 
 Sync template-managed files (Makefile_*.mk, root tool configs like
 .golangci.yml and codecov.yml, .github/, scripts/template-go/ and
-.opencode/) from upstream template-go into the target project. This is a
-hard replace and is safe to re-run. .github/workflows/deploy-*.yaml are
-preserved, and the other files directly under scripts/ (e.g.
-scripts/prepare-ci.sh, scripts/Initialize-CI.ps1), AGENTS.md,
-.codespellignore, .gitignore and the boilerplate docs (CODE_OF_CONDUCT,
-CONTRIBUTING and SECURITY) are added only when missing and never
-overwritten. A file the template no longer ships - a retired workflow or
-skill, for example - is deleted and reported by name.
+.opencode/) from upstream template-go into the target project. Files the
+template ships are hard-replaced and files it newly ships are added; this
+is safe to re-run. Files the template does not ship belong to the project
+and survive: its own Makefile_*.mk fragments, extra workflows (all
+.github/workflows/deploy-*.yaml are preserved regardless), its own skills
+and dotfiles. A file the template retires - a workflow or skill it stops
+shipping, for example - is deleted and reported by name. The files directly
+under scripts/ (e.g. scripts/prepare-ci.sh, scripts/Initialize-CI.ps1),
+AGENTS.md, .codespellignore, .gitignore and the boilerplate docs
+(CODE_OF_CONDUCT, CONTRIBUTING and SECURITY) are added only when missing
+and never overwritten.
 
 Options:
   -s, --source DIR   Read upstream files from local DIR instead of cloning
@@ -328,7 +340,6 @@ S_HAS_OPENCODE=0
 
 ADD=()
 UPDATE=()
-DELETE=()
 SEED=()
 KEEP=()
 PRESERVE=()
@@ -349,13 +360,21 @@ done < <(list_seed_files "$SOURCE")
 # Projects synced before the standard scripts moved into STANDARD_DIR still
 # have stale copies directly under SEED_DIR. The workflows only call the
 # STANDARD_DIR copies now, so the old ones are removed rather than left to
-# drift.
+# drift - but only while they are still the file that moved. Sharing a name
+# with a standard script is not evidence of a stale copy: node-service's
+# scripts/publish-release.sh copies its VM image to its own bucket, its
+# workflows call that path, and it never was the template's script of that
+# name. Only an unchanged copy is stale, so that is what is compared.
 if (( S_HAS_STANDARD )); then
   while IFS= read -r f; do
     [[ -n "$f" ]] || continue
     legacy="$SEED_DIR/$(basename "$f")"
     if [[ -f "$TARGET/$legacy" && ! -f "$SOURCE/$legacy" ]]; then
-      LEGACY+=("$legacy")
+      if cmp -s "$TARGET/$legacy" "$SOURCE/$f"; then
+        LEGACY+=("$legacy")
+      else
+        KEEP+=("$legacy")
+      fi
     fi
   done < <(cd "$SOURCE" && find "$STANDARD_DIR" -maxdepth 1 -type f | LC_ALL=C sort)
 fi
@@ -367,11 +386,14 @@ if (( T_HAS_GITHUB )); then
   done < <(list_preserved_files "$TARGET")
 fi
 
+# A target file the source does not ship is the project's own - a Makefile
+# fragment, an extra dotfile - so it is kept, not deleted: RETIRED is the
+# only way the template takes a file back.
 for f in "${TARGET_FILES[@]}"; do
   if [[ -n "${S_SET["$f"]:-}" ]]; then
     UPDATE+=("$f")
   else
-    DELETE+=("$f")
+    KEEP+=("$f")
   fi
 done
 for f in "${SOURCE_FILES[@]}"; do
@@ -407,13 +429,22 @@ act() {
       rm -rf -- "${TARGET:?}/$label"
       ;;
     replace)
-      # Whole-directory replacement (used for .github/, scripts/template-go/
-      # and .opencode/). Removing before copying gives every file a new
-      # inode, which is what lets this script replace its own running copy:
-      # bash keeps reading the old, now unlinked, file.
+      # Whole-directory replacement (used for scripts/template-go/).
+      # Removing before copying gives every file a new inode, which is what
+      # lets this script replace its own running copy: bash keeps reading
+      # the old, now unlinked, file.
       rm -rf -- "${TARGET:?}/$label"
       mkdir -p -- "$(dirname "$TARGET/$label")"
       cp -a -- "$SOURCE/$label" "$TARGET/$label"
+      ;;
+    merge)
+      # Whole-directory copy onto the target's (used for .github/ and
+      # .opencode/): the files the template ships are overwritten with the
+      # upstream ones, and the files only the project has - an extra
+      # workflow, a skill of its own - are kept. The template removes one
+      # of its files only through RETIRED.
+      mkdir -p -- "$TARGET/$label"
+      cp -a -- "$SOURCE/$label"/. "$TARGET/$label"/
       ;;
   esac
 }
@@ -433,7 +464,8 @@ delete_retired_files() {
 }
 
 # stash_preserved / restore_preserved carry PRESERVE across the .github/
-# replacement. Under --dry-run there is nothing to carry.
+# merge, so a deploy-*.yaml survives even if the template someday ships a
+# file of that name. Under --dry-run there is nothing to carry.
 stash_preserved() {
   local f
   [[ "$DRY_RUN" == true ]] && return 0
@@ -459,9 +491,6 @@ done
 for f in ${UPDATE[@]+"${UPDATE[@]}"}; do
   act update "$f"
 done
-for f in ${DELETE[@]+"${DELETE[@]}"}; do
-  act delete "$f"
-done
 for f in ${LEGACY[@]+"${LEGACY[@]}"}; do
   act delete "$f"
 done
@@ -479,13 +508,13 @@ elif (( T_HAS_STANDARD )); then
 fi
 stash_preserved
 if (( S_HAS_GITHUB )); then
-  act replace ".github"
+  act merge ".github"
 elif (( T_HAS_GITHUB )); then
   act delete ".github"
 fi
 restore_preserved
 if (( S_HAS_OPENCODE )); then
-  act replace ".opencode"
+  act merge ".opencode"
 elif (( T_HAS_OPENCODE )); then
   act delete ".opencode"
 fi
